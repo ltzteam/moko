@@ -1,0 +1,9 @@
+{
+  "name": "com.moko.native_host",
+  "description": "Moko read-only browser observation bridge",
+  "path": "/Applications/Moko.app/Contents/MacOS/moko-native-host",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://REPLACE_WITH_UNPACKED_EXTENSION_ID/"
+  ]
+}

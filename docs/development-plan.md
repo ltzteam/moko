@@ -33,6 +33,8 @@ Workspace tests, formatting, and Clippy pass. The tests prove serial execution, 
 
 ## Phase 2 — macOS automation vertical slice
 
+**Status: implementation completed on 2026-12-18. Automated tests, desktop compilation, and frontend build pass. The real Chrome fixture acceptance run is pending manual setup; see `phase-2-runbook.md`.**
+
 **Deliverables**
 
 - MV3 read-only Chrome extension that reports URL, page state, semantic elements, and viewport bounds.

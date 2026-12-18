@@ -6,7 +6,7 @@ The first release targets macOS, Xiaohongshu image/text notes, and single image/
 
 ## Current phase
 
-Phase 1 is complete: the platform-neutral protocol and serial execution runtime pass behavioral tests and Clippy. Phase 2 will add the read-only extension, Native Messaging, and macOS input. Real browser input and platform selectors are intentionally not implemented yet.
+Phases 1 and 2 are implemented: the serial runtime, read-only extension, Native Messaging bridge, macOS input boundary, Tauri shell, and local fixture are available. Phase 3 adds the editor, assets, and persistence. The real Chrome fixture run requires the manual steps in `docs/phase-2-runbook.md` and has not been claimed as verified.
 
 ## Development
 

@@ -83,6 +83,23 @@ pub struct ElementSnapshot {
     pub enabled: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Viewport {
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct BrowserWindowMetrics {
+    pub screen_x: f64,
+    pub screen_y: f64,
+    pub outer_width: f64,
+    pub outer_height: f64,
+    pub inner_width: f64,
+    pub inner_height: f64,
+    pub device_pixel_ratio: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Observation {
     pub url: String,
@@ -92,6 +109,10 @@ pub struct Observation {
     /// Adapter-specific read-only facts such as upload progress or dialog text.
     #[serde(default)]
     pub page_state: BTreeMap<String, Value>,
+    #[serde(default)]
+    pub viewport: Option<Viewport>,
+    #[serde(default)]
+    pub window: Option<BrowserWindowMetrics>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

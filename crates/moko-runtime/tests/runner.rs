@@ -161,6 +161,8 @@ fn observation(published: bool) -> Observation {
         captured_at: Utc::now(),
         elements: Vec::new(),
         page_state: BTreeMap::from([("published".to_owned(), Value::Bool(published))]),
+        viewport: None,
+        window: None,
     }
 }
 

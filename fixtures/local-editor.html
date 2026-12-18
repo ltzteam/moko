@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Moko automation fixture</title>
+  </head>
+  <body data-moko-published="false">
+    <main>
+      <h1>Local publishing fixture</h1>
+      <label>标题 <input data-moko-key="title" name="title" /></label>
+      <label>正文 <textarea data-moko-key="body" name="body"></textarea></label>
+      <label>图片 <input data-moko-key="images" type="file" multiple /></label>
+      <button data-moko-key="publish" type="button">发布</button>
+      <output data-moko-key="result" aria-live="polite"></output>
+    </main>
+    <script>
+      document.querySelector('[data-moko-key="publish"]').addEventListener('click', () => {
+        const title = document.querySelector('[name="title"]').value.trim();
+        const body = document.querySelector('[name="body"]').value.trim();
+        const images = document.querySelector('[type="file"]').files.length;
+        const result = document.querySelector('output');
+        if (!title || !body || images === 0) {
+          result.textContent = '请填写标题、正文并选择图片';
+          return;
+        }
+        document.body.dataset.mokoPublished = 'true';
+        result.textContent = '流程成功';
+      });
+    </script>
+  </body>
+</html>
