@@ -1,0 +1,13 @@
+{
+  "url": "https://x.com/compose/post",
+  "title": "Compose Post / X",
+  "captured_at": "2026-12-18T00:00:00Z",
+  "elements": [
+    {"key":"twitter.body","role":"textbox","text":"What is happening","bounds":{"x":100.0,"y":100.0,"width":500.0,"height":140.0},"visible":true,"enabled":true},
+    {"key":"twitter.images","role":"file","text":"Photo","bounds":{"x":100.0,"y":280.0,"width":40.0,"height":40.0},"visible":true,"enabled":true},
+    {"key":"twitter.publish","role":"button","text":"Post","bounds":{"x":520.0,"y":360.0,"width":100.0,"height":40.0},"visible":true,"enabled":true}
+  ],
+  "page_state": {},
+  "viewport": {"width":800.0,"height":600.0},
+  "window": {"screen_x":0.0,"screen_y":0.0,"outer_width":800.0,"outer_height":600.0,"inner_width":800.0,"inner_height":500.0,"device_pixel_ratio":2.0}
+}

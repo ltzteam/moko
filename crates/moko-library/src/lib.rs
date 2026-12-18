@@ -320,6 +320,37 @@ impl Library {
         result
     }
 
+    pub fn resolve_asset_paths(
+        &self,
+        draft: &PlatformDraft,
+    ) -> Result<PlatformDraft, LibraryError> {
+        let connection = self.connection.lock().map_err(|_| LibraryError::Lock)?;
+        let mut paths = Vec::with_capacity(draft.asset_ids.len());
+        for asset_id in &draft.asset_ids {
+            let path = connection
+                .query_row(
+                    "SELECT path FROM assets WHERE id = ?1",
+                    params![asset_id],
+                    |row| row.get::<_, String>(0),
+                )
+                .map_err(|error| match error {
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        LibraryError::InvalidInput(format!("Asset not found: {asset_id}"))
+                    }
+                    other => LibraryError::Database(other),
+                })?;
+            if !Path::new(&path).is_absolute() || !Path::new(&path).is_file() {
+                return Err(LibraryError::InvalidInput(format!(
+                    "Asset file is unavailable: {path}"
+                )));
+            }
+            paths.push(path);
+        }
+        let mut resolved = draft.clone();
+        resolved.asset_ids = paths;
+        Ok(resolved)
+    }
+
     pub fn record_task_result(&self, result: &TaskResult) -> Result<(), LibraryError> {
         self.connection.lock().map_err(|_| LibraryError::Lock)?.execute(
             "INSERT OR REPLACE INTO task_results (id, platform_id, status, result_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",

@@ -25,7 +25,20 @@ fn imported_assets_are_local_and_keep_draft_order() {
         .derive_platform_draft(&source.id, PlatformId::from("xiaohongshu"))
         .expect("reload");
 
-    assert_eq!(reloaded.asset_ids, vec![first_asset.id, second_asset.id]);
+    assert_eq!(
+        reloaded.asset_ids,
+        vec![first_asset.id.clone(), second_asset.id.clone()]
+    );
+    let resolved = library
+        .resolve_asset_paths(&reloaded)
+        .expect("resolve paths");
+    assert_eq!(
+        resolved.asset_ids,
+        vec![
+            first_asset.path.to_string_lossy().into_owned(),
+            second_asset.path.to_string_lossy().into_owned(),
+        ]
+    );
     assert_ne!(first_asset.path, first);
     assert!(first_asset.path.is_file());
     let _ = std::fs::remove_dir_all(directory);

@@ -80,6 +80,8 @@ Offline fixtures pass and a manually authorized real-account end-to-end run comp
 
 ## Phase 5 — Twitter adapter
 
+**Status: implemented with synthetic offline fixtures on 2026-12-18. Single-post flow, image limit, weighted-length validation, multi-platform selection, asset resolution, and per-platform result recording pass automated checks. Real-account runs remain pending.**
+
 **Deliverables**
 
 - Independent single-post adapter with up to four ordered images.

@@ -2,29 +2,36 @@ import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 import type { PlatformDraft, SourceDocument, TaskResult } from './types';
 
+const platformNames: Record<string, string> = { xiaohongshu: '小红书图文', twitter: 'Twitter 单条 Post' };
+
 export default function Editor() {
   const [documents, setDocuments] = useState<SourceDocument[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [title, setTitle] = useState('未命名文章');
   const [markdown, setMarkdown] = useState('');
-  const [platform, setPlatform] = useState('xiaohongshu');
-  const [draft, setDraft] = useState<PlatformDraft | null>(null);
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(['xiaohongshu']);
+  const [activePlatform, setActivePlatform] = useState('xiaohongshu');
+  const [drafts, setDrafts] = useState<Record<string, PlatformDraft>>({});
   const [assetPath, setAssetPath] = useState('');
+  const [publishing, setPublishing] = useState(false);
   const [status, setStatus] = useState('主稿与平台草稿均保存在本机。');
+  const draft = drafts[activePlatform] || null;
 
   async function refreshDocuments() {
     const items = await invoke<SourceDocument[]>('list_documents');
     setDocuments(items);
-    return items;
   }
-
   useEffect(() => { refreshDocuments().catch((error) => setStatus(String(error))); }, []);
 
-  function selectDocument(document: SourceDocument) {
-    setSelectedId(document.id);
-    setTitle(document.title);
-    setMarkdown(document.markdown);
-    setDraft(null);
+  async function run(action: () => Promise<void>) {
+    try { await action(); } catch (error) { setStatus(String(error)); }
+  }
+
+  function resetEditor(document: SourceDocument | null) {
+    setSelectedId(document?.id || null);
+    setTitle(document?.title || '未命名文章');
+    setMarkdown(document?.markdown || '');
+    setDrafts({});
   }
 
   async function saveSource() {
@@ -32,49 +39,62 @@ export default function Editor() {
       ? await invoke<SourceDocument>('update_document', { id: selectedId, title, markdown })
       : await invoke<SourceDocument>('create_document', { title, markdown });
     setSelectedId(saved.id);
-    setTitle(saved.title);
-    setMarkdown(saved.markdown);
     await refreshDocuments();
     return saved;
   }
 
-  async function run(action: () => Promise<void>) {
-    try { await action(); } catch (error) { setStatus(String(error)); }
+  async function deriveAll() {
+    if (selectedPlatforms.length === 0) throw new Error('请至少选择一个平台');
+    const source = await saveSource();
+    const loaded: Record<string, PlatformDraft> = {};
+    for (const platformId of selectedPlatforms) {
+      loaded[platformId] = await invoke<PlatformDraft>('derive_platform_draft', {
+        documentId: source.id, platformId,
+      });
+    }
+    setDrafts(loaded);
+    setActivePlatform(selectedPlatforms[0]);
+    setStatus(`已载入 ${selectedPlatforms.length} 个独立平台草稿。`);
   }
 
-  async function derive() {
-    const source = await saveSource();
-    const derived = await invoke<PlatformDraft>('derive_platform_draft', {
-      documentId: source.id, platformId: platform,
-    });
-    setDraft(derived);
-    setStatus(`已载入 ${platform} 草稿，基于主稿 revision ${derived.source_revision}。`);
+  function updateDraft(next: PlatformDraft) {
+    setDrafts((current) => ({ ...current, [activePlatform]: next }));
   }
 
   async function saveDraft() {
-    if (!draft) return;
-    await invoke('update_platform_draft', { draft });
-    setStatus('平台草稿已保存。');
+    if (draft) await invoke('update_platform_draft', { draft });
+    setStatus('当前平台草稿已保存。');
   }
 
   async function regenerate() {
-    if (!selectedId || !window.confirm('明确用当前主稿覆盖此平台草稿？')) return;
+    if (!selectedId || !window.confirm(`明确用当前主稿覆盖 ${platformNames[activePlatform]} 草稿？`)) return;
     const regenerated = await invoke<PlatformDraft>('regenerate_platform_draft', {
-      documentId: selectedId, platformId: platform,
+      documentId: selectedId, platformId: activePlatform,
     });
-    setDraft(regenerated);
-    setStatus('已按你的确认重新生成平台草稿。');
+    updateDraft(regenerated);
+    setStatus('已按你的确认重新生成当前平台草稿。');
   }
 
   async function importImage() {
-    if (!draft || !assetPath) return;
+    if (!draft || !selectedId || !assetPath) return;
     await invoke('import_asset', { draftId: draft.id, sourcePath: assetPath });
     const reloaded = await invoke<PlatformDraft>('derive_platform_draft', {
-      documentId: selectedId, platformId: platform,
+      documentId: selectedId, platformId: activePlatform,
     });
-    setDraft(reloaded);
+    updateDraft(reloaded);
     setAssetPath('');
     setStatus('图片已复制到本地素材库并按顺序关联。');
+  }
+
+  async function publish() {
+    const payloads = selectedPlatforms.map((platform) => drafts[platform]).filter(Boolean);
+    if (payloads.length !== selectedPlatforms.length) throw new Error('请先生成所有选中平台的草稿');
+    if (!window.confirm(`确认自动发布到：${selectedPlatforms.map((id) => platformNames[id]).join('、')}？`)) return;
+    setPublishing(true);
+    try {
+      const results = await invoke<TaskResult[]>('publish_drafts', { drafts: payloads });
+      setStatus(results.map((result) => `${result.platform_id}: ${result.status} · ${result.message || ''}`).join('\n'));
+    } finally { setPublishing(false); }
   }
 
   async function showHistory() {
@@ -87,35 +107,35 @@ export default function Editor() {
   return (
     <div className="workspace">
       <aside>
-        <button onClick={() => run(async () => {
-          setSelectedId(null); setTitle('未命名文章'); setMarkdown(''); setDraft(null);
-        })}>新建主稿</button>
-        {documents.map((document) => (
-          <button className={document.id === selectedId ? 'document active' : 'document'} key={document.id} onClick={() => selectDocument(document)}>
-            {document.title}<small>revision {document.revision}</small>
-          </button>
-        ))}
+        <button onClick={() => resetEditor(null)}>新建主稿</button>
+        {documents.map((document) => <button className={document.id === selectedId ? 'document active' : 'document'} key={document.id} onClick={() => resetEditor(document)}>
+          {document.title}<small>revision {document.revision}</small>
+        </button>)}
       </aside>
       <section className="editor-pane">
         <div className="section-heading"><h2>Markdown 主稿</h2><button onClick={() => run(async () => { await saveSource(); setStatus('主稿已保存。'); })}>保存主稿</button></div>
         <label>标题<input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
         <label>正文<textarea className="source" value={markdown} onChange={(event) => setMarkdown(event.target.value)} /></label>
         <div className="platform-toolbar">
-          <select value={platform} onChange={(event) => { setPlatform(event.target.value); setDraft(null); }}>
-            <option value="xiaohongshu">小红书图文</option>
-            <option value="twitter">Twitter 单条 Post</option>
-          </select>
-          <button onClick={() => run(derive)}>载入 / 生成平台草稿</button>
-          <button onClick={showHistory}>发布历史</button>
+          {Object.entries(platformNames).map(([id, name]) => <label className="check" key={id}><input type="checkbox" checked={selectedPlatforms.includes(id)} onChange={() => {
+            setSelectedPlatforms((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+            setActivePlatform(id);
+          }} />{name}</label>)}
+          <button onClick={() => run(deriveAll)}>载入所选平台草稿</button>
+          <button onClick={() => run(showHistory)}>发布历史</button>
         </div>
-        {draft && <div className="platform-draft">
-          <div className="section-heading"><h2>{platform} 独立草稿</h2><span>源 revision {draft.source_revision}</span></div>
-          <label>平台标题<input value={draft.title || ''} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
-          <label>平台正文<textarea value={draft.body} onChange={(event) => setDraft({ ...draft, body: event.target.value })} /></label>
-          <label>标签（逗号分隔）<input value={draft.tags.join(',')} onChange={(event) => setDraft({ ...draft, tags: event.target.value.split(',').map((tag) => tag.trim()).filter(Boolean) })} /></label>
-          <p>有序素材：{draft.asset_ids.length ? draft.asset_ids.join(' → ') : '尚未导入'}</p>
-          <div className="asset-row"><input value={assetPath} onChange={(event) => setAssetPath(event.target.value)} placeholder="本地图片绝对路径" /><button onClick={() => run(importImage)} disabled={!assetPath}>导入素材</button></div>
-          <div className="actions"><button className="primary" onClick={() => run(saveDraft)}>保存平台草稿</button><button onClick={() => run(regenerate)}>从主稿重新生成</button></div>
+        {Object.keys(drafts).length > 0 && <div className="platform-draft">
+          <div className="section-heading"><h2>平台独立草稿</h2><button className="primary" disabled={publishing} onClick={() => run(publish)}>{publishing ? '发布中…' : `发布所选 ${selectedPlatforms.length} 个平台`}</button></div>
+          <nav>{selectedPlatforms.map((id) => <button key={id} className={id === activePlatform ? 'active' : ''} onClick={() => setActivePlatform(id)}>{platformNames[id]}</button>)}</nav>
+          {draft && <>
+            <p>源 revision {draft.source_revision}</p>
+            <label>平台标题<input value={draft.title || ''} onChange={(event) => updateDraft({ ...draft, title: event.target.value })} /></label>
+            <label>平台正文<textarea value={draft.body} onChange={(event) => updateDraft({ ...draft, body: event.target.value })} /></label>
+            <label>标签（逗号分隔）<input value={draft.tags.join(',')} onChange={(event) => updateDraft({ ...draft, tags: event.target.value.split(',').map((tag) => tag.trim()).filter(Boolean) })} /></label>
+            <p>有序素材：{draft.asset_ids.length ? draft.asset_ids.join(' → ') : '尚未导入'}</p>
+            <div className="asset-row"><input value={assetPath} onChange={(event) => setAssetPath(event.target.value)} placeholder="本地图片绝对路径" /><button onClick={() => run(importImage)} disabled={!assetPath}>导入素材</button></div>
+            <div className="actions"><button onClick={() => run(saveDraft)}>保存当前平台草稿</button><button onClick={() => run(regenerate)}>从主稿重新生成</button></div>
+          </>}
         </div>}
         <pre>{status}</pre>
       </section>

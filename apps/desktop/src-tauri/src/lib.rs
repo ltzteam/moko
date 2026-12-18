@@ -1,7 +1,12 @@
+use moko_adapter_twitter::TwitterAdapter;
+use moko_adapter_xiaohongshu::XiaohongshuAdapter;
 use moko_desktop_core::{default_socket_path, BrowserExecutor, LocalFixtureAdapter, NativeBridge};
 use moko_input::{InputController, MacInputController};
 use moko_library::{Asset, Library, SourceDocument};
-use moko_protocol::{Observation, PlatformDraft, PlatformId, TaskResult};
+use moko_protocol::{
+    AdapterState, Observation, PlatformDraft, PlatformId, TaskId, TaskResult, TaskStatus,
+    ValidationIssue,
+};
 use moko_runtime::{EffectExecutor, SerialRunner};
 use serde_json::json;
 use std::path::Path;
@@ -137,6 +142,82 @@ fn list_task_results(limit: u32, state: State<'_, AppState>) -> Result<Vec<TaskR
 }
 
 #[tauri::command]
+async fn publish_drafts(
+    drafts: Vec<PlatformDraft>,
+    state: State<'_, AppState>,
+) -> Result<Vec<TaskResult>, String> {
+    if drafts.is_empty() {
+        return Err("Select at least one platform".into());
+    }
+    let mut results = Vec::new();
+    for draft in drafts {
+        let prepared = state
+            .library
+            .update_platform_draft(&draft)
+            .map_err(|error| error.to_string())
+            .and_then(|_| {
+                state
+                    .library
+                    .resolve_asset_paths(&draft)
+                    .map_err(|error| error.to_string())
+            });
+        let result = match prepared {
+            Ok(resolved) => match resolved.platform_id.0.as_str() {
+                "xiaohongshu" => {
+                    state
+                        .runner
+                        .run(
+                            &XiaohongshuAdapter::new(),
+                            state.executor.as_ref(),
+                            resolved,
+                            CancellationToken::new(),
+                        )
+                        .await
+                }
+                "twitter" => {
+                    state
+                        .runner
+                        .run(
+                            &TwitterAdapter::new(),
+                            state.executor.as_ref(),
+                            resolved,
+                            CancellationToken::new(),
+                        )
+                        .await
+                }
+                platform => failed_task(
+                    PlatformId::from(platform),
+                    format!("Unsupported platform: {platform}"),
+                ),
+            },
+            Err(error) => failed_task(draft.platform_id, error),
+        };
+        state
+            .library
+            .record_task_result(&result)
+            .map_err(|error| error.to_string())?;
+        results.push(result);
+    }
+    Ok(results)
+}
+
+fn failed_task(platform_id: PlatformId, message: String) -> TaskResult {
+    TaskResult {
+        task_id: TaskId::new(),
+        platform_id,
+        status: TaskStatus::Failed,
+        state: AdapterState::new("validation"),
+        validation_issues: vec![ValidationIssue {
+            code: "preparation_failed".into(),
+            message: message.clone(),
+            field: None,
+        }],
+        message: Some(message),
+        events: Vec::new(),
+    }
+}
+
+#[tauri::command]
 async fn run_fixture(
     title: String,
     body: String,
@@ -187,6 +268,7 @@ pub fn run() {
             update_platform_draft,
             import_asset,
             list_task_results,
+            publish_drafts,
             run_fixture
         ])
         .run(tauri::generate_context!())
