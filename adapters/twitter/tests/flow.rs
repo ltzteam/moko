@@ -40,6 +40,7 @@ fn draft() -> PlatformDraft {
         id: "draft-1".into(),
         platform_id: PlatformId::from("twitter"),
         source_revision: 1,
+        revision: 1,
         title: Some("Ignored title".into()),
         body: "A concise post".into(),
         asset_ids: vec!["/tmp/one.png".into()],
@@ -51,8 +52,14 @@ fn draft() -> PlatformDraft {
 #[tokio::test]
 async fn completes_a_single_image_text_post() {
     let adapter = TwitterAdapter::new();
+    let mut observations = (0..4).map(|_| editor()).collect::<Vec<_>>();
+    let mut success = editor();
+    success
+        .page_state
+        .insert("submission_succeeded".into(), json!(true));
+    observations.push(success);
     let executor = FixtureExecutor {
-        observations: Mutex::new((0..5).map(|_| editor()).collect()),
+        observations: Mutex::new(observations.into()),
         actions: Mutex::new(Vec::new()),
     };
     let result = SerialRunner::default()
@@ -62,6 +69,19 @@ async fn completes_a_single_image_text_post() {
     let actions = executor.actions.lock().unwrap();
     assert_eq!(actions.len(), 4);
     assert!(actions.last().expect("post").committing);
+}
+
+#[test]
+fn unchanged_editor_after_post_is_not_success() {
+    let adapter = TwitterAdapter::new();
+    let state = moko_protocol::AdapterState {
+        step: "confirm".into(),
+        data: json!({}),
+    };
+    assert!(matches!(
+        adapter.next(&state, &editor()),
+        Ok(moko_protocol::Decision::NeedsHuman { .. })
+    ));
 }
 
 #[test]

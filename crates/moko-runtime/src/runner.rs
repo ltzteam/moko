@@ -98,40 +98,43 @@ impl SerialRunner {
                 );
             }
 
-            let observation = tokio::select! {
-                _ = cancellation.cancelled() => {
-                    return interrupted_result(
-                        task_id,
-                        platform_id,
-                        state,
-                        commit_attempted,
-                        events,
-                        "Task was cancelled during observation",
-                    );
-                }
-                observed = tokio::time::timeout(self.limits.observation_timeout, executor.observe()) => {
-                    match observed {
-                        Ok(Ok(observation)) => observation,
-                        Ok(Err(error)) => {
-                            return executor_result(
-                                task_id,
-                                platform_id,
-                                state,
-                                commit_attempted,
-                                events,
-                                &error,
-                                "Observation failed",
-                            );
-                        }
-                        Err(_) => {
-                            return operational_result(
-                                task_id,
-                                platform_id,
-                                state,
-                                commit_attempted,
-                                events,
-                                "Observation timed out",
-                            );
+            let observation = {
+                let mut observation_future = executor.observe();
+                tokio::select! {
+                    _ = cancellation.cancelled() => {
+                        return interrupted_result(
+                            task_id,
+                            platform_id,
+                            state,
+                            commit_attempted,
+                            events,
+                            "Task was cancelled during observation",
+                        );
+                    }
+                    observed = tokio::time::timeout(self.limits.observation_timeout, &mut observation_future) => {
+                        match observed {
+                            Ok(Ok(observation)) => observation,
+                            Ok(Err(error)) => {
+                                return executor_result(
+                                    task_id,
+                                    platform_id,
+                                    state,
+                                    commit_attempted,
+                                    events,
+                                    &error,
+                                    "Observation failed",
+                                );
+                            }
+                            Err(_) => {
+                                return operational_result(
+                                    task_id,
+                                    platform_id,
+                                    state,
+                                    commit_attempted,
+                                    events,
+                                    "Observation timed out",
+                                );
+                            }
                         }
                     }
                 }
@@ -216,6 +219,7 @@ impl SerialRunner {
                         .map(Duration::from_millis)
                         .unwrap_or(self.limits.default_action_timeout);
 
+                    let mut execution = executor.execute(&action, &observation);
                     let executed = tokio::select! {
                         _ = cancellation.cancelled() => {
                             events.push(event(
@@ -223,6 +227,8 @@ impl SerialRunner {
                                 AuditEventKind::Cancelled,
                                 json!({"committing": action.committing}),
                             ));
+                            drop(execution);
+                            let _ = executor.after_action().await;
                             return interrupted_result(
                                 task_id,
                                 platform_id,
@@ -234,12 +240,23 @@ impl SerialRunner {
                         }
                         executed = tokio::time::timeout(
                             timeout,
-                            executor.execute(&action, &observation),
+                            &mut execution,
                         ) => executed,
                     };
 
                     match executed {
                         Ok(Ok(())) => {
+                            if let Err(error) = executor.after_action().await {
+                                return executor_result(
+                                    task_id,
+                                    platform_id,
+                                    next_state,
+                                    commit_attempted,
+                                    events,
+                                    &error,
+                                    "Post-action cleanup failed",
+                                );
+                            }
                             events.push(event(
                                 events.len() as u64,
                                 AuditEventKind::ActionSucceeded,
@@ -256,6 +273,7 @@ impl SerialRunner {
                                     "message": error.to_string(),
                                 }),
                             ));
+                            let _ = executor.after_action().await;
                             return executor_result(
                                 task_id,
                                 platform_id,
@@ -275,6 +293,8 @@ impl SerialRunner {
                                     "message": "Action timed out",
                                 }),
                             ));
+                            drop(execution);
+                            let _ = executor.after_action().await;
                             return operational_result(
                                 task_id,
                                 platform_id,

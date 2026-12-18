@@ -122,6 +122,14 @@ impl ScriptedExecutor {
     }
 }
 
+struct ActiveGuard<'a>(&'a AtomicUsize);
+
+impl Drop for ActiveGuard<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 #[async_trait]
 impl EffectExecutor for ScriptedExecutor {
     async fn observe(&self) -> Result<Observation, ExecutorError> {
@@ -143,8 +151,8 @@ impl EffectExecutor for ScriptedExecutor {
             .push(action.clone());
         let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
         self.max_active.fetch_max(active, Ordering::SeqCst);
+        let _active_guard = ActiveGuard(&self.active);
         tokio::time::sleep(self.delay).await;
-        self.active.fetch_sub(1, Ordering::SeqCst);
 
         if self.fail_commit && action.committing {
             Err(ExecutorError::new("Scripted commit failure"))
@@ -171,6 +179,7 @@ fn draft(id: &str) -> PlatformDraft {
         id: id.to_owned(),
         platform_id: PlatformId::from("fixture"),
         source_revision: 1,
+        revision: 1,
         title: Some("Title".to_owned()),
         body: "Body".to_owned(),
         asset_ids: vec!["asset-1".to_owned()],
@@ -336,4 +345,63 @@ async fn human_executor_errors_pause_before_commit() {
         )
         .await;
     assert_eq!(result.status, TaskStatus::NeedsHuman);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelled_executor_is_drained_before_the_next_task() {
+    let runner = Arc::new(SerialRunner::default());
+    let adapter = Arc::new(FixtureAdapter::new());
+    let executor = Arc::new(
+        ScriptedExecutor::new(vec![
+            observation(false),
+            observation(false),
+            observation(true),
+        ])
+        .with_delay(Duration::from_millis(100)),
+    );
+    let first_cancel = CancellationToken::new();
+    let first = tokio::spawn({
+        let runner = runner.clone();
+        let adapter = adapter.clone();
+        let executor = executor.clone();
+        let cancellation = first_cancel.clone();
+        async move {
+            runner
+                .run(
+                    adapter.as_ref(),
+                    executor.as_ref(),
+                    draft("one"),
+                    cancellation,
+                )
+                .await
+        }
+    });
+    for _ in 0..100 {
+        if !executor.actions().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert_eq!(executor.actions().len(), 1);
+    let second = tokio::spawn({
+        let runner = runner.clone();
+        let adapter = adapter.clone();
+        let executor = executor.clone();
+        async move {
+            runner
+                .run(
+                    adapter.as_ref(),
+                    executor.as_ref(),
+                    draft("two"),
+                    CancellationToken::new(),
+                )
+                .await
+        }
+    });
+
+    first_cancel.cancel();
+    assert_eq!(first.await.expect("first").status, TaskStatus::NeedsHuman);
+    assert_eq!(second.await.expect("second").status, TaskStatus::Succeeded);
+    assert_eq!(executor.max_active(), 1);
+    assert_eq!(executor.actions().len(), 2);
 }

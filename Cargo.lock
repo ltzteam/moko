@@ -2039,6 +2039,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "moko-adapter-fixture"
+version = "0.1.0"
+dependencies = [
+ "moko-protocol",
+ "moko-runtime",
+ "serde_json",
+]
+
+[[package]]
 name = "moko-adapter-twitter"
 version = "0.1.0"
 dependencies = [
@@ -2083,6 +2092,7 @@ name = "moko-desktop"
 version = "0.1.0"
 dependencies = [
  "dirs 6.0.0",
+ "moko-adapter-fixture",
  "moko-adapter-twitter",
  "moko-adapter-xiaohongshu",
  "moko-ai",

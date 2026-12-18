@@ -13,6 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+moko-adapter-fixture = { path = "../../../adapters/fixture" }
 moko-adapter-twitter = { path = "../../../adapters/twitter" }
 moko-adapter-xiaohongshu = { path = "../../../adapters/xiaohongshu" }
 moko-ai = { path = "../../../crates/moko-ai" }

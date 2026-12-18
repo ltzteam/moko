@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
-import type { PlatformDraft, SourceDocument, TaskResult } from './types';
+import type { PlatformDraft, SourceDocument, TaskResult, ValidationReport } from './types';
 
 const platformNames: Record<string, string> = { xiaohongshu: '小红书图文', twitter: 'Twitter 单条 Post' };
 
@@ -29,6 +29,7 @@ export default function Editor() {
   }
 
   function resetEditor(document: SourceDocument | null) {
+    if (Object.keys(drafts).length > 0 && !window.confirm('切换主稿会清空当前编辑器中的平台草稿，请确认已保存需要保留的修改。')) return;
     setSelectedId(document?.id || null);
     setTitle(document?.title || '未命名文章');
     setMarkdown(document?.markdown || '');
@@ -45,6 +46,7 @@ export default function Editor() {
   }
 
   async function deriveAll() {
+    if (Object.keys(drafts).length > 0 && !window.confirm('重新载入会覆盖当前编辑器中的平台草稿，请先保存需要保留的修改。')) return;
     if (selectedPlatforms.length === 0) throw new Error('请至少选择一个平台');
     const source = await saveSource();
     const loaded: Record<string, PlatformDraft> = {};
@@ -87,6 +89,15 @@ export default function Editor() {
     setStatus('图片已复制到本地素材库并按顺序关联。');
   }
 
+  async function validate() {
+    const payloads = selectedPlatforms.map((platform) => drafts[platform]).filter(Boolean);
+    if (payloads.length !== selectedPlatforms.length) throw new Error('请先生成所有选中平台的草稿');
+    const reports = await invoke<ValidationReport[]>('validate_drafts', { drafts: payloads });
+    setStatus(reports.map((report) => report.issues.length
+      ? `${report.platform_id}:\n${report.issues.map((issue) => `  [${issue.code}] ${issue.field || '-'} · ${issue.message}`).join('\n')}`
+      : `${report.platform_id}: 校验通过`).join('\n'));
+  }
+
   async function publish() {
     const payloads = selectedPlatforms.map((platform) => drafts[platform]).filter(Boolean);
     if (payloads.length !== selectedPlatforms.length) throw new Error('请先生成所有选中平台的草稿');
@@ -94,7 +105,7 @@ export default function Editor() {
     setPublishing(true);
     try {
       const results = await invoke<TaskResult[]>('publish_drafts', { drafts: payloads });
-      setStatus(results.map((result) => `${result.platform_id}: ${result.status} · ${result.message || ''}`).join('\n'));
+      setStatus(results.map((result) => `${result.platform_id}: ${result.status} · ${result.message || ''}${result.validation_issues.map((issue) => `\n[${issue.code}] ${issue.message}`).join('')}`).join('\n'));
     } finally { setPublishing(false); }
   }
 
@@ -145,7 +156,7 @@ export default function Editor() {
           <button onClick={() => run(showHistory)}>发布历史</button>
         </div>
         {Object.keys(drafts).length > 0 && <div className="platform-draft">
-          <div className="section-heading"><h2>平台独立草稿</h2><button className="primary" disabled={publishing} onClick={() => run(publish)}>{publishing ? '发布中…' : `发布所选 ${selectedPlatforms.length} 个平台`}</button></div>
+          <div className="section-heading"><h2>平台独立草稿</h2><div className="actions"><button onClick={() => run(validate)}>校验所选草稿</button><button disabled={!publishing} onClick={() => run(async () => { await invoke('cancel_active_runs'); setStatus('已请求取消，正在等待底层输入停止。'); })}>取消发布</button><button className="primary" disabled={publishing} onClick={() => run(publish)}>{publishing ? '发布中…' : `发布所选 ${selectedPlatforms.length} 个平台`}</button></div></div>
           <nav>{selectedPlatforms.map((id) => <button key={id} className={id === activePlatform ? 'active' : ''} onClick={() => setActivePlatform(id)}>{platformNames[id]}</button>)}</nav>
           {draft && <>
             <p>源 revision {draft.source_revision}</p>

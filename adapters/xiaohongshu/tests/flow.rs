@@ -41,6 +41,7 @@ fn draft() -> PlatformDraft {
         id: "draft-1".into(),
         platform_id: PlatformId::from("xiaohongshu"),
         source_revision: 1,
+        revision: 1,
         title: Some("测试标题".into()),
         body: "测试正文".into(),
         asset_ids: vec!["/tmp/one.png".into()],
@@ -52,8 +53,14 @@ fn draft() -> PlatformDraft {
 #[tokio::test]
 async fn completes_the_synthetic_image_text_flow() {
     let adapter = XiaohongshuAdapter::new();
+    let mut observations = (0..5).map(|_| editor()).collect::<Vec<_>>();
+    let mut success = editor();
+    success
+        .page_state
+        .insert("submission_succeeded".into(), json!(true));
+    observations.push(success);
     let executor = FixtureExecutor {
-        observations: Mutex::new((0..6).map(|_| editor()).collect()),
+        observations: Mutex::new(observations.into()),
         actions: Mutex::new(Vec::new()),
     };
     let result = SerialRunner::default()
@@ -76,5 +83,32 @@ fn login_page_requires_human_before_any_action() {
     assert!(matches!(
         decision,
         moko_protocol::Decision::NeedsHuman { .. }
+    ));
+}
+
+#[test]
+fn dialogs_interrupt_midflow_and_unchanged_editor_is_not_success() {
+    let adapter = XiaohongshuAdapter::new();
+    let state = adapter.initial_state(&draft());
+    let first = adapter.next(&state, &editor()).expect("title action");
+    let moko_protocol::Decision::Act { next_state, .. } = first else {
+        panic!("expected action")
+    };
+    let mut dialog = editor();
+    dialog
+        .page_state
+        .insert("dialog_text".into(), json!("安全验证"));
+    assert!(matches!(
+        adapter.next(&next_state, &dialog),
+        Ok(moko_protocol::Decision::NeedsHuman { .. })
+    ));
+
+    let confirm = moko_protocol::AdapterState {
+        step: "confirm".into(),
+        data: state.data,
+    };
+    assert!(matches!(
+        adapter.next(&confirm, &editor()),
+        Ok(moko_protocol::Decision::NeedsHuman { .. })
     ));
 }

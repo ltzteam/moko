@@ -39,4 +39,8 @@ pub trait EffectExecutor: Send + Sync {
         action: &Action,
         observation: &Observation,
     ) -> Result<(), ExecutorError>;
+
+    async fn after_action(&self) -> Result<(), ExecutorError> {
+        Ok(())
+    }
 }

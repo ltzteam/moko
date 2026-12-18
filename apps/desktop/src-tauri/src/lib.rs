@@ -1,7 +1,8 @@
+use moko_adapter_fixture::LocalFixtureAdapter;
 use moko_adapter_twitter::TwitterAdapter;
 use moko_adapter_xiaohongshu::XiaohongshuAdapter;
 use moko_ai::{AiService, ClaudeClient, KeychainCredentials, SourceAssistance};
-use moko_desktop_core::{default_socket_path, BrowserExecutor, LocalFixtureAdapter, NativeBridge};
+use moko_desktop_core::{default_socket_path, BrowserExecutor, NativeBridge};
 use moko_input::{InputController, MacInputController};
 use moko_library::{Asset, Library, SourceDocument};
 use moko_protocol::{
@@ -9,9 +10,11 @@ use moko_protocol::{
     ValidationIssue,
 };
 use moko_runtime::{EffectExecutor, SerialRunner};
+use serde::Serialize;
 use serde_json::json;
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::State;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -21,6 +24,7 @@ struct AppState {
     executor: Arc<BrowserExecutor>,
     runner: SerialRunner,
     library: Arc<Library>,
+    active_runs: Mutex<HashMap<Uuid, CancellationToken>>,
 }
 
 impl AppState {
@@ -39,13 +43,51 @@ impl AppState {
             executor,
             runner: SerialRunner::default(),
             library,
+            active_runs: Mutex::new(HashMap::new()),
         })
+    }
+
+    fn register_run(&self) -> (Uuid, CancellationToken) {
+        let id = Uuid::new_v4();
+        let token = CancellationToken::new();
+        if let Ok(mut runs) = self.active_runs.lock() {
+            runs.insert(id, token.clone());
+        }
+        (id, token)
+    }
+}
+
+struct RunGuard<'a> {
+    runs: &'a Mutex<HashMap<Uuid, CancellationToken>>,
+    id: Uuid,
+}
+
+impl Drop for RunGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut runs) = self.runs.lock() {
+            runs.remove(&self.id);
+        }
     }
 }
 
 #[tauri::command]
 fn extension_connected(state: State<'_, AppState>) -> bool {
     state.bridge.is_connected()
+}
+
+#[tauri::command]
+fn cancel_active_runs(state: State<'_, AppState>) -> usize {
+    let count = state
+        .active_runs
+        .lock()
+        .map(|runs| {
+            for token in runs.values() {
+                token.cancel();
+            }
+            runs.len()
+        })
+        .unwrap_or(0);
+    count
 }
 
 #[tauri::command]
@@ -209,6 +251,51 @@ async fn ai_transform_platform(
     Ok(reviewed)
 }
 
+#[derive(Serialize)]
+struct PlatformValidation {
+    platform_id: String,
+    issues: Vec<ValidationIssue>,
+}
+
+#[tauri::command]
+fn validate_drafts(
+    drafts: Vec<PlatformDraft>,
+    state: State<'_, AppState>,
+) -> Vec<PlatformValidation> {
+    drafts
+        .into_iter()
+        .map(|draft| {
+            let platform_id = draft.platform_id.0.clone();
+            let resolved = state.library.resolve_asset_paths(&draft);
+            let issues = match resolved {
+                Ok(resolved) => match platform_id.as_str() {
+                    "xiaohongshu" => moko_runtime::PlatformAdapter::validate(
+                        &XiaohongshuAdapter::new(),
+                        &resolved,
+                    ),
+                    "twitter" => {
+                        moko_runtime::PlatformAdapter::validate(&TwitterAdapter::new(), &resolved)
+                    }
+                    _ => vec![ValidationIssue {
+                        code: "unsupported_platform".into(),
+                        message: format!("Unsupported platform: {platform_id}"),
+                        field: None,
+                    }],
+                },
+                Err(error) => vec![ValidationIssue {
+                    code: "asset_resolution_failed".into(),
+                    message: error.to_string(),
+                    field: Some("asset_ids".into()),
+                }],
+            };
+            PlatformValidation {
+                platform_id,
+                issues,
+            }
+        })
+        .collect()
+}
+
 #[tauri::command]
 async fn publish_drafts(
     drafts: Vec<PlatformDraft>,
@@ -217,6 +304,11 @@ async fn publish_drafts(
     if drafts.is_empty() {
         return Err("Select at least one platform".into());
     }
+    let (run_id, cancellation) = state.register_run();
+    let _run_guard = RunGuard {
+        runs: &state.active_runs,
+        id: run_id,
+    };
     let mut results = Vec::new();
     for draft in drafts {
         let prepared = state
@@ -238,7 +330,7 @@ async fn publish_drafts(
                             &XiaohongshuAdapter::new(),
                             state.executor.as_ref(),
                             resolved,
-                            CancellationToken::new(),
+                            cancellation.clone(),
                         )
                         .await
                 }
@@ -249,7 +341,7 @@ async fn publish_drafts(
                             &TwitterAdapter::new(),
                             state.executor.as_ref(),
                             resolved,
-                            CancellationToken::new(),
+                            cancellation.clone(),
                         )
                         .await
                 }
@@ -260,10 +352,12 @@ async fn publish_drafts(
             },
             Err(error) => failed_task(draft.platform_id, error),
         };
-        state
-            .library
-            .record_task_result(&result)
-            .map_err(|error| error.to_string())?;
+        if let Err(error) = state.library.record_task_result(&result) {
+            results.push(failed_task(
+                result.platform_id.clone(),
+                format!("Result persistence failed: {error}"),
+            ));
+        }
         results.push(result);
     }
     Ok(results)
@@ -292,10 +386,16 @@ async fn run_fixture(
     asset_path: String,
     state: State<'_, AppState>,
 ) -> Result<TaskResult, String> {
+    let (run_id, cancellation) = state.register_run();
+    let _run_guard = RunGuard {
+        runs: &state.active_runs,
+        id: run_id,
+    };
     let draft = PlatformDraft {
         id: Uuid::new_v4().to_string(),
         platform_id: PlatformId::from("local-fixture"),
         source_revision: 1,
+        revision: 1,
         title: Some(title),
         body,
         asset_ids: vec![asset_path],
@@ -309,7 +409,7 @@ async fn run_fixture(
             &adapter,
             state.executor.as_ref(),
             draft,
-            CancellationToken::new(),
+            cancellation.clone(),
         )
         .await;
     state
@@ -327,6 +427,7 @@ pub fn run() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             extension_connected,
+            cancel_active_runs,
             observe_page,
             list_documents,
             create_document,
@@ -342,6 +443,7 @@ pub fn run() {
             clear_anthropic_key,
             ai_assist_source,
             ai_transform_platform,
+            validate_drafts,
             publish_drafts,
             run_fixture
         ])

@@ -41,11 +41,17 @@ pub struct PlatformDescriptor {
     pub capabilities: Vec<String>,
 }
 
+fn default_draft_revision() -> u64 {
+    1
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlatformDraft {
     pub id: String,
     pub platform_id: PlatformId,
     pub source_revision: u64,
+    #[serde(default = "default_draft_revision")]
+    pub revision: u64,
     pub title: Option<String>,
     pub body: String,
     /// Ordered identifiers from the local asset library, never remote URLs.

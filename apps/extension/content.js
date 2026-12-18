@@ -48,7 +48,11 @@ function snapshot(element, index) {
       style.display !== 'none' &&
       style.visibility !== 'hidden' &&
       bounds.width > 0 &&
-      bounds.height > 0,
+      bounds.height > 0 &&
+      bounds.bottom > 0 &&
+      bounds.right > 0 &&
+      bounds.top < window.innerHeight &&
+      bounds.left < window.innerWidth,
     enabled:
       !element.disabled &&
       element.getAttribute('aria-disabled') !== 'true',
@@ -60,6 +64,9 @@ function observe(requestId) {
   const dialogText = Array.from(document.querySelectorAll('dialog,[role="dialog"]'))
     .map((dialog) => dialog.innerText.trim()).filter(Boolean).join('\n').slice(0, 2000);
   const alert = document.querySelector('[role="alert"]');
+  const alertText = alert ? alert.innerText.trim().slice(0, 500) : '';
+  const submissionSucceeded = document.body.dataset.mokoSubmissionSucceeded === 'true' ||
+    /发布成功|提交成功|post was sent|posted successfully/i.test(alertText);
   return {
     type: 'observation',
     protocol_version: 1,
@@ -71,8 +78,9 @@ function observe(requestId) {
       elements: elements.map(snapshot),
       page_state: {
         published: document.body.dataset.mokoPublished === 'true',
+        submission_succeeded: submissionSucceeded,
         dialog_text: dialogText,
-        error: alert ? alert.innerText.trim().slice(0, 500) : '',
+        error: submissionSucceeded ? '' : alertText,
         challenge: /验证码|安全验证|verify|captcha/i.test(dialogText),
       },
       viewport: {

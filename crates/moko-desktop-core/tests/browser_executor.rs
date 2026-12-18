@@ -148,7 +148,7 @@ async fn paste_uses_a_fresh_semantic_target_and_restores_after_observation() {
         )
         .await
         .expect("paste action");
-    executor.observe().await.expect("next observation");
+    executor.after_action().await.expect("cleanup");
 
     assert_eq!(
         input.events.lock().unwrap().as_slice(),

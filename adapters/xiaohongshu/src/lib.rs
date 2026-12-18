@@ -129,6 +129,12 @@ impl PlatformAdapter for XiaohongshuAdapter {
         state: &AdapterState,
         observation: &Observation,
     ) -> Result<Decision, AdapterError> {
+        if !matches!(state.step.as_str(), "start" | "await_editor") && requires_human(observation) {
+            return Ok(human(
+                state,
+                "A dialog or verification interrupted the publishing flow",
+            ));
+        }
         match state.step.as_str() {
             "start" => Ok(self.start_action(state, observation)),
             "await_editor" => {
@@ -200,23 +206,26 @@ impl PlatformAdapter for XiaohongshuAdapter {
                 Action::new(ActionKind::Wait { duration_ms: 1_000 }),
             )),
             "confirm" => {
-                let dialog = observation
+                let confirmed = observation
                     .page_state
-                    .get("dialog_text")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                let error = observation
-                    .page_state
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                if !dialog.is_empty() || !error.is_empty() || requires_human(observation) {
-                    Ok(human(state, "Post-submit dialog or error requires review"))
-                } else {
+                    .get("submission_succeeded")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+                    || observation
+                        .page_state
+                        .get("published")
+                        .and_then(Value::as_bool)
+                        == Some(true);
+                if confirmed {
                     Ok(Decision::Succeeded {
                         state: state.clone(),
                         summary: "Xiaohongshu adapter flow completed".into(),
                     })
+                } else {
+                    Ok(human(
+                        state,
+                        "Submission success was not observed; review the platform before retrying",
+                    ))
                 }
             }
             step => Err(AdapterError::new(format!(
@@ -282,6 +291,11 @@ fn requires_human(observation: &Observation) -> bool {
             .get("logged_in")
             .and_then(Value::as_bool)
             == Some(false)
+        || observation
+            .page_state
+            .get("error")
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.is_empty())
         || observation
             .page_state
             .get("dialog_text")

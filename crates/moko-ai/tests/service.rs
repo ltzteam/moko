@@ -42,6 +42,7 @@ async fn platform_transform_requires_all_review_fields() {
         id: "draft".into(),
         platform_id: PlatformId::from("twitter"),
         source_revision: 1,
+        revision: 1,
         title: Some("标题".into()),
         body: "正文".into(),
         asset_ids: Vec::new(),

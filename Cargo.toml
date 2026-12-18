@@ -8,6 +8,7 @@ members = [
     "crates/moko-library",
     "adapters/xiaohongshu",
     "adapters/twitter",
+    "adapters/fixture",
     "crates/moko-ai",
     "apps/desktop/src-tauri",
 ]

@@ -89,13 +89,15 @@ impl BrowserExecutor {
 #[async_trait]
 impl EffectExecutor for BrowserExecutor {
     async fn observe(&self) -> Result<Observation, ExecutorError> {
-        let observation = self.transport.observe().await.map_err(executor_error)?;
+        self.transport.observe().await.map_err(executor_error)
+    }
+
+    async fn after_action(&self) -> Result<(), ExecutorError> {
         let input = self.input.clone();
         tokio::task::spawn_blocking(move || input.restore_clipboard_after_paste())
             .await
             .map_err(|error| ExecutorError::new(error.to_string()))?
-            .map_err(executor_error)?;
-        Ok(observation)
+            .map_err(executor_error)
     }
 
     async fn execute(
