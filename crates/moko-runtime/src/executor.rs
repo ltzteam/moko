@@ -1,0 +1,29 @@
+use async_trait::async_trait;
+use moko_protocol::{Action, Observation};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+#[error("{message}")]
+pub struct ExecutorError {
+    message: String,
+}
+
+impl ExecutorError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+}
+
+/// The only runtime boundary allowed to observe a browser or perform OS input.
+#[async_trait]
+pub trait EffectExecutor: Send + Sync {
+    async fn observe(&self) -> Result<Observation, ExecutorError>;
+
+    async fn execute(
+        &self,
+        action: &Action,
+        observation: &Observation,
+    ) -> Result<(), ExecutorError>;
+}
