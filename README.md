@@ -6,7 +6,7 @@ The first release targets macOS, Xiaohongshu image/text notes, and single image/
 
 ## Current phase
 
-Phases 1 and 2 are implemented: the serial runtime, read-only extension, Native Messaging bridge, macOS input boundary, Tauri shell, and local fixture are available. Phase 3 adds the editor, assets, and persistence. The real Chrome fixture run requires the manual steps in `docs/phase-2-runbook.md` and has not been claimed as verified.
+Phases 1–3 are implemented: the serial runtime, macOS automation vertical slice, Markdown editor, independent platform drafts, ordered local assets, and SQLite history. Phase 4 adds the Xiaohongshu adapter. Manual browser acceptance remains pending in `docs/phase-2-runbook.md`.
 
 ## Development
 

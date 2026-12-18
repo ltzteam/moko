@@ -50,6 +50,8 @@ A complete dry run works on the local fixture with CDP unavailable. User focus c
 
 ## Phase 3 — Editor, assets, and persistence
 
+**Status: implemented on 2026-12-18. Draft-preservation, asset-ordering, and persistence-restart tests pass; desktop compilation and frontend build pass.**
+
 **Deliverables**
 
 - Markdown source documents and revisioned platform drafts.
