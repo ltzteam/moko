@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use moko_input::{element_center_on_screen, InputController, ScreenPoint};
+use moko_input::{element_center_on_screen, InputController, InputError, ScreenPoint};
 use moko_protocol::{Action, ActionKind, Observation};
 use moko_runtime::{EffectExecutor, ExecutorError};
 use std::path::PathBuf;
@@ -42,42 +42,44 @@ impl BrowserExecutor {
         observation: &Observation,
     ) -> Result<(), ExecutorError> {
         match &action.kind {
-            ActionKind::Navigate { url } => input.open_url(url).map_err(executor_error),
+            ActionKind::Navigate { url } => input.open_url(url).map_err(input_error),
             ActionKind::Click { target } => input
                 .click(target_point(observation, target)?)
-                .map_err(executor_error),
+                .map_err(input_error),
             ActionKind::TypeText { target, text } => {
                 input
                     .click(target_point(observation, target)?)
-                    .map_err(executor_error)?;
-                input.type_text(text).map_err(executor_error)
+                    .map_err(input_error)?;
+                input.select_all().map_err(input_error)?;
+                input.type_text(text).map_err(input_error)
             }
             ActionKind::PasteText { target, text } => {
                 input
                     .click(target_point(observation, target)?)
-                    .map_err(executor_error)?;
-                input.paste_text(text).map_err(executor_error)
+                    .map_err(input_error)?;
+                input.select_all().map_err(input_error)?;
+                input.paste_text(text).map_err(input_error)
             }
             ActionKind::Scroll { target, delta_y } => {
                 if let Some(target) = target {
                     input
                         .move_to(target_point(observation, target)?)
-                        .map_err(executor_error)?;
+                        .map_err(input_error)?;
                 }
                 if !delta_y.is_finite() || *delta_y < i32::MIN as f64 || *delta_y > i32::MAX as f64
                 {
                     return Err(ExecutorError::new("Scroll delta is invalid"));
                 }
-                input.scroll(delta_y.round() as i32).map_err(executor_error)
+                input.scroll(delta_y.round() as i32).map_err(input_error)
             }
             ActionKind::UploadFiles { target, paths } => {
                 input
                     .click(target_point(observation, target)?)
-                    .map_err(executor_error)?;
+                    .map_err(input_error)?;
                 std::thread::sleep(Duration::from_millis(300));
                 let owned: Vec<PathBuf> = paths.clone();
                 let refs: Vec<_> = owned.iter().map(PathBuf::as_path).collect();
-                input.select_files(&refs).map_err(executor_error)
+                input.select_files(&refs).map_err(input_error)
             }
             ActionKind::Wait { .. } => Err(ExecutorError::new("Wait actions are asynchronous")),
         }
@@ -131,6 +133,14 @@ fn target_point(observation: &Observation, key: &str) -> Result<ScreenPoint, Exe
         .window
         .ok_or_else(|| ExecutorError::new("Missing window metrics"))?;
     element_center_on_screen(element.bounds, window).map_err(executor_error)
+}
+
+fn input_error(error: InputError) -> ExecutorError {
+    if matches!(error, InputError::FocusLost) {
+        ExecutorError::human(error.to_string())
+    } else {
+        ExecutorError::new(error.to_string())
+    }
 }
 
 fn executor_error(error: impl std::fmt::Display) -> ExecutorError {

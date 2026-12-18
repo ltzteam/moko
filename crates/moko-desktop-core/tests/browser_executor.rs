@@ -25,6 +25,7 @@ impl ObservationTransport for FakeTransport {
 #[derive(Debug, Clone, PartialEq)]
 enum InputEvent {
     Click(ScreenPoint),
+    SelectAll,
     Paste(String),
     RestoreClipboard,
 }
@@ -58,6 +59,10 @@ impl InputController for RecordingInput {
         Ok(())
     }
     fn type_text(&self, _text: &str) -> Result<(), InputError> {
+        Ok(())
+    }
+    fn select_all(&self) -> Result<(), InputError> {
+        self.events.lock().unwrap().push(InputEvent::SelectAll);
         Ok(())
     }
     fn paste_text(&self, text: &str) -> Result<(), InputError> {
@@ -149,6 +154,7 @@ async fn paste_uses_a_fresh_semantic_target_and_restores_after_observation() {
         input.events.lock().unwrap().as_slice(),
         &[
             InputEvent::Click(ScreenPoint { x: 250.0, y: 450.0 }),
+            InputEvent::SelectAll,
             InputEvent::Paste("正文".into()),
             InputEvent::RestoreClipboard,
         ]

@@ -309,3 +309,31 @@ async fn invalid_draft_never_reaches_the_executor() {
     assert_eq!(result.validation_issues.len(), 1);
     assert!(result.events.is_empty());
 }
+
+#[tokio::test]
+async fn human_executor_errors_pause_before_commit() {
+    struct FocusLost;
+    #[async_trait]
+    impl EffectExecutor for FocusLost {
+        async fn observe(&self) -> Result<Observation, ExecutorError> {
+            Err(ExecutorError::human("Chrome focus was lost"))
+        }
+        async fn execute(
+            &self,
+            _action: &Action,
+            _observation: &Observation,
+        ) -> Result<(), ExecutorError> {
+            unreachable!()
+        }
+    }
+
+    let result = SerialRunner::default()
+        .run(
+            &FixtureAdapter::new(),
+            &FocusLost,
+            draft("one"),
+            CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(result.status, TaskStatus::NeedsHuman);
+}

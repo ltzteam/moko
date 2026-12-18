@@ -6,13 +6,26 @@ use thiserror::Error;
 #[error("{message}")]
 pub struct ExecutorError {
     message: String,
+    requires_human: bool,
 }
 
 impl ExecutorError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            requires_human: false,
         }
+    }
+
+    pub fn human(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            requires_human: true,
+        }
+    }
+
+    pub fn requires_human(&self) -> bool {
+        self.requires_human
     }
 }
 

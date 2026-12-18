@@ -1,5 +1,5 @@
 use chrono::Utc;
-use moko_protocol::{PlatformDraft, PlatformId, TaskResult};
+use moko_protocol::{AuditEventKind, PlatformDraft, PlatformId, TaskResult, TaskStatus};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -39,6 +39,14 @@ pub struct Asset {
     pub original_name: String,
     pub media_type: String,
     pub byte_length: u64,
+}
+
+#[derive(Debug, Serialize)]
+struct DiagnosticRecord {
+    task_id: String,
+    platform_id: String,
+    status: TaskStatus,
+    event_kinds: Vec<AuditEventKind>,
 }
 
 pub struct Library {
@@ -369,6 +377,20 @@ impl Library {
             results.push(serde_json::from_str(&row?)?);
         }
         Ok(results)
+    }
+
+    pub fn export_diagnostics(&self, limit: u32) -> Result<String, LibraryError> {
+        let records = self
+            .list_task_results(limit)?
+            .into_iter()
+            .map(|result| DiagnosticRecord {
+                task_id: result.task_id.0.to_string(),
+                platform_id: result.platform_id.0,
+                status: result.status,
+                event_kinds: result.events.into_iter().map(|event| event.kind).collect(),
+            })
+            .collect::<Vec<_>>();
+        Ok(serde_json::to_string_pretty(&records)?)
     }
 
     fn find_platform_draft(

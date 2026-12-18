@@ -67,6 +67,7 @@ pub trait InputController: Send + Sync {
     fn move_to(&self, point: ScreenPoint) -> Result<(), InputError>;
     fn click(&self, point: ScreenPoint) -> Result<(), InputError>;
     fn type_text(&self, text: &str) -> Result<(), InputError>;
+    fn select_all(&self) -> Result<(), InputError>;
     fn paste_text(&self, text: &str) -> Result<(), InputError>;
     fn restore_clipboard_after_paste(&self) -> Result<(), InputError>;
     fn scroll(&self, delta_y: i32) -> Result<(), InputError>;

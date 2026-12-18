@@ -1,4 +1,4 @@
-use crate::{EffectExecutor, PlatformAdapter};
+use crate::{EffectExecutor, ExecutorError, PlatformAdapter};
 use chrono::Utc;
 use moko_protocol::{
     AdapterState, AuditEvent, AuditEventKind, Decision, PlatformDraft, PlatformId, TaskId,
@@ -113,13 +113,14 @@ impl SerialRunner {
                     match observed {
                         Ok(Ok(observation)) => observation,
                         Ok(Err(error)) => {
-                            return operational_result(
+                            return executor_result(
                                 task_id,
                                 platform_id,
                                 state,
                                 commit_attempted,
                                 events,
-                                format!("Observation failed: {error}"),
+                                &error,
+                                "Observation failed",
                             );
                         }
                         Err(_) => {
@@ -255,13 +256,14 @@ impl SerialRunner {
                                     "message": error.to_string(),
                                 }),
                             ));
-                            return operational_result(
+                            return executor_result(
                                 task_id,
                                 platform_id,
                                 next_state,
                                 commit_attempted,
                                 events,
-                                format!("Action failed: {error}"),
+                                &error,
+                                "Action failed",
                             );
                         }
                         Err(_) => {
@@ -340,12 +342,55 @@ fn operational_result(
     events: Vec<AuditEvent>,
     message: impl Into<String>,
 ) -> TaskResult {
+    operational_result_with_human(
+        task_id,
+        platform_id,
+        state,
+        commit_attempted,
+        false,
+        events,
+        message,
+    )
+}
+
+fn executor_result(
+    task_id: TaskId,
+    platform_id: PlatformId,
+    state: AdapterState,
+    commit_attempted: bool,
+    events: Vec<AuditEvent>,
+    error: &ExecutorError,
+    prefix: &str,
+) -> TaskResult {
+    operational_result_with_human(
+        task_id,
+        platform_id,
+        state,
+        commit_attempted,
+        error.requires_human(),
+        events,
+        format!("{prefix}: {error}"),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn operational_result_with_human(
+    task_id: TaskId,
+    platform_id: PlatformId,
+    state: AdapterState,
+    commit_attempted: bool,
+    requires_human: bool,
+    events: Vec<AuditEvent>,
+    message: impl Into<String>,
+) -> TaskResult {
     let message = message.into();
     let (status, message) = if commit_attempted {
         (
             TaskStatus::NeedsHuman,
             format!("{message}; a commit may already have occurred and requires review"),
         )
+    } else if requires_human {
+        (TaskStatus::NeedsHuman, message)
     } else {
         (TaskStatus::Failed, message)
     };

@@ -1,5 +1,6 @@
 use moko_adapter_twitter::TwitterAdapter;
 use moko_adapter_xiaohongshu::XiaohongshuAdapter;
+use moko_ai::{AiService, ClaudeClient, KeychainCredentials, SourceAssistance};
 use moko_desktop_core::{default_socket_path, BrowserExecutor, LocalFixtureAdapter, NativeBridge};
 use moko_input::{InputController, MacInputController};
 use moko_library::{Asset, Library, SourceDocument};
@@ -142,6 +143,73 @@ fn list_task_results(limit: u32, state: State<'_, AppState>) -> Result<Vec<TaskR
 }
 
 #[tauri::command]
+fn export_diagnostics(limit: u32, state: State<'_, AppState>) -> Result<String, String> {
+    state
+        .library
+        .export_diagnostics(limit)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn save_anthropic_key(api_key: String) -> Result<(), String> {
+    KeychainCredentials::save(&api_key).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn anthropic_key_configured() -> Result<bool, String> {
+    KeychainCredentials::api_key()
+        .map(|key| key.is_some())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn clear_anthropic_key() -> Result<(), String> {
+    KeychainCredentials::clear().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn ai_assist_source(
+    title: String,
+    markdown: String,
+    instruction: String,
+    operation: String,
+) -> Result<String, String> {
+    let key = KeychainCredentials::api_key()
+        .map_err(|error| error.to_string())?
+        .ok_or("Configure an Anthropic API key first")?;
+    let service = AiService::new(ClaudeClient::new(key).map_err(|error| error.to_string())?);
+    let operation = if operation == "continue" {
+        SourceAssistance::Continue
+    } else {
+        SourceAssistance::Rewrite
+    };
+    service
+        .assist_source(&title, &markdown, &instruction, operation)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn ai_transform_platform(
+    draft: PlatformDraft,
+    instruction: String,
+) -> Result<PlatformDraft, String> {
+    let key = KeychainCredentials::api_key()
+        .map_err(|error| error.to_string())?
+        .ok_or("Configure an Anthropic API key first")?;
+    let service = AiService::new(ClaudeClient::new(key).map_err(|error| error.to_string())?);
+    let transformed = service
+        .transform_platform(&draft, &instruction)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut reviewed = draft;
+    reviewed.title = Some(transformed.title);
+    reviewed.body = transformed.body;
+    reviewed.tags = transformed.tags;
+    Ok(reviewed)
+}
+
+#[tauri::command]
 async fn publish_drafts(
     drafts: Vec<PlatformDraft>,
     state: State<'_, AppState>,
@@ -268,6 +336,12 @@ pub fn run() {
             update_platform_draft,
             import_asset,
             list_task_results,
+            export_diagnostics,
+            save_anthropic_key,
+            anthropic_key_configured,
+            clear_anthropic_key,
+            ai_assist_source,
+            ai_transform_platform,
             publish_drafts,
             run_fixture
         ])

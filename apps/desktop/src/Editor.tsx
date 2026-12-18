@@ -14,6 +14,7 @@ export default function Editor() {
   const [drafts, setDrafts] = useState<Record<string, PlatformDraft>>({});
   const [assetPath, setAssetPath] = useState('');
   const [publishing, setPublishing] = useState(false);
+  const [aiInstruction, setAiInstruction] = useState('保持事实不变，让表达更清晰');
   const [status, setStatus] = useState('主稿与平台草稿均保存在本机。');
   const draft = drafts[activePlatform] || null;
 
@@ -97,6 +98,23 @@ export default function Editor() {
     } finally { setPublishing(false); }
   }
 
+  async function assistSource(operation: 'rewrite' | 'continue') {
+    const revised = await invoke<string>('ai_assist_source', {
+      title, markdown, instruction: aiInstruction, operation,
+    });
+    setMarkdown(revised);
+    setStatus('AI 候选内容已载入主稿，尚未自动保存或发布，请审核。');
+  }
+
+  async function transformPlatform() {
+    if (!draft) return;
+    const revised = await invoke<PlatformDraft>('ai_transform_platform', {
+      draft, instruction: aiInstruction,
+    });
+    updateDraft(revised);
+    setStatus('AI 候选内容已载入当前平台草稿，请审核后保存。');
+  }
+
   async function showHistory() {
     const history = await invoke<TaskResult[]>('list_task_results', { limit: 20 });
     setStatus(history.length
@@ -116,6 +134,8 @@ export default function Editor() {
         <div className="section-heading"><h2>Markdown 主稿</h2><button onClick={() => run(async () => { await saveSource(); setStatus('主稿已保存。'); })}>保存主稿</button></div>
         <label>标题<input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
         <label>正文<textarea className="source" value={markdown} onChange={(event) => setMarkdown(event.target.value)} /></label>
+        <label>AI 修改要求<input value={aiInstruction} onChange={(event) => setAiInstruction(event.target.value)} /></label>
+        <div className="actions"><button onClick={() => run(() => assistSource('rewrite'))}>AI 改写主稿</button><button onClick={() => run(() => assistSource('continue'))}>AI 续写主稿</button></div>
         <div className="platform-toolbar">
           {Object.entries(platformNames).map(([id, name]) => <label className="check" key={id}><input type="checkbox" checked={selectedPlatforms.includes(id)} onChange={() => {
             setSelectedPlatforms((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
@@ -134,7 +154,7 @@ export default function Editor() {
             <label>标签（逗号分隔）<input value={draft.tags.join(',')} onChange={(event) => updateDraft({ ...draft, tags: event.target.value.split(',').map((tag) => tag.trim()).filter(Boolean) })} /></label>
             <p>有序素材：{draft.asset_ids.length ? draft.asset_ids.join(' → ') : '尚未导入'}</p>
             <div className="asset-row"><input value={assetPath} onChange={(event) => setAssetPath(event.target.value)} placeholder="本地图片绝对路径" /><button onClick={() => run(importImage)} disabled={!assetPath}>导入素材</button></div>
-            <div className="actions"><button onClick={() => run(saveDraft)}>保存当前平台草稿</button><button onClick={() => run(regenerate)}>从主稿重新生成</button></div>
+            <div className="actions"><button onClick={() => run(transformPlatform)}>AI 改写当前平台</button><button onClick={() => run(saveDraft)}>保存当前平台草稿</button><button onClick={() => run(regenerate)}>从主稿重新生成</button></div>
           </>}
         </div>}
         <pre>{status}</pre>

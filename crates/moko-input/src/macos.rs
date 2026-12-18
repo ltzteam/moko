@@ -116,6 +116,11 @@ impl InputController for MacInputController {
         Self::enigo()?.text(text).map_err(os_error)
     }
 
+    fn select_all(&self) -> Result<(), InputError> {
+        self.ensure_chrome_frontmost()?;
+        self.key_chord(&[Key::Meta], Key::Unicode('a'))
+    }
+
     fn paste_text(&self, text: &str) -> Result<(), InputError> {
         self.ensure_chrome_frontmost()?;
         let mut clipboard = Clipboard::new().map_err(os_error)?;

@@ -94,6 +94,8 @@ Both platforms pass their real-account acceptance runs without core-runner chang
 
 ## Phase 6 — AI and release hardening
 
+**Status: implemented on 2026-12-18. AI service tests, Keychain integration, sanitized diagnostics, text replacement, and focus-loss recovery pass automated checks. Live Claude, signed-package, and real community acceptance remain pending.**
+
 **Deliverables**
 
 - Source writing assistance and explicitly reviewed platform transformations.
