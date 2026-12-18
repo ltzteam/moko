@@ -6,6 +6,7 @@ members = [
     "crates/moko-input",
     "crates/moko-desktop-core",
     "crates/moko-library",
+    "adapters/xiaohongshu",
     "apps/desktop/src-tauri",
 ]
 resolver = "2"

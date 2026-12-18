@@ -1,0 +1,9 @@
+{
+  "id": "xiaohongshu",
+  "display_name": "小红书图文",
+  "adapter_version": "0.1.0",
+  "protocol_version": 1,
+  "capabilities": ["image_text", "ordered_upload", "human_takeover"],
+  "editor_url": "https://creator.xiaohongshu.com/publish/publish",
+  "fixture_status": "synthetic_live_capture_pending"
+}

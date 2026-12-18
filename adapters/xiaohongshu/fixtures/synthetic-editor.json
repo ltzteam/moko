@@ -1,0 +1,14 @@
+{
+  "url": "https://creator.xiaohongshu.com/publish/publish",
+  "title": "小红书创作服务平台",
+  "captured_at": "2026-12-18T00:00:00Z",
+  "elements": [
+    {"key":"xhs.title","role":"textbox","text":"标题","bounds":{"x":100.0,"y":100.0,"width":400.0,"height":40.0},"visible":true,"enabled":true},
+    {"key":"xhs.body","role":"textbox","text":"正文","bounds":{"x":100.0,"y":180.0,"width":400.0,"height":160.0},"visible":true,"enabled":true},
+    {"key":"xhs.images","role":"file","text":"上传图片","bounds":{"x":100.0,"y":380.0,"width":100.0,"height":100.0},"visible":true,"enabled":true},
+    {"key":"xhs.publish","role":"button","text":"发布","bounds":{"x":100.0,"y":520.0,"width":100.0,"height":40.0},"visible":true,"enabled":true}
+  ],
+  "page_state": {},
+  "viewport": {"width":800.0,"height":600.0},
+  "window": {"screen_x":0.0,"screen_y":0.0,"outer_width":800.0,"outer_height":600.0,"inner_width":800.0,"inner_height":500.0,"device_pixel_ratio":2.0}
+}

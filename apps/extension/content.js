@@ -6,6 +6,9 @@ const OBSERVED_ELEMENTS = [
   '[contenteditable="true"]',
   '[role="button"]',
   '[role="textbox"]',
+  'dialog',
+  '[role="dialog"]',
+  '[role="alert"]',
 ].join(',');
 
 function roleOf(element) {
@@ -54,6 +57,9 @@ function snapshot(element, index) {
 
 function observe(requestId) {
   const elements = Array.from(document.querySelectorAll(OBSERVED_ELEMENTS));
+  const dialogText = Array.from(document.querySelectorAll('dialog,[role="dialog"]'))
+    .map((dialog) => dialog.innerText.trim()).filter(Boolean).join('\n').slice(0, 2000);
+  const alert = document.querySelector('[role="alert"]');
   return {
     type: 'observation',
     protocol_version: 1,
@@ -65,6 +71,9 @@ function observe(requestId) {
       elements: elements.map(snapshot),
       page_state: {
         published: document.body.dataset.mokoPublished === 'true',
+        dialog_text: dialogText,
+        error: alert ? alert.innerText.trim().slice(0, 500) : '',
+        challenge: /验证码|安全验证|verify|captcha/i.test(dialogText),
       },
       viewport: {
         width: window.innerWidth,

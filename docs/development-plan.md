@@ -66,6 +66,8 @@ Restarting the app preserves drafts and task history. Platform tasks can be queu
 
 ## Phase 4 — Xiaohongshu adapter
 
+**Status: implemented with synthetic offline fixtures on 2026-12-18. Flow and login-takeover tests pass. Live selector calibration, upload-completion observation, and real-account publication remain pending and are not marked accepted.**
+
 **Deliverables**
 
 - Independent adapter module, manifest, recorded observations, and offline tests.

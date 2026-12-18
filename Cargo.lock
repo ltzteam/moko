@@ -1970,6 +1970,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "moko-adapter-xiaohongshu"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "moko-protocol",
+ "moko-runtime",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "moko-desktop"
 version = "0.1.0"
 dependencies = [
