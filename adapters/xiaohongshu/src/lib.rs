@@ -134,6 +134,10 @@ impl PlatformAdapter for XiaohongshuAdapter {
         }
     }
 
+    fn entry_url(&self, state: &AdapterState) -> Option<String> {
+        Some(text(state, "editor_url"))
+    }
+
     fn observation_query(&self, state: &AdapterState) -> ObservationQuery {
         ObservationQuery {
             tab_id: state.data.get("tab_id").and_then(Value::as_u64),

@@ -64,6 +64,10 @@ impl PlatformAdapter for LocalFixtureAdapter {
         }
     }
 
+    fn entry_url(&self, _state: &AdapterState) -> Option<String> {
+        Some("http://localhost:8765/fixtures/local-editor.html".into())
+    }
+
     fn next(
         &self,
         state: &AdapterState,

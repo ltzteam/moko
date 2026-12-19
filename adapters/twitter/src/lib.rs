@@ -90,6 +90,10 @@ impl PlatformAdapter for TwitterAdapter {
         }
     }
 
+    fn entry_url(&self, state: &AdapterState) -> Option<String> {
+        Some(text(state, "editor_url"))
+    }
+
     fn next(
         &self,
         state: &AdapterState,

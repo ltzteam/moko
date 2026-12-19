@@ -36,7 +36,7 @@ Serve the repository so the content script's localhost match applies:
 make fixture
 ```
 
-Open `http://localhost:8765/fixtures/local-editor.html` in the configured Chrome profile and keep Chrome frontmost. Open **自动化验收** in Moko, provide an absolute local image path, first choose **读取页面观察**, then **运行本地发布流程**.
+Run `make fixture` once so the fixture server is available. Moko opens `http://localhost:8765/fixtures/local-editor.html` automatically when the fixture task starts. Keep the opened tab active; content-script readiness is retried during page startup. Open **自动化验收** in Moko, provide an absolute local image path, first choose **读取页面观察**, then **运行本地发布流程**.
 
 Expected behavior:
 

@@ -28,6 +28,10 @@ pub trait PlatformAdapter: Send + Sync {
 
     fn initial_state(&self, draft: &PlatformDraft) -> AdapterState;
 
+    fn entry_url(&self, _state: &AdapterState) -> Option<String> {
+        None
+    }
+
     fn observation_query(&self, _state: &AdapterState) -> ObservationQuery {
         ObservationQuery::default()
     }

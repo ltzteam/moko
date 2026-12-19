@@ -178,12 +178,20 @@ impl BrowserExecutor {
 
 #[async_trait]
 impl EffectExecutor for BrowserExecutor {
-    async fn before_task(&self) -> Result<(), ExecutorError> {
+    async fn before_task(&self, entry_url: Option<&str>) -> Result<(), ExecutorError> {
         let input = self.input.clone();
-        tokio::task::spawn_blocking(move || input.activate_chrome())
-            .await
-            .map_err(|error| ExecutorError::new(error.to_string()))?
-            .map_err(input_error)
+        let entry_url = entry_url.map(str::to_owned);
+        tokio::task::spawn_blocking(move || {
+            input.activate_chrome()?;
+            if let Some(url) = entry_url {
+                input.open_url(&url)?;
+                std::thread::sleep(Duration::from_millis(750));
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|error| ExecutorError::new(error.to_string()))?
+        .map_err(input_error)
     }
 
     async fn observe(&self) -> Result<Observation, ExecutorError> {

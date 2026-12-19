@@ -10,6 +10,19 @@ function errorResponse(requestId, error) {
   };
 }
 
+async function sendMessageWhenReady(tabId, message) {
+  let lastError;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      return await chrome.tabs.sendMessage(tabId, message);
+    } catch (error) {
+      lastError = error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  throw lastError;
+}
+
 function connect() {
   const port = chrome.runtime.connectNative(HOST_NAME);
 
@@ -25,7 +38,7 @@ function connect() {
         ? await chrome.tabs.get(message.query.tab_id)
         : activeTab;
       if (!tab || !tab.id) throw new Error('No target Chrome tab');
-      const response = await chrome.tabs.sendMessage(tab.id, {
+      const response = await sendMessageWhenReady(tab.id, {
         type: message.type === 'hit_test' ? 'moko.hit_test' : 'moko.observe',
         request_id: message.request_id,
         query: message.query,

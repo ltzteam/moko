@@ -25,6 +25,7 @@ impl ObservationTransport for FakeTransport {
 #[derive(Debug, Clone, PartialEq)]
 enum InputEvent {
     Activate,
+    OpenUrl(String),
     ClickCurrent,
     Click(ScreenPoint),
     SelectAll,
@@ -54,7 +55,11 @@ impl InputController for RecordingInput {
     fn ensure_chrome_frontmost(&self) -> Result<(), InputError> {
         Ok(())
     }
-    fn open_url(&self, _url: &str) -> Result<(), InputError> {
+    fn open_url(&self, url: &str) -> Result<(), InputError> {
+        self.events
+            .lock()
+            .unwrap()
+            .push(InputEvent::OpenUrl(url.into()));
         Ok(())
     }
     fn click(&self, point: ScreenPoint) -> Result<(), InputError> {
@@ -186,7 +191,7 @@ async fn starting_a_task_activates_chrome_before_os_input() {
         }),
         input.clone(),
     );
-    executor.before_task().await.expect("activate Chrome");
+    executor.before_task(None).await.expect("activate Chrome");
     assert_eq!(
         input.events.lock().unwrap().as_slice(),
         &[InputEvent::Activate]
@@ -215,5 +220,27 @@ async fn critical_click_rechecks_target_and_clicks_at_current_pointer() {
     assert_eq!(
         input.events.lock().unwrap().as_slice(),
         &[InputEvent::ClickCurrent]
+    );
+}
+
+#[tokio::test]
+async fn task_entry_opens_the_platform_before_observation() {
+    let input = Arc::new(RecordingInput::new());
+    let executor = BrowserExecutor::new(
+        Arc::new(FakeTransport {
+            observation: observation(),
+        }),
+        input.clone(),
+    );
+    executor
+        .before_task(Some("https://creator.xiaohongshu.com/publish/publish"))
+        .await
+        .expect("open entry");
+    assert_eq!(
+        input.events.lock().unwrap().as_slice(),
+        &[
+            InputEvent::Activate,
+            InputEvent::OpenUrl("https://creator.xiaohongshu.com/publish/publish".into()),
+        ]
     );
 }

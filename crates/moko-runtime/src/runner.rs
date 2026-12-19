@@ -82,7 +82,8 @@ impl SerialRunner {
             }
         };
 
-        if let Err(error) = executor.before_task().await {
+        let entry_url = adapter.entry_url(&initial_state);
+        if let Err(error) = executor.before_task(entry_url.as_deref()).await {
             return executor_result(
                 task_id,
                 platform_id,

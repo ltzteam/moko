@@ -32,7 +32,8 @@ impl ExecutorError {
 /// The only runtime boundary allowed to observe a browser or perform OS input.
 #[async_trait]
 pub trait EffectExecutor: Send + Sync {
-    async fn before_task(&self) -> Result<(), ExecutorError> {
+    async fn before_task(&self, entry_url: Option<&str>) -> Result<(), ExecutorError> {
+        let _ = entry_url;
         Ok(())
     }
 
