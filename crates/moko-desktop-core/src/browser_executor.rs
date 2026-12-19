@@ -88,6 +88,14 @@ impl BrowserExecutor {
 
 #[async_trait]
 impl EffectExecutor for BrowserExecutor {
+    async fn before_task(&self) -> Result<(), ExecutorError> {
+        let input = self.input.clone();
+        tokio::task::spawn_blocking(move || input.activate_chrome())
+            .await
+            .map_err(|error| ExecutorError::new(error.to_string()))?
+            .map_err(input_error)
+    }
+
     async fn observe(&self) -> Result<Observation, ExecutorError> {
         self.transport.observe().await.map_err(executor_error)
     }

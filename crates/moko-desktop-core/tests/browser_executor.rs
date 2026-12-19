@@ -24,6 +24,7 @@ impl ObservationTransport for FakeTransport {
 
 #[derive(Debug, Clone, PartialEq)]
 enum InputEvent {
+    Activate,
     Click(ScreenPoint),
     SelectAll,
     Paste(String),
@@ -46,6 +47,7 @@ impl RecordingInput {
 
 impl InputController for RecordingInput {
     fn activate_chrome(&self) -> Result<(), InputError> {
+        self.events.lock().unwrap().push(InputEvent::Activate);
         Ok(())
     }
     fn ensure_chrome_frontmost(&self) -> Result<(), InputError> {
@@ -158,5 +160,21 @@ async fn paste_uses_a_fresh_semantic_target_and_restores_after_observation() {
             InputEvent::Paste("正文".into()),
             InputEvent::RestoreClipboard,
         ]
+    );
+}
+
+#[tokio::test]
+async fn starting_a_task_activates_chrome_before_os_input() {
+    let input = Arc::new(RecordingInput::new());
+    let executor = BrowserExecutor::new(
+        Arc::new(FakeTransport {
+            observation: observation(),
+        }),
+        input.clone(),
+    );
+    executor.before_task().await.expect("activate Chrome");
+    assert_eq!(
+        input.events.lock().unwrap().as_slice(),
+        &[InputEvent::Activate]
     );
 }

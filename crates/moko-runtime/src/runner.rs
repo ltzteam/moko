@@ -82,6 +82,18 @@ impl SerialRunner {
             }
         };
 
+        if let Err(error) = executor.before_task().await {
+            return executor_result(
+                task_id,
+                platform_id,
+                initial_state,
+                false,
+                events,
+                &error,
+                "Task activation failed",
+            );
+        }
+
         let mut state = initial_state;
         let mut steps = 0;
         let mut commit_attempted = false;
