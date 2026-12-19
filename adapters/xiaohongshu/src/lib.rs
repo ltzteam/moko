@@ -184,6 +184,9 @@ impl PlatformAdapter for XiaohongshuAdapter {
                     && form_ready(observation)
                     && account(observation).is_some()
                 {
+                    if let Some(tab_id) = observation.tab_id {
+                        state.data["tab_id"] = json!(tab_id);
+                    }
                     Ok(act(
                         &state,
                         "preflight",
@@ -324,8 +327,10 @@ fn selectors() -> &'static Vec<SelectorQuery> {
 
 fn bind_observation(state: &AdapterState, observation: &Observation) -> AdapterState {
     let mut bound = state.clone();
-    if let Some(tab_id) = observation.tab_id {
-        bound.data["tab_id"] = json!(tab_id);
+    if !matches!(state.step.as_str(), "start" | "await_editor") {
+        if let Some(tab_id) = observation.tab_id {
+            bound.data["tab_id"] = json!(tab_id);
+        }
     }
     bound
 }

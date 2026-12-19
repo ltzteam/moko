@@ -218,6 +218,27 @@ fn missing_topic_candidate_falls_back_to_verified_plain_text() {
 }
 
 #[test]
+fn binds_tab_only_after_editor_is_ready() {
+    let adapter = XiaohongshuAdapter::new();
+    let mut state = adapter.initial_state(&draft());
+    let mut early = editor();
+    early.url = "https://creator.xiaohongshu.com/".into();
+    early.tab_id = Some(99);
+    let decision = adapter.next(&state, &early).expect("navigate");
+    let Decision::Act { next_state, .. } = decision else {
+        unreachable!()
+    };
+    assert!(next_state.data.get("tab_id").is_none());
+
+    state.step = "await_editor".into();
+    let ready = adapter.next(&state, &editor()).expect("ready");
+    let Decision::Act { next_state, .. } = ready else {
+        unreachable!()
+    };
+    assert_eq!(next_state.data.get("tab_id"), Some(&json!(7)));
+}
+
+#[test]
 fn unchanged_editor_after_submit_is_unconfirmed() {
     let adapter = XiaohongshuAdapter::new();
     let mut state = adapter.initial_state(&draft());
