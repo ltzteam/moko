@@ -4,6 +4,6 @@
   "path": "/Applications/Moko.app/Contents/MacOS/moko-native-host",
   "type": "stdio",
   "allowed_origins": [
-    "chrome-extension://REPLACE_WITH_UNPACKED_EXTENSION_ID/"
+    "chrome-extension://jijmbokeffcbnccpkmgffonfhjajgaaj/"
   ]
 }

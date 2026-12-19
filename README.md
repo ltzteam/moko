@@ -11,9 +11,12 @@ All six implementation phases have code in place: the serial runtime, macOS auto
 ## Development
 
 ```bash
-cargo test --workspace
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
+make setup    # Install JS dependencies and build the native host
+make dev      # Start the Tauri desktop app
+make check    # Formatting, Clippy, all tests, and frontend production build
+make fixture  # Serve the local Chrome automation fixture
 ```
 
-See [the development plan](docs/development-plan.md) for scope and acceptance gates.
+Run `make help` for all targets. Open **浏览器** in the desktop app and choose **一键安装 / 修复浏览器组件**. The app registers Native Messaging with a stable extension ID and, after confirmation, restarts Chrome with the existing default profile so accounts and cookies are preserved.
+
+`make install-native-host` remains available as a developer fallback. See [the development plan](docs/development-plan.md) for scope and acceptance gates and `docs/phase-2-runbook.md` for browser setup and fixture acceptance.

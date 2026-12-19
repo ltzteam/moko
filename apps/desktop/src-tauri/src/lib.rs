@@ -2,7 +2,7 @@ use moko_adapter_fixture::LocalFixtureAdapter;
 use moko_adapter_twitter::TwitterAdapter;
 use moko_adapter_xiaohongshu::XiaohongshuAdapter;
 use moko_ai::{AiService, ClaudeClient, KeychainCredentials, SourceAssistance};
-use moko_desktop_core::{default_socket_path, BrowserExecutor, NativeBridge};
+use moko_desktop_core::{default_socket_path, BrowserExecutor, BrowserSetup, NativeBridge};
 use moko_input::{InputController, MacInputController};
 use moko_library::{Asset, Library, SourceDocument};
 use moko_protocol::{
@@ -88,6 +88,18 @@ fn cancel_active_runs(state: State<'_, AppState>) -> usize {
         })
         .unwrap_or(0);
     count
+}
+
+#[tauri::command]
+fn setup_browser() -> Result<String, String> {
+    let setup = BrowserSetup::discover().map_err(|error| error.to_string())?;
+    setup
+        .install_native_host()
+        .map_err(|error| error.to_string())?;
+    setup
+        .restart_chrome_with_default_profile()
+        .map_err(|error| error.to_string())?;
+    Ok("Native Host registered and Chrome restarted with your existing profile".into())
 }
 
 #[tauri::command]
@@ -427,6 +439,7 @@ pub fn run() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             extension_connected,
+            setup_browser,
             cancel_active_runs,
             observe_page,
             list_documents,

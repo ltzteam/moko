@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 async-trait.workspace = true
 chrono.workspace = true
+dirs.workspace = true
 moko-input = { path = "../moko-input" }
 moko-native-host = { path = "../moko-native-host" }
 moko-protocol = { path = "../moko-protocol" }

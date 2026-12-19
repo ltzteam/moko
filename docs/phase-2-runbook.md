@@ -1,53 +1,40 @@
-# Phase 2 local automation runbook
+# Browser setup and fixture acceptance
 
-This runbook requires manual Chrome interaction and macOS accessibility permission. It does not use CDP.
+Moko reuses the existing default Chrome profile, including cookies and signed-in community accounts. It does not use CDP or `chrome.debugger`.
 
-## Build and configure
+## One-click setup
 
-1. Build the desktop and native host:
-
-   ```bash
-   cargo build -p moko-desktop -p moko-native-host
-   npm install --prefix apps/desktop
-   ```
-
-2. Open `chrome://extensions`, enable Developer Mode, and load `apps/extension` as an unpacked extension. Copy its generated extension ID.
-
-3. Copy `apps/native-host/com.moko.native_host.json` to:
-
-   ```text
-   ~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.moko.native_host.json
-   ```
-
-   In the installed copy, set:
-   - `path` to the absolute `target/debug/moko-native-host` binary path.
-   - `allowed_origins[0]` to `chrome-extension://YOUR_EXTENSION_ID/`.
-
-4. Start the desktop app before reloading the extension:
+1. Build and start the app:
 
    ```bash
-   npm run tauri --prefix apps/desktop -- dev
+   make dev
    ```
 
-   Grant Moko the requested macOS Accessibility and Automation permissions. The app does not request a Chrome debugger port.
+2. Open **浏览器** in Moko and choose **一键安装 / 修复浏览器组件**.
+3. Review the restart confirmation. Moko writes the current user's Native Messaging manifest with the stable extension ID, asks Chrome to quit normally, and relaunches it with the bundled extension using the existing default profile.
+4. Grant Moko the requested macOS Accessibility and Automation permissions. The Extension ID is fixed by the public key in `apps/extension/manifest.json`; users do not copy it.
+
+The app discovers `apps/extension` and `target/debug/moko-native-host` during development. Packaged builds look for `Contents/Resources/extension` and a sibling `moko-native-host`. The extension is included as a Tauri resource; signed host packaging remains a release-acceptance item.
+
+Chrome is never force-killed. If it does not exit normally, setup stops and asks the user to finish browser prompts. A developer fallback is `make install-native-host`, followed by manually loading `apps/extension` only when diagnosing an installation problem.
 
 ## Run the fixture
 
 Serve the repository so the content script's localhost match applies:
 
 ```bash
-python3 -m http.server 8765 --directory /absolute/path/to/moko
+make fixture
 ```
 
-Open `http://localhost:8765/fixtures/local-editor.html` in the configured Chrome profile and keep Chrome frontmost. Provide an absolute local image path in Moko, first choose **读取页面观察**, then **运行本地发布流程**.
+Open `http://localhost:8765/fixtures/local-editor.html` in the configured Chrome profile and keep Chrome frontmost. Open **自动化验收** in Moko, provide an absolute local image path, first choose **读取页面观察**, then **运行本地发布流程**.
 
 Expected behavior:
 
 - The observation contains semantic `title`, `body`, `images`, and `publish` elements.
 - Moko fills the fields, selects the local image through the native dialog, and clicks the fixture's publish button.
 - The result is `succeeded` only after the fixture reports its completed flow.
-- Switching away from Chrome pauses the flow through a focus error; no other application is clicked intentionally.
+- Switching away from Chrome pauses the flow through a focus error; cancellation waits for the underlying input executor to stop.
 
 ## Verification status
 
-Compilation, protocol tests, read-only static checks, coordinate tests, and NativeBridge integration tests are automated. A real Chrome + accessibility-permission fixture run remains a manual acceptance step and has not been performed by the development agent.
+Compilation, stable-ID checks, protocol tests, read-only static checks, coordinate tests, and NativeBridge integration tests are automated. The one-click restart, real Chrome fixture, and accessibility-permission flow remain manual acceptance steps and have not been performed by the development agent.
