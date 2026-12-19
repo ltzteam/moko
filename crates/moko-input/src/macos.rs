@@ -28,16 +28,27 @@ impl MacInputController {
     }
 
     fn key_chord(&self, modifiers: &[Key], key: Key) -> Result<(), InputError> {
-        let mut enigo = Self::enigo()?;
-        for modifier in modifiers {
-            enigo.key(*modifier, Direction::Press).map_err(os_error)?;
-        }
-        enigo.key(key, Direction::Click).map_err(os_error)?;
-        for modifier in modifiers.iter().rev() {
-            enigo.key(*modifier, Direction::Release).map_err(os_error)?;
-        }
-        Ok(())
+        let modifiers = modifiers.to_vec();
+        on_main(move || {
+            let mut enigo = Self::enigo()?;
+            for modifier in &modifiers {
+                enigo.key(*modifier, Direction::Press).map_err(os_error)?;
+            }
+            enigo.key(key, Direction::Click).map_err(os_error)?;
+            for modifier in modifiers.iter().rev() {
+                enigo.key(*modifier, Direction::Release).map_err(os_error)?;
+            }
+            Ok(())
+        })
     }
+}
+
+fn on_main<T: Send>(operation: impl FnOnce() -> T + Send) -> T {
+    let mut result = None;
+    dispatch::Queue::main().exec_sync(|| {
+        result = Some(operation());
+    });
+    result.expect("Main queue operation was not executed")
 }
 
 fn os_error(error: impl std::fmt::Display) -> InputError {
@@ -89,32 +100,37 @@ impl InputController for MacInputController {
 
     fn move_to(&self, point: ScreenPoint) -> Result<(), InputError> {
         self.ensure_chrome_frontmost()?;
-        let mut enigo = Self::enigo()?;
-        let (start_x, start_y) = enigo.location().map_err(os_error)?;
-        let steps = 12;
-        for step in 1..=steps {
-            let ratio = f64::from(step) / f64::from(steps);
-            let x = f64::from(start_x) + (point.x - f64::from(start_x)) * ratio;
-            let y = f64::from(start_y) + (point.y - f64::from(start_y)) * ratio;
-            enigo
-                .move_mouse(x.round() as i32, y.round() as i32, Coordinate::Abs)
-                .map_err(os_error)?;
-            std::thread::sleep(Duration::from_millis(4));
-        }
-        Ok(())
+        on_main(move || {
+            let mut enigo = Self::enigo()?;
+            let (start_x, start_y) = enigo.location().map_err(os_error)?;
+            let steps = 12;
+            for step in 1..=steps {
+                let ratio = f64::from(step) / f64::from(steps);
+                let x = f64::from(start_x) + (point.x - f64::from(start_x)) * ratio;
+                let y = f64::from(start_y) + (point.y - f64::from(start_y)) * ratio;
+                enigo
+                    .move_mouse(x.round() as i32, y.round() as i32, Coordinate::Abs)
+                    .map_err(os_error)?;
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            Ok(())
+        })
     }
 
     fn click(&self, point: ScreenPoint) -> Result<(), InputError> {
         self.move_to(point)?;
         self.ensure_chrome_frontmost()?;
-        Self::enigo()?
-            .button(Button::Left, Direction::Click)
-            .map_err(os_error)
+        on_main(|| {
+            Self::enigo()?
+                .button(Button::Left, Direction::Click)
+                .map_err(os_error)
+        })
     }
 
     fn type_text(&self, text: &str) -> Result<(), InputError> {
         self.ensure_chrome_frontmost()?;
-        Self::enigo()?.text(text).map_err(os_error)
+        let text = text.to_owned();
+        on_main(move || Self::enigo()?.text(&text).map_err(os_error))
     }
 
     fn select_all(&self) -> Result<(), InputError> {
@@ -124,16 +140,23 @@ impl InputController for MacInputController {
 
     fn paste_text(&self, text: &str) -> Result<(), InputError> {
         self.ensure_chrome_frontmost()?;
-        let mut clipboard = Clipboard::new().map_err(os_error)?;
-        let previous_text = clipboard.get_text().ok();
-        clipboard.set_text(text).map_err(os_error)?;
+        let pasted_text = text.to_owned();
+        let previous_text = on_main({
+            let text = pasted_text.clone();
+            move || -> Result<Option<String>, InputError> {
+                let mut clipboard = Clipboard::new().map_err(os_error)?;
+                let previous_text = clipboard.get_text().ok();
+                clipboard.set_text(text).map_err(os_error)?;
+                Ok(previous_text)
+            }
+        })?;
         *self
             .clipboard_snapshot
             .lock()
             .map_err(|_| InputError::Os("Clipboard lock poisoned".into()))? =
             Some(ClipboardSnapshot {
                 previous_text,
-                pasted_text: text.to_owned(),
+                pasted_text,
             });
         self.key_chord(&[Key::Meta], Key::Unicode('v'))
     }
@@ -147,21 +170,25 @@ impl InputController for MacInputController {
         let Some(snapshot) = snapshot else {
             return Ok(());
         };
-        let mut clipboard = Clipboard::new().map_err(os_error)?;
-        if clipboard.get_text().ok().as_deref() != Some(snapshot.pasted_text.as_str()) {
-            return Ok(());
-        }
-        if let Some(previous) = snapshot.previous_text {
-            clipboard.set_text(previous).map_err(os_error)?;
-        }
-        Ok(())
+        on_main(move || {
+            let mut clipboard = Clipboard::new().map_err(os_error)?;
+            if clipboard.get_text().ok().as_deref() != Some(snapshot.pasted_text.as_str()) {
+                return Ok(());
+            }
+            if let Some(previous) = snapshot.previous_text {
+                clipboard.set_text(previous).map_err(os_error)?;
+            }
+            Ok(())
+        })
     }
 
     fn scroll(&self, delta_y: i32) -> Result<(), InputError> {
         self.ensure_chrome_frontmost()?;
-        Self::enigo()?
-            .scroll(delta_y, Axis::Vertical)
-            .map_err(os_error)
+        on_main(move || {
+            Self::enigo()?
+                .scroll(delta_y, Axis::Vertical)
+                .map_err(os_error)
+        })
     }
 
     fn select_files(&self, paths: &[&Path]) -> Result<(), InputError> {
