@@ -66,6 +66,7 @@ pub trait InputController: Send + Sync {
     fn open_url(&self, url: &str) -> Result<(), InputError>;
     fn move_to(&self, point: ScreenPoint) -> Result<(), InputError>;
     fn click(&self, point: ScreenPoint) -> Result<(), InputError>;
+    fn click_current(&self) -> Result<(), InputError>;
     fn type_text(&self, text: &str) -> Result<(), InputError>;
     fn select_all(&self) -> Result<(), InputError>;
     fn paste_text(&self, text: &str) -> Result<(), InputError>;

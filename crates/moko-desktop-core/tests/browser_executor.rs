@@ -25,6 +25,7 @@ impl ObservationTransport for FakeTransport {
 #[derive(Debug, Clone, PartialEq)]
 enum InputEvent {
     Activate,
+    ClickCurrent,
     Click(ScreenPoint),
     SelectAll,
     Paste(String),
@@ -58,6 +59,10 @@ impl InputController for RecordingInput {
     }
     fn click(&self, point: ScreenPoint) -> Result<(), InputError> {
         self.events.lock().unwrap().push(InputEvent::Click(point));
+        Ok(())
+    }
+    fn click_current(&self) -> Result<(), InputError> {
+        self.events.lock().unwrap().push(InputEvent::ClickCurrent);
         Ok(())
     }
     fn type_text(&self, _text: &str) -> Result<(), InputError> {
@@ -184,5 +189,30 @@ async fn starting_a_task_activates_chrome_before_os_input() {
     assert_eq!(
         input.events.lock().unwrap().as_slice(),
         &[InputEvent::Activate]
+    );
+}
+
+#[tokio::test]
+async fn critical_click_rechecks_target_and_clicks_at_current_pointer() {
+    let input = Arc::new(RecordingInput::new());
+    let executor = BrowserExecutor::new(
+        Arc::new(FakeTransport {
+            observation: observation(),
+        }),
+        input.clone(),
+    );
+    let page = executor.observe().await.expect("observation");
+    executor
+        .execute(
+            &Action::new(ActionKind::Click {
+                target: "body".into(),
+            }),
+            &page,
+        )
+        .await
+        .expect("verified click");
+    assert_eq!(
+        input.events.lock().unwrap().as_slice(),
+        &[InputEvent::ClickCurrent]
     );
 }

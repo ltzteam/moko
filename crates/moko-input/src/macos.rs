@@ -119,6 +119,10 @@ impl InputController for MacInputController {
 
     fn click(&self, point: ScreenPoint) -> Result<(), InputError> {
         self.move_to(point)?;
+        self.click_current()
+    }
+
+    fn click_current(&self) -> Result<(), InputError> {
         self.ensure_chrome_frontmost()?;
         on_main(|| {
             Self::enigo()?

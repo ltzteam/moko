@@ -14,7 +14,7 @@ function connect() {
   const port = chrome.runtime.connectNative(HOST_NAME);
 
   port.onMessage.addListener(async (message) => {
-    if (message.protocol_version !== PROTOCOL_VERSION || message.type !== 'observe') {
+    if (message.protocol_version !== PROTOCOL_VERSION || !['observe', 'hit_test'].includes(message.type)) {
       port.postMessage(errorResponse(message.request_id, 'Unsupported request'));
       return;
     }
@@ -26,9 +26,11 @@ function connect() {
         : activeTab;
       if (!tab || !tab.id) throw new Error('No target Chrome tab');
       const response = await chrome.tabs.sendMessage(tab.id, {
-        type: 'moko.observe',
+        type: message.type === 'hit_test' ? 'moko.hit_test' : 'moko.observe',
         request_id: message.request_id,
         query: message.query,
+        target: message.target,
+        point: message.point,
       });
       port.postMessage(response);
     } catch (error) {

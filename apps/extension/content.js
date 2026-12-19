@@ -100,15 +100,63 @@ function snapshot(element, index, query) {
   };
 }
 
-function queryElements(selectors) {
+function querySelectorAllDeep(selector, root = document) {
+  const elements = Array.from(root.querySelectorAll(selector));
+  for (const element of Array.from(root.querySelectorAll('*'))) {
+    if (element.shadowRoot) elements.push(...querySelectorAllDeep(selector, element.shadowRoot));
+  }
+  return elements;
+}
+
+function rawQueryElements(selectors) {
   return selectors.flatMap((query) => {
     try {
-      return Array.from(document.querySelectorAll(query.selector))
-        .map((element, index) => snapshot(element, index, query));
+      return querySelectorAllDeep(query.selector).map((element) => ({ element, query }));
     } catch {
       return [];
     }
   });
+}
+
+function queryElements(selectors) {
+  return rawQueryElements(selectors)
+    .map(({ element, query }, index) => snapshot(element, index, query));
+}
+
+function composedContains(parent, child) {
+  for (let node = child; node;) {
+    if (node === parent) return true;
+    const root = node.getRootNode();
+    node = node.parentElement || (root instanceof ShadowRoot ? root.host : null);
+  }
+  return false;
+}
+
+function deepElementFromPoint(x, y) {
+  let root = document;
+  for (;;) {
+    const hit = root.elementFromPoint(x, y);
+    if (!hit) return null;
+    if (!hit.shadowRoot) return hit;
+    root = hit.shadowRoot;
+  }
+}
+
+function hitTest(message) {
+  const candidates = rawQueryElements(message.query?.selectors || [])
+    .filter(({ element, query }) => query.key === message.target)
+    .filter(({ element, query }) => {
+      const item = snapshot(element, 0, query);
+      return item.visible && item.enabled && item.safe;
+    });
+  if (candidates.length !== 1) return false;
+  const { element, query } = candidates[0];
+  const item = snapshot(element, 0, query);
+  const x = item.bounds.x + item.bounds.width / 2;
+  const y = item.bounds.y + item.bounds.height / 2;
+  if (Math.abs(x - message.point.x) > 1 || Math.abs(y - message.point.y) > 1) return false;
+  const hit = deepElementFromPoint(x, y);
+  return hit ? composedContains(element, hit) : false;
 }
 
 function readStorage(keys) {
@@ -166,6 +214,15 @@ function observe(requestId, query) {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message.type === 'moko.hit_test') {
+    sendResponse({
+      type: 'hit_test',
+      protocol_version: 1,
+      request_id: message.request_id,
+      hit: hitTest(message),
+    });
+    return false;
+  }
   if (message.type !== 'moko.observe') return false;
   sendResponse(observe(message.request_id, message.query));
   return false;
