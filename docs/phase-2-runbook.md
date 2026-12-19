@@ -18,6 +18,16 @@ The app discovers `apps/extension` and `target/debug/moko-native-host` during de
 
 Chrome is never force-killed. If it does not exit normally, setup stops and asks the user to finish browser prompts. A developer fallback is `make install-native-host`, followed by manually loading `apps/extension` only when diagnosing an installation problem.
 
+## Connection troubleshooting
+
+If the extension is loaded but Moko says it is disconnected, check the chain in order:
+
+1. `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.moko.native_host.json` exists and contains the stable extension origin.
+2. Its `path` points to an executable `moko-native-host`.
+3. Moko is running and `~/Library/Application Support/com.moko.app/native.sock` exists.
+
+`make install-native-host` repairs the first two items during development. Reload Moko Observer afterward. The background service worker retries a disconnected native host every three seconds, and the desktop connection status refreshes every five seconds; no repeated reinstall is needed.
+
 ## Run the fixture
 
 Serve the repository so the content script's localhost match applies:

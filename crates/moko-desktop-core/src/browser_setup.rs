@@ -1,3 +1,4 @@
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,6 +19,14 @@ impl SetupError {
             message: message.into(),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BrowserDiagnostics {
+    pub manifest_present: bool,
+    pub manifest_has_stable_id: bool,
+    pub host_binary_present: bool,
+    pub extension_dir_present: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -53,6 +62,26 @@ impl BrowserSetup {
             host_binary,
             manifest_path: default_manifest_path()?,
         })
+    }
+
+    pub fn diagnostics(&self) -> BrowserDiagnostics {
+        let manifest = std::fs::read(&self.manifest_path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+        let origin = format!("chrome-extension://{EXTENSION_ID}/");
+        BrowserDiagnostics {
+            manifest_present: manifest.is_some(),
+            manifest_has_stable_id: manifest
+                .and_then(|value| value.get("allowed_origins").cloned())
+                .and_then(|origins| origins.as_array().cloned())
+                .is_some_and(|origins| {
+                    origins
+                        .iter()
+                        .any(|item| item.as_str() == Some(origin.as_str()))
+                }),
+            host_binary_present: self.host_binary.is_file(),
+            extension_dir_present: self.extension_dir.is_dir(),
+        }
     }
 
     pub fn install_native_host(&self) -> Result<(), SetupError> {

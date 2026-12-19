@@ -33,7 +33,8 @@ function connect() {
   });
 
   port.onDisconnect.addListener(() => {
-    console.warn('Moko native host disconnected', chrome.runtime.lastError);
+    console.warn('Moko native host disconnected; retrying in 3s', chrome.runtime.lastError);
+    setTimeout(connect, 3000);
   });
 }
 

@@ -2,7 +2,9 @@ use moko_adapter_fixture::LocalFixtureAdapter;
 use moko_adapter_twitter::TwitterAdapter;
 use moko_adapter_xiaohongshu::XiaohongshuAdapter;
 use moko_ai::{AiService, ClaudeClient, KeychainCredentials, SourceAssistance};
-use moko_desktop_core::{default_socket_path, BrowserExecutor, BrowserSetup, NativeBridge};
+use moko_desktop_core::{
+    default_socket_path, BrowserDiagnostics, BrowserExecutor, BrowserSetup, NativeBridge,
+};
 use moko_input::{InputController, MacInputController};
 use moko_library::{Asset, Library, SourceDocument};
 use moko_protocol::{
@@ -73,6 +75,13 @@ impl Drop for RunGuard<'_> {
 #[tauri::command]
 fn extension_connected(state: State<'_, AppState>) -> bool {
     state.bridge.is_connected()
+}
+
+#[tauri::command]
+fn browser_diagnostics() -> Result<BrowserDiagnostics, String> {
+    Ok(BrowserSetup::discover()
+        .map_err(|error| error.to_string())?
+        .diagnostics())
 }
 
 #[tauri::command]
@@ -439,6 +448,7 @@ pub fn run() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             extension_connected,
+            browser_diagnostics,
             setup_browser,
             cancel_active_runs,
             observe_page,
