@@ -68,6 +68,9 @@ pub trait InputController: Send + Sync {
     fn click(&self, point: ScreenPoint) -> Result<(), InputError>;
     fn click_current(&self) -> Result<(), InputError>;
     fn type_text(&self, text: &str) -> Result<(), InputError>;
+    fn key_press(&self, key: &str) -> Result<(), InputError> {
+        Err(InputError::Unsupported(format!("Key press: {key}")))
+    }
     fn select_all(&self) -> Result<(), InputError>;
     fn paste_text(&self, text: &str) -> Result<(), InputError>;
     fn restore_clipboard_after_paste(&self) -> Result<(), InputError>;

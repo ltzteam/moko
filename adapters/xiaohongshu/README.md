@@ -1,5 +1,13 @@
-# Xiaohongshu adapter
+# 小红书适配器
 
-Independent pure state machine for image/text notes. It validates local drafts, recognizes semantic editor elements, pauses for login or verification, fills title/body/tags, uploads ordered local assets one at a time, and marks only the final click as committing.
+独立纯状态机，按 RedInk 当前实测业务规则重新实现，但不使用其 CDP 通道。
 
-`fixtures/synthetic-editor.json` is a hand-authored synthetic observation, not a capture from the live service. Selector robustness, upload-completion signals, and real-account publication must be calibrated and manually accepted before this adapter is described as production verified.
+- 标题最多 20 个 UTF-16 码元；正文与话题合计最多 1000；话题最多 10 个。
+- 图片 1–9 张，本地 JPEG/PNG/WebP，每张最多 10 MiB。
+- 拒绝覆盖已有用户草稿；绑定创作者账号和标签页。
+- 逐张上传并核对预览数量；隐藏文件控件必须关联唯一可见上传区域。
+- 标题、正文完整读回；话题候选悬停后重新定位，未找到同名候选时保留纯文本。
+- 提交前复核文本、图片、账号和唯一发布按钮；点击前用只读 hit-test 复核。
+- 只接受明确成功页或成功组件；结果未知时不重试。
+
+`fixtures/synthetic-editor.json` 是合成样本，不是线上抓取。选择器来自 RedInk 当前实现，但 Moko 的真实账号发布和现场兼容性仍需人工验收。

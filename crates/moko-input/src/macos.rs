@@ -137,6 +137,17 @@ impl InputController for MacInputController {
         on_main(move || Self::enigo()?.text(&text).map_err(os_error))
     }
 
+    fn key_press(&self, key: &str) -> Result<(), InputError> {
+        self.ensure_chrome_frontmost()?;
+        let key = match key {
+            "ArrowDown" => Key::DownArrow,
+            "Enter" => Key::Return,
+            "Backspace" => Key::Backspace,
+            _ => return Err(InputError::Unsupported(format!("Unknown key: {key}"))),
+        };
+        on_main(move || Self::enigo()?.key(key, Direction::Click).map_err(os_error))
+    }
+
     fn select_all(&self) -> Result<(), InputError> {
         self.ensure_chrome_frontmost()?;
         self.key_chord(&[Key::Meta], Key::Unicode('a'))

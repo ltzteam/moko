@@ -66,7 +66,7 @@ Restarting the app preserves drafts and task history. Platform tasks can be queu
 
 ## Phase 4 — Xiaohongshu adapter
 
-**Status: implemented with synthetic offline fixtures on 2026-12-18. Flow and login-takeover tests pass. Live selector calibration, upload-completion observation, and real-account publication remain pending and are not marked accepted.**
+**Status: redesigned on 2026-12-19 using RedInk's current publishing rules without CDP. Declarative tab-bound observations, title/body readback, topic candidate handling, ordered preview checks, hit-tested commit, explicit success evidence, and seven adapter behavior tests pass. Live account publication remains pending manual acceptance.**
 
 **Deliverables**
 

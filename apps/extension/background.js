@@ -32,6 +32,7 @@ function connect() {
         target: message.target,
         point: message.point,
       });
+      if (response?.observation) response.observation.tab_id = tab.id;
       port.postMessage(response);
     } catch (error) {
       port.postMessage(errorResponse(message.request_id, error));

@@ -374,10 +374,13 @@ async fn publish_drafts(
             Err(error) => failed_task(draft.platform_id, error),
         };
         if let Err(error) = state.library.record_task_result(&result) {
-            results.push(failed_task(
+            let mut failure = failed_task(
                 result.platform_id.clone(),
-                format!("Result persistence failed: {error}"),
-            ));
+                format!("发布记录失败，请先在创作者中心核对实际结果：{error}"),
+            );
+            failure.state = AdapterState::new("record");
+            failure.validation_issues[0].code = "publish_record_failed".into();
+            results.push(failure);
         }
         results.push(result);
     }

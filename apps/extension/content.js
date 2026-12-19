@@ -143,12 +143,16 @@ function deepElementFromPoint(x, y) {
 }
 
 function hitTest(message) {
-  const candidates = rawQueryElements(message.query?.selectors || [])
-    .filter(({ element, query }) => query.key === message.target)
+  const [target, rawIndex] = String(message.target).split('#');
+  const indexed = rawIndex === undefined ? null : Number(rawIndex);
+  let candidates = rawQueryElements(message.query?.selectors || [])
+    .map((entry, index) => ({ ...entry, index }))
+    .filter(({ query }) => query.key === target)
     .filter(({ element, query }) => {
       const item = snapshot(element, 0, query);
       return item.visible && item.enabled && item.safe;
     });
+  if (indexed !== null) candidates = candidates.filter(({ index }) => index === indexed);
   if (candidates.length !== 1) return false;
   const { element, query } = candidates[0];
   const item = snapshot(element, 0, query);

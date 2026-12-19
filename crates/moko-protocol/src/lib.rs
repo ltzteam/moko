@@ -171,6 +171,8 @@ pub struct Observation {
     #[serde(default)]
     pub query: ObservationQuery,
     #[serde(default)]
+    pub tab_id: Option<u64>,
+    #[serde(default)]
     pub storage: BTreeMap<String, String>,
 }
 
@@ -207,6 +209,16 @@ pub enum ActionKind {
     PasteText {
         target: String,
         text: String,
+    },
+    InsertText {
+        text: String,
+    },
+    KeyPress {
+        key: String,
+    },
+    Hover {
+        target: String,
+        duration_ms: u64,
     },
     Scroll {
         target: Option<String>,

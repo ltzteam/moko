@@ -138,6 +138,18 @@ impl BrowserExecutor {
                 input.select_all().map_err(input_error)?;
                 input.paste_text(text).map_err(input_error)
             }
+            ActionKind::InsertText { text } => input.type_text(text).map_err(input_error),
+            ActionKind::KeyPress { key } => input.key_press(key).map_err(input_error),
+            ActionKind::Hover {
+                target,
+                duration_ms,
+            } => {
+                input
+                    .move_to(target_point(observation, target)?)
+                    .map_err(input_error)?;
+                std::thread::sleep(Duration::from_millis(*duration_ms));
+                Ok(())
+            }
             ActionKind::Scroll { target, delta_y } => {
                 if let Some(target) = target {
                     input
@@ -227,18 +239,30 @@ fn target_element<'a>(
     observation: &'a Observation,
     key: &str,
 ) -> Result<(&'a ElementSnapshot, ScreenPoint), ExecutorError> {
-    let mut matches = observation
-        .elements
-        .iter()
-        .filter(|element| element.key == key);
-    let element = matches
-        .next()
-        .ok_or_else(|| ExecutorError::new(format!("Element not found: {key}")))?;
-    if matches.next().is_some() {
-        return Err(ExecutorError::human(format!(
-            "Element target is not unique: {key}"
-        )));
-    }
+    let element = if let Some((base, index)) = key.split_once('#') {
+        let index = index
+            .parse::<usize>()
+            .map_err(|_| ExecutorError::new("Invalid indexed element target"))?;
+        observation
+            .elements
+            .get(index)
+            .filter(|element| element.key == base)
+            .ok_or_else(|| ExecutorError::new(format!("Element not found: {key}")))?
+    } else {
+        let mut matches = observation
+            .elements
+            .iter()
+            .filter(|element| element.key == key);
+        let element = matches
+            .next()
+            .ok_or_else(|| ExecutorError::new(format!("Element not found: {key}")))?;
+        if matches.next().is_some() {
+            return Err(ExecutorError::human(format!(
+                "Element target is not unique: {key}"
+            )));
+        }
+        element
+    };
     if !element.visible || !element.enabled || !element.safe {
         return Err(ExecutorError::new(format!(
             "Element is not actionable: {key}"

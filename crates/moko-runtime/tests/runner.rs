@@ -172,6 +172,7 @@ fn observation(published: bool) -> Observation {
         viewport: None,
         window: None,
         query: Default::default(),
+        tab_id: None,
         storage: Default::default(),
     }
 }

@@ -139,6 +139,7 @@ fn observation() -> Observation {
             device_pixel_ratio: 2.0,
         }),
         query: Default::default(),
+        tab_id: None,
         storage: Default::default(),
     }
 }
