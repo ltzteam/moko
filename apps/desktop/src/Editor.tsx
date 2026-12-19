@@ -14,6 +14,7 @@ export default function Editor() {
   const [drafts, setDrafts] = useState<Record<string, PlatformDraft>>({});
   const [assetPath, setAssetPath] = useState('');
   const [publishing, setPublishing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [aiInstruction, setAiInstruction] = useState('保持事实不变，让表达更清晰');
   const [status, setStatus] = useState('主稿与平台草稿均保存在本机。');
   const draft = drafts[activePlatform] || null;
@@ -98,11 +99,19 @@ export default function Editor() {
       : `${report.platform_id}: 校验通过`).join('\n'));
   }
 
+  async function requestPublish() {
+    const payloads = selectedPlatforms.map((platform) => drafts[platform]).filter(Boolean);
+    if (payloads.length !== selectedPlatforms.length) throw new Error('请先生成所有选中平台的草稿');
+    setConfirming(true);
+    setStatus(`待确认发布：${selectedPlatforms.map((id) => platformNames[id]).join('、')}。`);
+  }
+
   async function publish() {
     const payloads = selectedPlatforms.map((platform) => drafts[platform]).filter(Boolean);
     if (payloads.length !== selectedPlatforms.length) throw new Error('请先生成所有选中平台的草稿');
-    if (!window.confirm(`确认自动发布到：${selectedPlatforms.map((id) => platformNames[id]).join('、')}？`)) return;
+    setConfirming(false);
     setPublishing(true);
+    setStatus('发布任务已提交，正在激活 Chrome 并打开平台页面…');
     try {
       const results = await invoke<TaskResult[]>('publish_drafts', { drafts: payloads });
       setStatus(results.map((result) => `${result.platform_id}: ${result.status} · ${result.message || ''}${result.validation_issues.map((issue) => `\n[${issue.code}] ${issue.message}`).join('')}`).join('\n'));
@@ -156,7 +165,8 @@ export default function Editor() {
           <button onClick={() => run(showHistory)}>发布历史</button>
         </div>
         {Object.keys(drafts).length > 0 && <div className="platform-draft">
-          <div className="section-heading"><h2>平台独立草稿</h2><div className="actions"><button onClick={() => run(validate)}>校验所选草稿</button><button disabled={!publishing} onClick={() => run(async () => { await invoke('cancel_active_runs'); setStatus('已请求取消，正在等待底层输入停止。'); })}>取消发布</button><button className="primary" disabled={publishing} onClick={() => run(publish)}>{publishing ? '发布中…' : `发布所选 ${selectedPlatforms.length} 个平台`}</button></div></div>
+          <div className="section-heading"><h2>平台独立草稿</h2><div className="actions"><button onClick={() => run(validate)}>校验所选草稿</button><button disabled={!publishing} onClick={() => run(async () => { await invoke('cancel_active_runs'); setStatus('已请求取消，正在等待底层输入停止。'); })}>取消发布</button><button className="primary" disabled={publishing} onClick={() => run(requestPublish)}>{publishing ? '发布中…' : `发布所选 ${selectedPlatforms.length} 个平台`}</button></div></div>
+          {confirming && <div className="confirm-panel"><strong>确认自动发布</strong><p>目标：{selectedPlatforms.map((id) => platformNames[id]).join('、')}。请确认当前草稿、图片和 Chrome 登录账号。</p><div className="actions"><button className="primary" onClick={() => run(publish)}>确认并开始发布</button><button onClick={() => { setConfirming(false); setStatus('已取消本次发布确认。'); }}>取消</button></div></div>}
           <nav>{selectedPlatforms.map((id) => <button key={id} className={id === activePlatform ? 'active' : ''} onClick={() => setActivePlatform(id)}>{platformNames[id]}</button>)}</nav>
           {draft && <>
             <p>源 revision {draft.source_revision}</p>
