@@ -171,6 +171,8 @@ fn observation(published: bool) -> Observation {
         page_state: BTreeMap::from([("published".to_owned(), Value::Bool(published))]),
         viewport: None,
         window: None,
+        query: Default::default(),
+        storage: Default::default(),
     }
 }
 

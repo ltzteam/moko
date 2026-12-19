@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use moko_protocol::{Action, Observation};
+use moko_protocol::{Action, Observation, ObservationQuery};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -37,6 +37,14 @@ pub trait EffectExecutor: Send + Sync {
     }
 
     async fn observe(&self) -> Result<Observation, ExecutorError>;
+
+    async fn observe_with_query(
+        &self,
+        query: &ObservationQuery,
+    ) -> Result<Observation, ExecutorError> {
+        let _ = query;
+        self.observe().await
+    }
 
     async fn execute(
         &self,

@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use moko_input::{element_center_on_screen, InputController, InputError, ScreenPoint};
-use moko_protocol::{Action, ActionKind, Observation};
+use moko_protocol::{Action, ActionKind, Observation, ObservationQuery};
 use moko_runtime::{EffectExecutor, ExecutorError};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,6 +24,14 @@ impl TransportError {
 #[async_trait]
 pub trait ObservationTransport: Send + Sync {
     async fn observe(&self) -> Result<Observation, TransportError>;
+
+    async fn observe_with_query(
+        &self,
+        query: &ObservationQuery,
+    ) -> Result<Observation, TransportError> {
+        let _ = query;
+        self.observe().await
+    }
 }
 
 pub struct BrowserExecutor {
@@ -98,6 +106,16 @@ impl EffectExecutor for BrowserExecutor {
 
     async fn observe(&self) -> Result<Observation, ExecutorError> {
         self.transport.observe().await.map_err(executor_error)
+    }
+
+    async fn observe_with_query(
+        &self,
+        query: &ObservationQuery,
+    ) -> Result<Observation, ExecutorError> {
+        self.transport
+            .observe_with_query(query)
+            .await
+            .map_err(executor_error)
     }
 
     async fn after_action(&self) -> Result<(), ExecutorError> {

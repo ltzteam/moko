@@ -20,11 +20,15 @@ function connect() {
     }
 
     try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab || !tab.id) throw new Error('No active Chrome tab');
+      const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tab = message.query?.tab_id
+        ? await chrome.tabs.get(message.query.tab_id)
+        : activeTab;
+      if (!tab || !tab.id) throw new Error('No target Chrome tab');
       const response = await chrome.tabs.sendMessage(tab.id, {
         type: 'moko.observe',
         request_id: message.request_id,
+        query: message.query,
       });
       port.postMessage(response);
     } catch (error) {

@@ -1,5 +1,6 @@
 use moko_protocol::{
-    AdapterState, Decision, Observation, PlatformDescriptor, PlatformDraft, ValidationIssue,
+    AdapterState, Decision, Observation, ObservationQuery, PlatformDescriptor, PlatformDraft,
+    ValidationIssue,
 };
 use thiserror::Error;
 
@@ -26,6 +27,10 @@ pub trait PlatformAdapter: Send + Sync {
     fn validate(&self, draft: &PlatformDraft) -> Vec<ValidationIssue>;
 
     fn initial_state(&self, draft: &PlatformDraft) -> AdapterState;
+
+    fn observation_query(&self, _state: &AdapterState) -> ObservationQuery {
+        ObservationQuery::default()
+    }
 
     fn next(
         &self,

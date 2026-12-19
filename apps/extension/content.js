@@ -29,15 +29,51 @@ function labelOf(element) {
   return element.getAttribute('placeholder') || element.innerText || '';
 }
 
-function snapshot(element, index) {
+function isFocused(element) {
+  return document.activeElement === element;
+}
+
+function caretAtEnd(element) {
+  if (!isFocused(element)) return false;
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return false;
+  const caret = selection.getRangeAt(0);
+  if (!element.contains(caret.endContainer)) return false;
+  const remainder = document.createRange();
+  remainder.selectNodeContents(element);
+  remainder.setStart(caret.endContainer, caret.endOffset);
+  return remainder.toString().length === 0;
+}
+
+function readValue(element, rule) {
+  if (rule === 'text') return element.innerText;
+  if (rule === 'value' || (rule === 'auto' && element.matches('input,textarea'))) {
+    return element.value ?? '';
+  }
+  if (element.matches('[contenteditable="true"]')) {
+    if (element.children.length > 0) {
+      return Array.from(element.children).map((child) => child.innerText).join('\n');
+    }
+    return element.innerText;
+  }
+  return element.innerText || '';
+}
+
+function snapshot(element, index, query) {
   const bounds = element.getBoundingClientRect();
   const style = window.getComputedStyle(element);
   const role = roleOf(element);
   const label = labelOf(element).trim().slice(0, 200);
+  const attributes = {};
+  for (const name of query?.attributes || []) {
+    const value = element.getAttribute(name);
+    if (value !== null) attributes[name] = value;
+  }
   return {
-    key: element.getAttribute('data-moko-key') || `${role || 'element'}:${label}:${index}`,
+    key: query?.key || element.getAttribute('data-moko-key') || `${role || 'element'}:${label}:${index}`,
     role,
     text: label || null,
+    value: readValue(element, query?.read || 'auto'),
     bounds: {
       x: bounds.x,
       y: bounds.y,
@@ -56,11 +92,38 @@ function snapshot(element, index) {
     enabled:
       !element.disabled &&
       element.getAttribute('aria-disabled') !== 'true',
+    focused: isFocused(element),
+    caret_at_end: caretAtEnd(element),
+    multiple: element.matches('input[type="file"]') ? element.multiple : null,
+    safe: element.isConnected && (!query?.exclude || !element.closest(query.exclude)),
+    attributes,
   };
 }
 
-function observe(requestId) {
-  const elements = Array.from(document.querySelectorAll(OBSERVED_ELEMENTS));
+function queryElements(selectors) {
+  return selectors.flatMap((query) => {
+    try {
+      return Array.from(document.querySelectorAll(query.selector))
+        .map((element, index) => snapshot(element, index, query));
+    } catch {
+      return [];
+    }
+  });
+}
+
+function readStorage(keys) {
+  const values = {};
+  for (const key of keys || []) {
+    try { values[key] = localStorage.getItem(key) || ''; } catch { values[key] = ''; }
+  }
+  return values;
+}
+
+function observe(requestId, query) {
+  const effectiveQuery = query || { selectors: [], storage_keys: [] };
+  const elements = effectiveQuery.selectors?.length
+    ? queryElements(effectiveQuery.selectors)
+    : Array.from(document.querySelectorAll(OBSERVED_ELEMENTS)).map((element, index) => snapshot(element, index));
   const dialogText = Array.from(document.querySelectorAll('dialog,[role="dialog"]'))
     .map((dialog) => dialog.innerText.trim()).filter(Boolean).join('\n').slice(0, 2000);
   const alert = document.querySelector('[role="alert"]');
@@ -75,7 +138,9 @@ function observe(requestId) {
       url: location.href,
       title: document.title,
       captured_at: new Date().toISOString(),
-      elements: elements.map(snapshot),
+      elements,
+      query: effectiveQuery,
+      storage: readStorage(effectiveQuery.storage_keys),
       page_state: {
         published: document.body.dataset.mokoPublished === 'true',
         submission_succeeded: submissionSucceeded,
@@ -102,6 +167,6 @@ function observe(requestId) {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type !== 'moko.observe') return false;
-  sendResponse(observe(message.request_id));
+  sendResponse(observe(message.request_id, message.query));
   return false;
 });

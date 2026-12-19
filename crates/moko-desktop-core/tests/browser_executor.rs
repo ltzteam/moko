@@ -112,6 +112,12 @@ fn observation() -> Observation {
             },
             visible: true,
             enabled: true,
+            value: None,
+            attributes: Default::default(),
+            focused: false,
+            caret_at_end: false,
+            multiple: None,
+            safe: true,
         }],
         page_state: BTreeMap::from([("published".into(), Value::Bool(false))]),
         viewport: Some(Viewport {
@@ -127,6 +133,8 @@ fn observation() -> Observation {
             inner_height: 600.0,
             device_pixel_ratio: 2.0,
         }),
+        query: Default::default(),
+        storage: Default::default(),
     }
 }
 

@@ -111,7 +111,8 @@ impl SerialRunner {
             }
 
             let observation = {
-                let mut observation_future = executor.observe();
+                let query = adapter.observation_query(&state);
+                let mut observation_future = executor.observe_with_query(&query);
                 tokio::select! {
                     _ = cancellation.cancelled() => {
                         return interrupted_result(

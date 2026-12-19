@@ -24,6 +24,8 @@ async fn native_bridge_returns_the_matching_page_observation() {
             page_state: Default::default(),
             viewport: None,
             window: None,
+            query: Default::default(),
+            storage: Default::default(),
         };
         write_frame(
             &mut stream,

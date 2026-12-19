@@ -78,6 +78,44 @@ pub struct Rect {
     pub height: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadRule {
+    Auto,
+    Value,
+    Text,
+    Paragraphs,
+}
+
+impl Default for ReadRule {
+    fn default() -> Self {
+        Self::Auto
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ObservationQuery {
+    #[serde(default)]
+    pub tab_id: Option<u64>,
+    #[serde(default)]
+    pub selectors: Vec<SelectorQuery>,
+    /// Explicitly allowed localStorage keys. Cookies are never read.
+    #[serde(default)]
+    pub storage_keys: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SelectorQuery {
+    pub key: String,
+    pub selector: String,
+    #[serde(default)]
+    pub attributes: Vec<String>,
+    #[serde(default)]
+    pub exclude: Option<String>,
+    #[serde(default)]
+    pub read: ReadRule,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ElementSnapshot {
     /// Adapter-local semantic key used by an action to resolve this element.
@@ -87,6 +125,22 @@ pub struct ElementSnapshot {
     pub bounds: Rect,
     pub visible: bool,
     pub enabled: bool,
+    #[serde(default)]
+    pub value: Option<String>,
+    #[serde(default)]
+    pub attributes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub focused: bool,
+    #[serde(default)]
+    pub caret_at_end: bool,
+    #[serde(default)]
+    pub multiple: Option<bool>,
+    #[serde(default = "default_safe")]
+    pub safe: bool,
+}
+
+fn default_safe() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -119,6 +173,10 @@ pub struct Observation {
     pub viewport: Option<Viewport>,
     #[serde(default)]
     pub window: Option<BrowserWindowMetrics>,
+    #[serde(default)]
+    pub query: ObservationQuery,
+    #[serde(default)]
+    pub storage: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

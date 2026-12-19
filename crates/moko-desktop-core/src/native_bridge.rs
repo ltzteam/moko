@@ -1,7 +1,7 @@
 use crate::{ObservationTransport, TransportError};
 use async_trait::async_trait;
 use moko_native_host::{read_frame, validate_message, write_frame};
-use moko_protocol::Observation;
+use moko_protocol::{Observation, ObservationQuery};
 use serde_json::json;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -63,12 +63,13 @@ impl NativeBridge {
             .unwrap_or(false)
     }
 
-    fn observe_sync(&self) -> Result<Observation, TransportError> {
+    fn observe_sync(&self, query: ObservationQuery) -> Result<Observation, TransportError> {
         let request_id = Uuid::new_v4().to_string();
         let request = json!({
             "type": "observe",
             "protocol_version": 1,
             "request_id": request_id,
+            "query": query,
         });
         let mut guard = self.connection.lock().map_err(transport_error)?;
         let stream = guard
@@ -99,8 +100,16 @@ impl NativeBridge {
 #[async_trait]
 impl ObservationTransport for NativeBridge {
     async fn observe(&self) -> Result<Observation, TransportError> {
+        self.observe_with_query(&ObservationQuery::default()).await
+    }
+
+    async fn observe_with_query(
+        &self,
+        query: &ObservationQuery,
+    ) -> Result<Observation, TransportError> {
         let bridge = self.clone();
-        tokio::task::spawn_blocking(move || bridge.observe_sync())
+        let query = query.clone();
+        tokio::task::spawn_blocking(move || bridge.observe_sync(query))
             .await
             .map_err(transport_error)?
     }
