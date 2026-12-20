@@ -218,6 +218,35 @@ fn missing_topic_candidate_falls_back_to_verified_plain_text() {
 }
 
 #[test]
+fn upload_page_does_not_require_title_and_body_before_first_image() {
+    let adapter = XiaohongshuAdapter::new();
+    let mut state = adapter.initial_state(&draft());
+    state.step = "await_editor".into();
+    let mut upload_only = editor();
+    upload_only
+        .elements
+        .retain(|element| !matches!(element.key.as_str(), "xhs.title" | "xhs.body"));
+    let ready = adapter.next(&state, &upload_only).expect("upload ready");
+    let Decision::Act { next_state, .. } = ready else {
+        unreachable!()
+    };
+    assert_eq!(next_state.step, "preflight");
+    let upload = adapter
+        .next(&next_state, &upload_only)
+        .expect("upload action");
+    assert!(matches!(
+        upload,
+        Decision::Act {
+            action: Action {
+                kind: ActionKind::UploadFiles { .. },
+                ..
+            },
+            ..
+        }
+    ));
+}
+
+#[test]
 fn binds_tab_only_after_editor_is_ready() {
     let adapter = XiaohongshuAdapter::new();
     let mut state = adapter.initial_state(&draft());

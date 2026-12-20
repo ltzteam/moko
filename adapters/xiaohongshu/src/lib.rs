@@ -181,7 +181,7 @@ impl PlatformAdapter for XiaohongshuAdapter {
             }
             "await_editor" => {
                 if on_editor(observation)
-                    && form_ready(observation)
+                    && upload_ready(observation)
                     && account(observation).is_some()
                 {
                     if let Some(tab_id) = observation.tab_id {
@@ -750,10 +750,8 @@ fn tags(state: &AdapterState) -> Vec<String> {
         .collect()
 }
 
-fn form_ready(observation: &Observation) -> bool {
-    field(observation, "xhs.title").ok().flatten().is_some()
-        && field(observation, "xhs.body").ok().flatten().is_some()
-        && !safe_nodes(observation, "xhs.file", false).is_empty()
+fn upload_ready(observation: &Observation) -> bool {
+    !safe_nodes(observation, "xhs.file", false).is_empty()
 }
 
 fn on_editor(observation: &Observation) -> bool {

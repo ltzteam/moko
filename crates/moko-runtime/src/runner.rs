@@ -21,7 +21,7 @@ impl Default for RunLimits {
     fn default() -> Self {
         Self {
             max_steps: 100,
-            observation_timeout: Duration::from_secs(10),
+            observation_timeout: Duration::from_secs(25),
             default_action_timeout: Duration::from_secs(30),
         }
     }

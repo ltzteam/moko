@@ -12,7 +12,7 @@ function errorResponse(requestId, error) {
 
 async function sendMessageWhenReady(tabId, message) {
   let lastError;
-  for (let attempt = 0; attempt < 20; attempt += 1) {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
     try {
       return await chrome.tabs.sendMessage(tabId, message);
     } catch (error) {
