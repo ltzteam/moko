@@ -247,6 +247,48 @@ fn upload_page_does_not_require_title_and_body_before_first_image() {
 }
 
 #[test]
+fn hidden_file_input_uses_the_innermost_visible_upload_surface() {
+    let adapter = XiaohongshuAdapter::new();
+    let mut state = adapter.initial_state(&draft());
+    state.step = "upload".into();
+    let mut page = editor();
+    for element in &mut page.elements {
+        if element.key == "xhs.file" {
+            element.visible = false;
+        }
+    }
+    for (text, width, height) in [
+        ("上传图片 外层", 1072.0, 720.0),
+        ("上传图片 中层", 1040.0, 704.0),
+        ("上传图片，或写文字生成图片", 974.0, 422.0),
+    ] {
+        add_node(&mut page, "xhs.upload_surface", text);
+        let surface = page.elements.last_mut().expect("surface");
+        surface.bounds.width = width;
+        surface.bounds.height = height;
+    }
+    let decision = adapter.next(&state, &page).expect("upload action");
+    let Decision::Act {
+        action:
+            Action {
+                kind: ActionKind::UploadFiles { target, .. },
+                ..
+            },
+        ..
+    } = decision
+    else {
+        unreachable!()
+    };
+    let index = target
+        .split('#')
+        .nth(1)
+        .expect("indexed target")
+        .parse::<usize>()
+        .expect("index");
+    assert_eq!(page.elements[index].bounds.width, 974.0);
+}
+
+#[test]
 fn binds_tab_only_after_editor_is_ready() {
     let adapter = XiaohongshuAdapter::new();
     let mut state = adapter.initial_state(&draft());

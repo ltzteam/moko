@@ -845,21 +845,46 @@ fn upload_target(observation: &Observation, file: &ElementSnapshot) -> Option<St
         let position = observation.elements.iter().position(|node| node == file)?;
         return Some(format!("xhs.file#{position}"));
     }
-    let surfaces = safe_nodes(observation, "xhs.upload_surface", true)
-        .into_iter()
-        .filter(|surface| {
-            file.attributes
-                .get("id")
-                .is_none_or(|id| surface.attributes.get("for") == Some(id))
-        })
-        .collect::<Vec<_>>();
-    if surfaces.len() != 1 {
-        return None;
+    let surfaces = safe_nodes(observation, "xhs.upload_surface", true);
+    if let Some(id) = file.attributes.get("id") {
+        let labels = surfaces
+            .iter()
+            .filter(|surface| surface.attributes.get("for") == Some(id))
+            .cloned()
+            .collect::<Vec<_>>();
+        if labels.len() == 1 {
+            let position = observation
+                .elements
+                .iter()
+                .position(|node| node == &labels[0])?;
+            return Some(format!("xhs.upload_surface#{position}"));
+        }
     }
+    let upload_surfaces = surfaces
+        .iter()
+        .filter(|surface| {
+            surface
+                .text
+                .as_deref()
+                .unwrap_or_default()
+                .contains("上传图片")
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    let candidates = if upload_surfaces.is_empty() {
+        &surfaces
+    } else {
+        &upload_surfaces
+    };
+    let selected = candidates.iter().min_by(|left, right| {
+        let left_area = left.bounds.width * left.bounds.height;
+        let right_area = right.bounds.width * right.bounds.height;
+        left_area.total_cmp(&right_area)
+    })?;
     let position = observation
         .elements
         .iter()
-        .position(|node| node == &surfaces[0])?;
+        .position(|node| node == selected)?;
     Some(format!("xhs.upload_surface#{position}"))
 }
 
