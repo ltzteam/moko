@@ -94,6 +94,15 @@
     #creator-editor-topic-container .num.newTopic { color: var(--red); }
     .content-hide { display: none; }
     .publish-page-content { margin-top: 18px; display: flex; justify-content: flex-end; }
+    .content-settings { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .settings-header { display: flex; justify-content: space-between; margin-bottom: 10px; font-weight: 600; }
+    .settings-collapse { color: #8a8a8a; font-size: 12px; font-weight: 400; }
+    .setting-row { padding: 9px 2px; display: flex; align-items: baseline; gap: 10px; color: #555; border-bottom: 1px dashed #f2f2f4; }
+    .setting-row:last-child { border-bottom: 0; }
+    .setting-name { min-width: 118px; color: #333; }
+    .setting-desc { color: #a5a5a5; font-size: 12px; }
+    .setting-action, .setting-more, .setting-plus { margin-left: auto; color: #8a8a8a; font-size: 13px; }
+    .setting-toggle { margin-left: auto; width: 30px; height: 17px; border-radius: 9px; background: #e3e3e6; }
     xhs-publish-btn { display: inline-flex; gap: 10px; cursor: pointer; }
     xhs-publish-btn .save-btn { padding: 10px 20px; color: #333; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
     xhs-publish-btn .submit-btn { min-width: 92px; padding: 10px 25px; color: #fff; background: var(--red); border-radius: 6px; text-align: center; }
@@ -193,6 +202,21 @@
                     <div id="lengthWrapper" class="editor-length-wrapper"><span id="bodyCount">0</span> <span class="max-length">/1000</span></div>
                   </div>
                   <div id="creator-editor-topic-container" class="items" hidden><div class="item is-selected"><span class="name"></span><span class="num newTopic">新建话题</span></div></div>
+                </div>
+                <div class="content-settings" aria-hidden="true">
+                  <div class="settings-header"><span>内容设置</span><span class="settings-collapse">收起 ⌃</span></div>
+                  <div class="setting-row"><span class="setting-name">加入合集</span><span class="setting-desc">汇集系列视频，有利于连续性观看</span><span class="setting-action">选择合集</span></div>
+                  <div class="setting-row"><span class="setting-name">原创声明</span><span class="setting-toggle"></span></div>
+                  <div class="setting-row"><span class="setting-name">添加内容类型声明</span><span class="setting-plus">＋</span></div>
+                  <div class="setting-row"><span class="setting-name">添加组件</span><span class="setting-plus">＋</span></div>
+                  <div class="setting-row"><span class="setting-name">添加地点</span></div>
+                  <div class="setting-row"><span class="setting-name">选择群聊</span></div>
+                  <div class="setting-row"><span class="setting-name">引用笔记</span></div>
+                  <div class="setting-row"><span class="setting-name">添加投票</span></div>
+                  <div class="setting-row"><span class="setting-name">关联直播预告</span></div>
+                  <div class="setting-row"><span class="setting-name">标记地点或标记朋友</span></div>
+                  <div class="setting-row"><span class="setting-name">添加路线</span></div>
+                  <div class="setting-row"><span class="setting-name">关联活动</span><span class="setting-more">更多 ⌄</span></div>
                 </div>
                 <div class="publish-page-content"><xhs-publish-btn id="publishButton" is-publish="true" is-save-draft="true" submit-text="发布" save-text="暂存离开" submit-disabled="true" submit-loading="false" save-disabled="false"><span class="save-btn">暂存离开</span><span class="submit-btn">发布</span></xhs-publish-btn></div>
               </div>

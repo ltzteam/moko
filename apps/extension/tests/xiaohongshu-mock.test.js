@@ -36,6 +36,8 @@ test('Xiaohongshu mock preserves all adapter selector contracts', () => {
     'save-text="暂存离开"',
     'submit-disabled',
     'class="success-container"',
+    '内容设置',
+    '原创声明',
     'class="verify-container" role="dialog"',
   ];
   for (const fragment of required) assert.ok(html.includes(fragment), `missing ${fragment}`);
