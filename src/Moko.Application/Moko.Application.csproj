@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Moko.Domain/Moko.Domain.csproj" />
+    <ProjectReference Include="../Moko.Publishing/Moko.Publishing.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Skills/creative.md" />
+  </ItemGroup>
+</Project>

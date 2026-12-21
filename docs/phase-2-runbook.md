@@ -1,50 +1,41 @@
 # Browser setup and fixture acceptance
 
-Moko reuses the existing default Chrome profile, including cookies and signed-in community accounts. It does not use CDP or `chrome.debugger`.
+Moko 使用当前 Chrome 默认 Profile 中的 Cookie 和小红书登录状态。扩展只读，不使用 CDP、`chrome.debugger` 或 DOM 写入。
 
-## One-click setup
+## 一键设置
 
-1. Build and start the app:
+1. `make setup && make dev` 启动 Avalonia 桌面端。
+2. 打开“设置”，在“发布浏览器”区域选择“一键安装 / 修复浏览器组件”。
+3. 确认后，应用写入当前用户的 `com.moko.native_host.json`，正常退出并使用默认 Profile 重启 Chrome。不会强杀进程。
+4. 按 macOS 提示授予 Accessibility 和 Automation 权限。扩展 ID 由 `apps/extension/manifest.json` 的固定 key 决定。
 
-   ```bash
-   make dev
-   ```
+开发时 host 位于 `apps/native-host/bin/Debug/net10.0/moko-native-host`；打包后位于 `Moko.app/Contents/MacOS/moko-native-host`，扩展位于 `Contents/Resources/extension`。
 
-2. Open **浏览器** in Moko and choose **一键安装 / 修复浏览器组件**.
-3. Review the restart confirmation. Moko writes the current user's Native Messaging manifest with the stable extension ID, asks Chrome to quit normally, and relaunches it with the bundled extension using the existing default profile.
-4. Grant Moko the requested macOS Accessibility and Automation permissions. The Extension ID is fixed by the public key in `apps/extension/manifest.json`; users do not copy it.
+## 连接排查
 
-The app discovers `apps/extension` and `target/debug/moko-native-host` during development. Packaged builds look for `Contents/Resources/extension` and a sibling `moko-native-host`. The extension is included as a Tauri resource; signed host packaging remains a release-acceptance item.
+依次检查：
 
-Chrome is never force-killed. If it does not exit normally, setup stops and asks the user to finish browser prompts. A developer fallback is `make install-native-host`, followed by manually loading `apps/extension` only when diagnosing an installation problem.
+1. `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.moko.native_host.json` 存在，包含固定扩展 origin，且 path 指向当前 .NET host。
+2. Moko 正在运行，`~/Library/Application Support/com.moko.app/native.sock` 已创建且仅当前用户可读写。
+3. Moko Observer 已加载；service worker 会重连，不需要反复安装。
 
-## Connection troubleshooting
+隔离验收可分别设置 `MOKO_NATIVE_SOCKET` 和 `MOKO_DATABASE_PATH`，避免与正式实例冲突。
 
-If the extension is loaded but Moko says it is disconnected, check the chain in order:
-
-1. `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.moko.native_host.json` exists and contains the stable extension origin.
-2. Its `path` points to an executable `moko-native-host`.
-3. Moko is running and `~/Library/Application Support/com.moko.app/native.sock` exists.
-
-`make install-native-host` repairs the first two items during development. Reload Moko Observer afterward. The background service worker retries a disconnected native host every three seconds, and the desktop connection status refreshes every five seconds; no repeated reinstall is needed.
-
-## Run the fixture
-
-Serve the repository so the content script's localhost match applies:
+## 本地 fixture
 
 ```bash
 make fixture
 ```
 
-Run `make fixture` once so the fixture server is available. Moko opens `http://localhost:8765/fixtures/local-editor.html` automatically when the fixture task starts. Keep the opened tab active; content-script readiness is retried during page startup. Open **自动化验收** in Moko, provide an absolute local image path, first choose **读取页面观察**, then **运行本地发布流程**.
+保持服务运行，在“诊断”中填写中性标题、正文和一张本地图片绝对路径。先“读取页面观察”，再“运行本地发布流程”。目标固定为 `http://localhost:8765/fixtures/local-editor.html`，不连接真实社区。
 
-Expected behavior:
+预期：
 
-- The observation contains semantic `title`, `body`, `images`, and `publish` elements.
-- Moko fills the fields, selects the local image through the native dialog, and clicks the fixture's publish button.
-- The result is `succeeded` only after the fixture reports its completed flow.
-- Switching away from Chrome pauses the flow through a focus error; cancellation waits for the underlying input executor to stop.
+- 观察包含 `title`、`body`、`images`、`publish` 语义元素。
+- 应用填写字段、通过原生对话框选图并点击 fixture 发布按钮。
+- 只有 fixture 明确报告完成才返回 `succeeded`。
+- 切走 Chrome 会转人工处理；取消会等待底层输入停止；提交后异常不能自动重试。
 
-## Verification status
+## 验收记录
 
-Compilation, stable-ID checks, protocol tests, read-only static checks, coordinate tests, and NativeBridge integration tests are automated. The one-click restart, real Chrome fixture, and accessibility-permission flow remain manual acceptance steps and have not been performed by the development agent.
+自动化编译、Native frames、协议、只读扩展静态检查、坐标、离线小红书适配器和 Avalonia Headless 测试由 `make check` 覆盖。真实 Chrome fixture、macOS 权限和真实账号发布必须单独手动走查并记录结果。

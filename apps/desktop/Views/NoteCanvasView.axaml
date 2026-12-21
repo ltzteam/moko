@@ -1,0 +1,102 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Moko.Desktop.Views.NoteCanvasView">
+  <Grid RowDefinitions="Auto,Auto,*" Margin="20">
+    <Grid>
+      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <TextBlock Text="{Binding DraftStatusText}" Classes="h2" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding SaveStatus}" Classes="secondary" VerticalAlignment="Center" />
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+        <Button Content="对话" Classes="small" Command="{Binding ToggleAssistantCommand}" />
+        <Button Content="复制为新创作" Classes="small" Command="{Binding CopyDraftCommand}" IsVisible="{Binding CanCopy}" />
+        <Button Content="发布前检查" Classes="primary small" Command="{Binding OpenPublishCommand}" IsVisible="{Binding !ReadOnly}" />
+      </StackPanel>
+    </Grid>
+    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="4" Margin="0,14,0,14">
+      <Button Content="编辑" Classes="tab" Command="{Binding ShowEditModeCommand}" />
+      <Button Content="预览" Classes="tab" Command="{Binding ShowPreviewModeCommand}" />
+      <Button Content="完整笔记 / 封面效果" Classes="tab" Command="{Binding ToggleCoverPreviewCommand}" IsVisible="{Binding CanvasIsPreview}" />
+      <Button Content="撤销 AI 修改" Classes="tab" Command="{Binding UndoCommand}" IsVisible="{Binding !ReadOnly}" />
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="2" IsVisible="{Binding ShowEdit}">
+      <StackPanel Spacing="16">
+        <StackPanel Spacing="7">
+          <TextBlock Text="标题" FontWeight="SemiBold" />
+          <TextBox Text="{Binding EditorTitle}" IsReadOnly="{Binding ReadOnly}" />
+        </StackPanel>
+        <StackPanel Spacing="7">
+          <TextBlock Text="正文" FontWeight="SemiBold" />
+          <TextBox Text="{Binding EditorBody}" AcceptsReturn="True" MinHeight="320" TextWrapping="Wrap" IsReadOnly="{Binding ReadOnly}" />
+        </StackPanel>
+        <StackPanel Spacing="7">
+          <TextBlock Text="话题" FontWeight="SemiBold" />
+          <TextBox Text="{Binding EditorTopics}" Watermark="用逗号分隔，不需要 #" IsReadOnly="{Binding ReadOnly}" />
+          <TextBlock Text="发布时按结构化话题处理，并计入正文长度。" Classes="secondary" />
+        </StackPanel>
+        <StackPanel Spacing="10">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="配图" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button Content="添加图片" Classes="small" Command="{Binding AddImagesCommand}" IsVisible="{Binding !ReadOnly}" />
+            <TextBlock Text="首图作为封面" Classes="secondary" VerticalAlignment="Center" />
+          </StackPanel>
+          <TextBlock Text="还没有配图。小红书图文发布需要 1–9 张图片。" Classes="secondary" IsVisible="{Binding !HasAssets}" />
+          <ItemsControl ItemsSource="{Binding Assets}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="card" Width="170" Padding="9" Margin="0,0,10,10">
+                  <StackPanel Spacing="6">
+                    <Border Height="112" CornerRadius="5" ClipToBounds="True" Background="{StaticResource WindowBrush}">
+                      <Image Source="{Binding Image}" Stretch="UniformToFill" />
+                    </Border>
+                    <TextBlock Text="{Binding PositionText}" Classes="secondary" />
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Classes="secondary" />
+                    <StackPanel Orientation="Horizontal" Spacing="3">
+                      <Button Content="←" Classes="small" Command="{Binding MoveLeftCommand}" />
+                      <Button Content="→" Classes="small" Command="{Binding MoveRightCommand}" />
+                      <Button Content="移除" Classes="small" Command="{Binding RemoveCommand}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="2" Classes="paper" Padding="30" IsVisible="{Binding ShowFullPreview}">
+      <ScrollViewer>
+        <StackPanel MaxWidth="660" Spacing="18">
+          <ItemsControl ItemsSource="{Binding Assets}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Margin="0,0,0,12" CornerRadius="6" ClipToBounds="True">
+                  <Image Source="{Binding Image}" Stretch="Uniform" MaxHeight="440" />
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{Binding EditorTitle}" FontSize="25" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding EditorBody}" FontSize="16" LineHeight="30" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding EditorTopics}" Foreground="#765C49" FontSize="14" TextWrapping="Wrap" />
+          <TextBlock Text="还没有配图" Classes="secondary" IsVisible="{Binding !HasAssets}" />
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <Grid Grid.Row="2" IsVisible="{Binding ShowCoverPreview}">
+      <Border Classes="paper" Width="300" Padding="0" HorizontalAlignment="Center" VerticalAlignment="Top">
+        <StackPanel>
+          <Border Height="340" CornerRadius="8,8,0,0" ClipToBounds="True" Background="{StaticResource WindowBrush}">
+            <Image Source="{Binding Assets[0].Image}" Stretch="Uniform" />
+          </Border>
+          <TextBlock Text="{Binding EditorTitle}" Margin="16" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="实际展示以小红书为准" Classes="secondary" Margin="16,0,16,16" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

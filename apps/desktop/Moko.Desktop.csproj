@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Moko.Domain/Moko.Domain.csproj" />
+    <ProjectReference Include="../../src/Moko.Application/Moko.Application.csproj" />
+    <ProjectReference Include="../../src/Moko.Infrastructure/Moko.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Moko.Publishing/Moko.Publishing.csproj" />
+    <ProjectReference Include="../../src/Moko.Publishing.Xiaohongshu/Moko.Publishing.Xiaohongshu.csproj" />
+    <ProjectReference Include="../../src/Moko.MacOS/Moko.MacOS.csproj" />
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+</Project>

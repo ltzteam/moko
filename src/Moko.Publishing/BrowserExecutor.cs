@@ -1,0 +1,196 @@
+namespace Moko.Publishing;
+
+public sealed record ScreenPoint(double X, double Y);
+
+public enum InputOperation
+{
+    Move,
+    Click,
+}
+
+public interface IInputController
+{
+    void ActivateChrome();
+    void EnsureChromeFrontmost();
+    void OpenUrl(string url);
+    void MoveTo(ScreenPoint point);
+    void Click(ScreenPoint point);
+    void ClickCurrent();
+    void TypeText(string text);
+    void KeyPress(string key);
+    void SelectAll();
+    void PasteText(string text);
+    void RestoreClipboardAfterPaste();
+    void Scroll(int deltaY);
+    void SelectFiles(IReadOnlyList<string> paths);
+}
+
+public static class BrowserGeometry
+{
+    public static ScreenPoint ElementCenterOnScreen(ElementSnapshot element, BrowserWindowMetrics window)
+    {
+        var values = new[]
+        {
+            element.Bounds.X, element.Bounds.Y, element.Bounds.Width, element.Bounds.Height,
+            window.ScreenX, window.ScreenY, window.OuterWidth, window.OuterHeight,
+            window.InnerWidth, window.InnerHeight, window.DevicePixelRatio,
+        };
+        if (values.Any(value => !double.IsFinite(value)) || element.Bounds.Width <= 0 || element.Bounds.Height <= 0 ||
+            window.OuterWidth < window.InnerWidth || window.OuterHeight < window.InnerHeight ||
+            window.InnerWidth <= 0 || window.InnerHeight <= 0 || window.DevicePixelRatio <= 0)
+        {
+            throw new ExecutorException("浏览器窗口或元素几何信息无效");
+        }
+
+        // Chrome CSS 像素与 macOS CGEvent 都使用 screen points，不能再次乘 Retina 比例。
+        var viewportX = window.ScreenX + (window.OuterWidth - window.InnerWidth) / 2;
+        var viewportY = window.ScreenY + window.OuterHeight - window.InnerHeight;
+        return new ScreenPoint(
+            viewportX + element.Bounds.X + element.Bounds.Width / 2,
+            viewportY + element.Bounds.Y + element.Bounds.Height / 2);
+    }
+}
+
+public interface IObservationTransport
+{
+    bool IsConnected { get; }
+    Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken);
+    Task<bool> VerifyTargetAsync(ObservationQuery query, string target, double x, double y, CancellationToken cancellationToken);
+}
+
+public sealed class BrowserExecutor(IObservationTransport transport, IInputController input) : IEffectExecutor
+{
+    public async Task BeforeTaskAsync(string? entryUrl, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await Task.Run(() =>
+        {
+            input.ActivateChrome();
+            if (entryUrl is not null)
+            {
+                input.OpenUrl(entryUrl);
+                Thread.Sleep(750);
+            }
+        }, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken) =>
+        transport.ObserveAsync(query, cancellationToken);
+
+    public async Task ExecuteAsync(BrowserAction action, Observation observation, CancellationToken cancellationToken)
+    {
+        if (action.Kind == ActionType.Wait)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(action.DurationMs ?? 0), cancellationToken).ConfigureAwait(false);
+            return;
+        }
+        if (action.Kind == ActionType.Click)
+        {
+            await VerifiedClickAsync(Require(action.Target), observation, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        await Task.Run(() => ExecuteSync(action, observation), CancellationToken.None).ConfigureAwait(false);
+    }
+
+    public Task AfterActionAsync(CancellationToken cancellationToken) =>
+        Task.Run(input.RestoreClipboardAfterPaste, CancellationToken.None);
+
+    private async Task VerifiedClickAsync(string target, Observation observation, CancellationToken cancellationToken)
+    {
+        var (element, point) = TargetElement(observation, target);
+        await VerifyHitAsync(observation, target, element, cancellationToken).ConfigureAwait(false);
+        await Task.Run(() => input.MoveTo(point), CancellationToken.None).ConfigureAwait(false);
+
+        var fresh = await transport.ObserveAsync(observation.Query, cancellationToken).ConfigureAwait(false);
+        var (freshElement, freshPoint) = TargetElement(fresh, target);
+        if (element.Text != freshElement.Text || element.Role != freshElement.Role ||
+            Math.Abs(point.X - freshPoint.X) > 1 || Math.Abs(point.Y - freshPoint.Y) > 1)
+        {
+            throw new ExecutorException("鼠标移动后发布目标已变化", true);
+        }
+        await VerifyHitAsync(fresh, target, freshElement, cancellationToken).ConfigureAwait(false);
+        await Task.Run(input.ClickCurrent, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task VerifyHitAsync(Observation observation, string target, ElementSnapshot element, CancellationToken cancellationToken)
+    {
+        var hit = await transport.VerifyTargetAsync(
+            observation.Query,
+            target,
+            element.Bounds.X + element.Bounds.Width / 2,
+            element.Bounds.Y + element.Bounds.Height / 2,
+            cancellationToken).ConfigureAwait(false);
+        if (!hit) throw new ExecutorException("目标命中检查失败", true);
+    }
+
+    private void ExecuteSync(BrowserAction action, Observation observation)
+    {
+        switch (action.Kind)
+        {
+            case ActionType.Navigate:
+                input.OpenUrl(Require(action.Url));
+                break;
+            case ActionType.Click:
+                input.Click(TargetPoint(observation, Require(action.Target)));
+                break;
+            case ActionType.TypeText:
+                input.Click(TargetPoint(observation, Require(action.Target)));
+                input.SelectAll();
+                input.TypeText(action.Text ?? "");
+                break;
+            case ActionType.PasteText:
+                input.Click(TargetPoint(observation, Require(action.Target)));
+                input.SelectAll();
+                input.PasteText(action.Text ?? "");
+                break;
+            case ActionType.InsertText:
+                input.TypeText(action.Text ?? "");
+                break;
+            case ActionType.KeyPress:
+                input.KeyPress(Require(action.Key));
+                break;
+            case ActionType.Hover:
+                input.MoveTo(TargetPoint(observation, Require(action.Target)));
+                Thread.Sleep(TimeSpan.FromMilliseconds(action.DurationMs ?? 0));
+                break;
+            case ActionType.Scroll:
+                if (action.Target is not null) input.MoveTo(TargetPoint(observation, action.Target));
+                var delta = action.DeltaY ?? throw new ExecutorException("滚动距离缺失");
+                if (!double.IsFinite(delta) || delta < int.MinValue || delta > int.MaxValue) throw new ExecutorException("滚动距离无效");
+                input.Scroll((int)Math.Round(delta));
+                break;
+            case ActionType.UploadFiles:
+                input.Click(TargetPoint(observation, Require(action.Target)));
+                Thread.Sleep(300);
+                input.SelectFiles(action.Paths ?? []);
+                break;
+            default:
+                throw new ExecutorException($"不支持的动作：{action.Kind}");
+        }
+    }
+
+    private static ScreenPoint TargetPoint(Observation observation, string key) => TargetElement(observation, key).Point;
+
+    private static (ElementSnapshot Element, ScreenPoint Point) TargetElement(Observation observation, string key)
+    {
+        ElementSnapshot? element;
+        if (key.Split('#') is [var baseKey, var rawIndex] && int.TryParse(rawIndex, out var index))
+        {
+            element = observation.Elements.ElementAtOrDefault(index);
+            if (element?.Key != baseKey) throw new ExecutorException($"找不到页面元素：{key}");
+        }
+        else
+        {
+            var matches = observation.Elements.Where(candidate => candidate.Key == key).ToArray();
+            if (matches.Length != 1) throw new ExecutorException(matches.Length == 0 ? $"找不到页面元素：{key}" : $"页面元素不唯一：{key}", matches.Length > 1);
+            element = matches[0];
+        }
+        if (!element.Visible || !element.Enabled || !element.Safe) throw new ExecutorException($"页面元素当前不可操作：{key}");
+        var window = observation.Window ?? throw new ExecutorException("页面观察缺少窗口信息");
+        return (element, BrowserGeometry.ElementCenterOnScreen(element, window));
+    }
+
+    private static string Require(string? value) => value ?? throw new ExecutorException("动作缺少必要参数");
+}

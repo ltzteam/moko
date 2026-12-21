@@ -1,0 +1,101 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using Moko.Application;
+using Moko.Desktop.Services;
+using Moko.Desktop.ViewModels;
+using Moko.Domain;
+using Moko.Infrastructure;
+using Moko.MacOS;
+using Moko.Publishing;
+using Moko.Publishing.Xiaohongshu;
+
+namespace Moko.Desktop;
+
+public partial class App : Avalonia.Application
+{
+    private NativeBridge? _bridge;
+    private PublishService? _publish;
+    private CreativeWorkspaceViewModel? _workspace;
+    private bool _allowClose;
+    private bool _checkingClose;
+
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            var window = new MainWindow();
+            var store = new SqliteMokoStore(SqliteMokoStore.DefaultDatabasePath());
+            store.RecoverInterruptedPublishTasks();
+            var assets = new LocalAssetStorage(store, LocalAssetStorage.DefaultAssetRoot());
+            var creations = new CreationService(store, assets);
+            var secrets = new KeychainSecretStore();
+            var model = new KeychainClaudeChatModel(secrets, new HttpClient());
+            var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load());
+
+            IObservationTransport transport;
+            try
+            {
+                _bridge = NativeBridge.Listen(Environment.GetEnvironmentVariable("MOKO_NATIVE_SOCKET"));
+                transport = _bridge;
+            }
+            catch
+            {
+                transport = new DisconnectedTransport();
+            }
+            var input = new MacInputController();
+            var executor = new BrowserExecutor(transport, input);
+            var runner = new SerialRunner();
+            var adapters = new Dictionary<string, IPlatformAdapter>
+            {
+                [PlatformIds.Xiaohongshu] = new XiaohongshuAdapter(),
+                [PlatformIds.LocalFixture] = new LocalFixtureAdapter(),
+            };
+            var taskRunner = new PublishTaskRunner(store, runner, executor, adapters);
+            _publish = new PublishService(store, taskRunner);
+            _publish.SetPreflight(new BrowserPublishTargetPreflight(transport, input));
+
+            var interactions = new AvaloniaUserInteractions(window);
+            _workspace = new CreativeWorkspaceViewModel(store, creations, assets, agent, _publish, interactions);
+            window.DataContext = new MainViewModel(
+                _workspace,
+                new PublishHistoryViewModel(store),
+                new SettingsViewModel(secrets, transport, interactions),
+                new DiagnosticsViewModel(runner, executor));
+            desktop.MainWindow = window;
+            window.Closing += async (_, args) =>
+            {
+                if (_allowClose) return;
+                args.Cancel = true;
+                if (_checkingClose) return;
+                _checkingClose = true;
+                var accepted = await _workspace.PrepareToLeaveAsync();
+                _checkingClose = false;
+                if (accepted)
+                {
+                    _allowClose = true;
+                    window.Close();
+                }
+            };
+            desktop.Exit += (_, _) => Shutdown();
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    private void Shutdown()
+    {
+        _workspace?.Dispose();
+        _publish?.CancelActiveRuns();
+        _bridge?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+    }
+}
+
+internal sealed class DisconnectedTransport : IObservationTransport
+{
+    public bool IsConnected => false;
+    public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken) => throw new ExecutorException("浏览器扩展未连接");
+    public Task<bool> VerifyTargetAsync(ObservationQuery query, string target, double x, double y, CancellationToken cancellationToken) => throw new ExecutorException("浏览器扩展未连接");
+}

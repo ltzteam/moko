@@ -1,0 +1,40 @@
+namespace Moko.Domain;
+
+public interface IMokoStore
+{
+    IReadOnlyList<CreativeSessionSummary> ListSessions();
+    CreativeSession? GetSession(Guid sessionId);
+    CreativeSession CreateSession(string title);
+    ChatMessage AppendMessage(Guid sessionId, ChatRole role, string content, string contentJson, MessageStatus status);
+    IReadOnlyList<ChatMessage> ListMessages(Guid sessionId);
+    ChatMessage UpdateMessage(Guid messageId, string content, string contentJson, MessageStatus status);
+
+    CreationDraft? GetDraft(Guid draftId);
+    CreationDraft? GetDraftBySession(Guid sessionId);
+    CreationDraft CreateDraft(Guid sessionId, DraftContent content);
+    CreationDraft UpdateDraft(Guid draftId, long expectedRevision, DraftContent content, DraftChangeKind kind, string summary, bool trackHistory);
+    DraftRevision? GetLatestTrackedRevision(Guid draftId);
+    CreationDraft CopyDraft(Guid draftId);
+    void SetDraftStatus(Guid draftId, DraftStatus status);
+
+    LocalAsset RegisterAsset(string path, string originalName, string mediaType, long byteLength);
+    IReadOnlyList<LocalAsset> GetAssets(IEnumerable<Guid> assetIds);
+
+    PublishConfirmation PreparePublish(Guid draftId, long expectedRevision);
+    PublishConfirmation? GetPublishConfirmation(Guid confirmationId);
+    PublishConfirmation BindPublishTarget(Guid confirmationId, PublishTarget target);
+    PublishConfirmation CancelPublish(Guid confirmationId);
+    PublishTask ConfirmPublish(Guid confirmationId, long expectedRevision, string expectedTargetFingerprint);
+    IReadOnlyList<PublishTask> ListPublishTasks(int limit);
+    void RecoverInterruptedPublishTasks();
+    void CompletePublish(PublishCompletion completion);
+}
+
+public sealed class RevisionConflictException(long actualRevision) : InvalidOperationException("草稿已被修改，请基于最新内容重试。")
+{
+    public long ActualRevision { get; } = actualRevision;
+}
+
+public sealed class DraftLockedException() : InvalidOperationException("当前版本正在发布、需要核对或已经提交，不能直接修改。");
+
+public sealed class PublishConfirmationException(string message) : InvalidOperationException(message);

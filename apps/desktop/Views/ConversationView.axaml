@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:Moko.Desktop.Views"
+             x:Class="Moko.Desktop.Views.ConversationView">
+  <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" Margin="20">
+    <StackPanel IsVisible="{Binding IsStarting}" HorizontalAlignment="Center" Margin="0,80,0,20" Spacing="12">
+      <TextBlock Text="今天想做点什么？" Classes="h1" HorizontalAlignment="Center" />
+      <TextBlock Text="讨论选题、整理资料，或一起打磨一篇小红书笔记。" Classes="secondary" HorizontalAlignment="Center" />
+    </StackPanel>
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+      <StackPanel Spacing="16">
+        <ItemsControl ItemsSource="{Binding Messages}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="card" Padding="14" Margin="0,0,0,10" MaxWidth="680">
+                <StackPanel Spacing="6">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding RoleLabel}" FontWeight="SemiBold" FontSize="12" />
+                    <TextBlock Text="{Binding Status}" Classes="secondary" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding Content}" FontSize="15" LineHeight="25" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <views:PublishNodeView DataContext="{Binding PublishNode}" IsVisible="{Binding $parent[StackPanel].DataContext.HasInlinePublishNode}" />
+      </StackPanel>
+    </ScrollViewer>
+    <TextBlock Grid.Row="2" Text="{Binding PendingAttachmentText}" Classes="secondary" TextWrapping="Wrap" Margin="0,8,0,0" />
+    <Border Grid.Row="3" Classes="card" Padding="12" Margin="0,12,0,0">
+      <StackPanel Spacing="10">
+        <TextBox Text="{Binding Composer}" Watermark="输入想法、写作要求，或粘贴已有文案…" AcceptsReturn="True" MinHeight="72" MaxHeight="170" TextWrapping="Wrap" BorderThickness="0" />
+        <Grid>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button Content="图片" Classes="small" Command="{Binding AddImagesCommand}" />
+            <Button Content="参考文档" Classes="small" Command="{Binding AddReferencesCommand}" />
+            <Button Content="新建空白创作" Classes="small" Command="{Binding CreateBlankCommand}" IsVisible="{Binding !HasDraft}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+            <Button Content="停止" Classes="small" Command="{Binding StopCommand}" IsVisible="{Binding Busy}" />
+            <Button Content="发送" Classes="primary small" Command="{Binding SendCommand}" IsEnabled="{Binding !Busy}" />
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+    </Border>
+    <TextBlock Grid.Row="4" Text="{Binding StatusMessage}" Classes="secondary" TextWrapping="Wrap" Margin="0,8,0,0" />
+  </Grid>
+</UserControl>

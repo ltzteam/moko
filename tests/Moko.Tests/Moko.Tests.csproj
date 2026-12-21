@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Moko.Domain/Moko.Domain.csproj" />
+    <ProjectReference Include="../../src/Moko.Application/Moko.Application.csproj" />
+    <ProjectReference Include="../../src/Moko.Infrastructure/Moko.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Moko.Publishing/Moko.Publishing.csproj" />
+    <ProjectReference Include="../../src/Moko.Publishing.Xiaohongshu/Moko.Publishing.Xiaohongshu.csproj" />
+    <ProjectReference Include="../../src/Moko.MacOS/Moko.MacOS.csproj" />
+    <ProjectReference Include="../../apps/desktop/Moko.Desktop.csproj" />
+    <ProjectReference Include="../../apps/native-host/Moko.NativeHost.csproj" />
+    <PackageReference Include="Avalonia.Headless.XUnit" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../src/Moko.Publishing.Xiaohongshu/Fixtures/synthetic-editor.json" Link="Fixtures/synthetic-editor.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

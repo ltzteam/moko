@@ -1,0 +1,185 @@
+namespace Moko.Domain;
+
+public static class PlatformIds
+{
+    public const string Xiaohongshu = "xiaohongshu";
+    public const string LocalFixture = "local-fixture";
+}
+
+public enum ChatRole
+{
+    User,
+    Assistant,
+    Tool,
+}
+
+public enum MessageStatus
+{
+    Streaming,
+    Complete,
+    Failed,
+    Stopped,
+}
+
+public enum DraftStatus
+{
+    Draft,
+    Publishing,
+    NeedsHuman,
+    Submitted,
+}
+
+public enum DraftChangeKind
+{
+    Initial,
+    Manual,
+    Ai,
+    Undo,
+    Copied,
+}
+
+public enum PublishConfirmationStatus
+{
+    Pending,
+    Cancelled,
+    Expired,
+    Accepted,
+}
+
+public enum PublishRunStatus
+{
+    Queued,
+    Running,
+    NeedsHuman,
+    Submitted,
+    Failed,
+    Cancelled,
+}
+
+public sealed record CreativeSession(
+    Guid Id,
+    string Title,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record CreativeSessionSummary(
+    Guid Id,
+    string Title,
+    DateTimeOffset UpdatedAt,
+    Guid? DraftId,
+    DraftStatus? DraftStatus)
+{
+    public string Kind => DraftStatus switch
+    {
+        Domain.DraftStatus.Submitted => "已提交",
+        Domain.DraftStatus.Publishing => "发布中",
+        Domain.DraftStatus.NeedsHuman => "待核对",
+        Domain.DraftStatus.Draft => "草稿",
+        _ => "对话",
+    };
+}
+
+public sealed record ChatMessage(
+    Guid Id,
+    Guid SessionId,
+    long Sequence,
+    ChatRole Role,
+    string Content,
+    string ContentJson,
+    MessageStatus Status,
+    DateTimeOffset CreatedAt);
+
+public sealed record DraftContent(
+    string Title,
+    string Body,
+    IReadOnlyList<string> Topics,
+    IReadOnlyList<Guid> AssetIds)
+{
+    public static DraftContent Empty { get; } = new("", "", [], []);
+
+    public DraftContent Normalize() => new(
+        Title.Trim(),
+        Body.Replace("\r\n", "\n", StringComparison.Ordinal).Trim(),
+        Topics.Select(topic => topic.Trim().TrimStart('#')).Where(topic => topic.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+        AssetIds.Distinct().ToArray());
+}
+
+public sealed record CreationDraft(
+    Guid Id,
+    Guid CreationId,
+    Guid SessionId,
+    string PlatformId,
+    long CreationRevision,
+    long Revision,
+    DraftContent Content,
+    DraftStatus Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record DraftRevision(
+    Guid Id,
+    Guid DraftId,
+    long BaseRevision,
+    long ResultRevision,
+    DraftChangeKind Kind,
+    string Summary,
+    DraftContent Before,
+    DraftContent After,
+    DateTimeOffset CreatedAt);
+
+public sealed record LocalAsset(
+    Guid Id,
+    string Path,
+    string OriginalName,
+    string MediaType,
+    long ByteLength,
+    DateTimeOffset CreatedAt);
+
+public sealed record PublishTarget(
+    string Fingerprint,
+    string DisplayName,
+    string? AccountId)
+{
+    public static PublishTarget Unconfirmed { get; } = new(
+        "default-chrome:unconfirmed",
+        "当前 Chrome · 待检查",
+        null);
+
+    public bool IsConfirmed => AccountId is not null;
+}
+
+public sealed record PublishConfirmation(
+    Guid Id,
+    Guid DraftId,
+    long DraftRevision,
+    DraftContent Snapshot,
+    PublishTarget Target,
+    PublishConfirmationStatus Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ResolvedAt);
+
+public sealed record PublishTask(
+    Guid Id,
+    Guid DraftId,
+    Guid ConfirmationId,
+    string PlatformId,
+    PublishRunStatus Status,
+    string AdapterStateJson,
+    string? Message,
+    bool CommitAttempted,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record AuditEventRecord(
+    long Sequence,
+    DateTimeOffset Timestamp,
+    string Kind,
+    string DetailJson);
+
+public sealed record PublishCompletion(
+    Guid TaskId,
+    PublishRunStatus Status,
+    string AdapterStateJson,
+    string? Message,
+    bool CommitAttempted,
+    IReadOnlyList<AuditEventRecord> Events);

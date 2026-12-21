@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Moko.Domain/Moko.Domain.csproj" />
+    <ProjectReference Include="../Moko.Application/Moko.Application.csproj" />
+    <ProjectReference Include="../Moko.Publishing/Moko.Publishing.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+</Project>

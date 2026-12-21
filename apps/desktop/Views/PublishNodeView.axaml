@@ -1,0 +1,37 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Moko.Desktop.Views.PublishNodeView">
+  <Border Classes="card" Padding="18" MaxWidth="460">
+    <StackPanel Spacing="13">
+      <TextBlock Text="发布到小红书？" Classes="h2" />
+      <Grid ColumnDefinitions="52,*">
+        <Border Width="44" Height="56" CornerRadius="5" Background="{StaticResource WindowBrush}" ClipToBounds="True">
+          <Image Source="{Binding Cover}" Stretch="UniformToFill" />
+        </Border>
+        <StackPanel Grid.Column="1" Margin="12,0,0,0" Spacing="5">
+          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding ImageCount, StringFormat='{}{0} 张配图 · 立即发布'}" Classes="secondary" />
+          <TextBlock Text="{Binding TopicsText}" Classes="secondary" TextWrapping="Wrap" />
+        </StackPanel>
+      </Grid>
+      <Separator />
+      <StackPanel Spacing="4">
+        <TextBlock Text="发布目标" FontWeight="SemiBold" />
+        <TextBlock Text="{Binding TargetName}" Classes="secondary" />
+      </StackPanel>
+      <ItemsControl ItemsSource="{Binding Issues}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate><TextBlock Text="{Binding}" Classes="error" /></DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Text="{Binding Status}" Classes="secondary" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Error}" Classes="error" />
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+        <Button Content="检查浏览器" Command="{Binding CheckTargetCommand}" IsVisible="{Binding !TargetConfirmed}" />
+        <Button Content="返回编辑" Command="{Binding CancelCommand}" />
+        <Button Content="暂不发布" Command="{Binding CancelCommand}" />
+        <Button Content="确认发布" Classes="primary" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirm}" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

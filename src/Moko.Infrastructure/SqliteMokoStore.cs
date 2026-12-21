@@ -1,0 +1,765 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
+using Moko.Domain;
+
+namespace Moko.Infrastructure;
+
+public sealed class SqliteMokoStore : IMokoStore
+{
+    private readonly string _connectionString;
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },
+    };
+
+    public SqliteMokoStore(string databasePath)
+    {
+        if (!Path.IsPathFullyQualified(databasePath)) databasePath = Path.GetFullPath(databasePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath, Mode = SqliteOpenMode.ReadWriteCreate, Pooling = true }.ToString();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = Schema;
+        command.ExecuteNonQuery();
+    }
+
+    public static string DefaultDatabasePath()
+    {
+        if (Environment.GetEnvironmentVariable("MOKO_DATABASE_PATH") is { Length: > 0 } overridePath) return Path.GetFullPath(overridePath);
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return Path.Combine(home, "Library", "Application Support", "com.moko.app", "avalonia", "moko.sqlite3");
+    }
+
+    public IReadOnlyList<CreativeSessionSummary> ListSessions()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT s.id, s.title, s.updated_at, d.id, d.status
+            FROM creative_sessions s
+            LEFT JOIN creations c ON c.session_id = s.id
+            LEFT JOIN platform_drafts d ON d.creation_id = c.id
+            ORDER BY s.updated_at DESC, s.id DESC;
+            """;
+        var result = new List<CreativeSessionSummary>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new CreativeSessionSummary(
+                ReadGuid(reader, 0), reader.GetString(1), Date(reader, 2),
+                reader.IsDBNull(3) ? null : ReadGuid(reader, 3),
+                reader.IsDBNull(4) ? null : Enum.Parse<DraftStatus>(reader.GetString(4), true)));
+        }
+        return result;
+    }
+
+    public CreativeSession? GetSession(Guid sessionId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, title, created_at, updated_at FROM creative_sessions WHERE id=$id;";
+        command.Parameters.AddWithValue("$id", sessionId.ToString());
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? new CreativeSession(ReadGuid(reader, 0), reader.GetString(1), Date(reader, 2), Date(reader, 3)) : null;
+    }
+
+    public CreativeSession CreateSession(string title)
+    {
+        var session = new CreativeSession(Guid.NewGuid(), string.IsNullOrWhiteSpace(title) ? "未命名对话" : title.Trim(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO creative_sessions(id,title,created_at,updated_at) VALUES($id,$title,$created,$updated);";
+        command.Parameters.AddWithValue("$id", session.Id.ToString());
+        command.Parameters.AddWithValue("$title", session.Title);
+        command.Parameters.AddWithValue("$created", Text(session.CreatedAt));
+        command.Parameters.AddWithValue("$updated", Text(session.UpdatedAt));
+        command.ExecuteNonQuery();
+        return session;
+    }
+
+    public ChatMessage AppendMessage(Guid sessionId, ChatRole role, string content, string contentJson, MessageStatus status)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        if (GetSession(connection, transaction, sessionId) is null) throw new InvalidOperationException("对话不存在");
+        var message = new ChatMessage(Guid.NewGuid(), sessionId, NextSequence(connection, transaction, sessionId), role, content, contentJson, status, DateTimeOffset.UtcNow);
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO messages(id,session_id,sequence,role,content,content_json,status,created_at)
+            VALUES($id,$session,$sequence,$role,$content,$json,$status,$created);
+            UPDATE creative_sessions SET updated_at=$created WHERE id=$session;
+            """;
+        command.Parameters.AddWithValue("$id", message.Id.ToString());
+        command.Parameters.AddWithValue("$session", sessionId.ToString());
+        command.Parameters.AddWithValue("$sequence", message.Sequence);
+        command.Parameters.AddWithValue("$role", role.ToString().ToLowerInvariant());
+        command.Parameters.AddWithValue("$content", content);
+        command.Parameters.AddWithValue("$json", contentJson);
+        command.Parameters.AddWithValue("$status", status.ToString().ToLowerInvariant());
+        command.Parameters.AddWithValue("$created", Text(message.CreatedAt));
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        return message;
+    }
+
+    public IReadOnlyList<ChatMessage> ListMessages(Guid sessionId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id,session_id,sequence,role,content,content_json,status,created_at FROM messages WHERE session_id=$id ORDER BY sequence;";
+        command.Parameters.AddWithValue("$id", sessionId.ToString());
+        var messages = new List<ChatMessage>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) messages.Add(ReadMessage(reader));
+        return messages;
+    }
+
+    public ChatMessage UpdateMessage(Guid messageId, string content, string contentJson, MessageStatus status)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE messages SET content=$content,content_json=$json,status=$status WHERE id=$id;";
+        command.Parameters.AddWithValue("$content", content);
+        command.Parameters.AddWithValue("$json", contentJson);
+        command.Parameters.AddWithValue("$status", status.ToString().ToLowerInvariant());
+        command.Parameters.AddWithValue("$id", messageId.ToString());
+        if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("消息不存在");
+        using var read = connection.CreateCommand();
+        read.CommandText = "SELECT id,session_id,sequence,role,content,content_json,status,created_at FROM messages WHERE id=$id;";
+        read.Parameters.AddWithValue("$id", messageId.ToString());
+        using var reader = read.ExecuteReader();
+        if (!reader.Read()) throw new InvalidOperationException("消息不存在");
+        return ReadMessage(reader);
+    }
+
+    public CreationDraft? GetDraft(Guid draftId)
+    {
+        using var connection = Open();
+        return GetDraft(connection, null, draftId);
+    }
+
+    public CreationDraft? GetDraftBySession(Guid sessionId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT d.id FROM platform_drafts d JOIN creations c ON c.id=d.creation_id WHERE c.session_id=$session;";
+        command.Parameters.AddWithValue("$session", sessionId.ToString());
+        var value = command.ExecuteScalar()?.ToString();
+        return value is null ? null : GetDraft(connection, null, System.Guid.Parse(value));
+    }
+
+    public CreationDraft CreateDraft(Guid sessionId, DraftContent content)
+    {
+        content = content.Normalize();
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        if (GetSession(connection, transaction, sessionId) is null) throw new InvalidOperationException("对话不存在");
+        if (GetDraftBySession(connection, transaction, sessionId) is not null) throw new InvalidOperationException("当前对话已经有创作页面");
+        var now = DateTimeOffset.UtcNow;
+        var creationId = Guid.NewGuid();
+        var draftId = Guid.NewGuid();
+        InsertCreationAndDraft(connection, transaction, creationId, draftId, sessionId, content, now);
+        ReplaceAssets(connection, transaction, draftId, content.AssetIds);
+        TouchSession(connection, transaction, sessionId, content.Title, now);
+        transaction.Commit();
+        return GetDraft(connection, null, draftId)!;
+    }
+
+    public CreationDraft UpdateDraft(Guid draftId, long expectedRevision, DraftContent content, DraftChangeKind kind, string summary, bool trackHistory)
+    {
+        content = content.Normalize();
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var current = GetDraft(connection, transaction, draftId) ?? throw new InvalidOperationException("创作不存在");
+        EnsureEditable(current, expectedRevision);
+        EnsureAssetsExist(connection, transaction, content.AssetIds);
+        var now = DateTimeOffset.UtcNow;
+        var newRevision = current.Revision + 1;
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE platform_drafts SET title=$title,body=$body,tags_json=$topics,revision=$revision,updated_at=$now WHERE id=$draft AND revision=$expected AND status='draft';";
+            command.Parameters.AddWithValue("$title", content.Title);
+            command.Parameters.AddWithValue("$body", content.Body);
+            command.Parameters.AddWithValue("$topics", Json(content.Topics));
+            command.Parameters.AddWithValue("$now", Text(now));
+            command.Parameters.AddWithValue("$revision", newRevision);
+            command.Parameters.AddWithValue("$draft", draftId.ToString());
+            command.Parameters.AddWithValue("$expected", expectedRevision);
+            if (command.ExecuteNonQuery() != 1)
+            {
+                var latest = GetDraft(connection, transaction, draftId);
+                throw new RevisionConflictException(latest?.Revision ?? expectedRevision);
+            }
+        }
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE creations SET title=$title,body=$body,topics_json=$topics,revision=revision+1,updated_at=$now WHERE id=$creation;";
+            command.Parameters.AddWithValue("$title", content.Title);
+            command.Parameters.AddWithValue("$body", content.Body);
+            command.Parameters.AddWithValue("$topics", Json(content.Topics));
+            command.Parameters.AddWithValue("$now", Text(now));
+            command.Parameters.AddWithValue("$creation", current.CreationId.ToString());
+            command.ExecuteNonQuery();
+        }
+        ReplaceAssets(connection, transaction, draftId, content.AssetIds);
+        if (trackHistory)
+        {
+            InsertRevision(connection, transaction, draftId, current.Revision, newRevision, kind, summary, current.Content, content, now);
+        }
+        TouchSession(connection, transaction, current.SessionId, content.Title, now);
+        transaction.Commit();
+        return GetDraft(connection, null, draftId)!;
+    }
+
+    public DraftRevision? GetLatestTrackedRevision(Guid draftId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id,draft_id,base_revision,result_revision,kind,summary,before_json,after_json,created_at
+            FROM draft_revisions WHERE draft_id=$id ORDER BY created_at DESC,result_revision DESC LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$id", draftId.ToString());
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadRevision(reader) : null;
+    }
+
+    public CreationDraft CopyDraft(Guid draftId)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var source = GetDraft(connection, transaction, draftId) ?? throw new InvalidOperationException("创作不存在");
+        var now = DateTimeOffset.UtcNow;
+        var sessionId = Guid.NewGuid();
+        var title = string.IsNullOrWhiteSpace(source.Content.Title) ? "未命名创作（副本）" : source.Content.Title + "（副本）";
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "INSERT INTO creative_sessions(id,title,created_at,updated_at) VALUES($id,$title,$now,$now);";
+            command.Parameters.AddWithValue("$id", sessionId.ToString());
+            command.Parameters.AddWithValue("$title", title);
+            command.Parameters.AddWithValue("$now", Text(now));
+            command.ExecuteNonQuery();
+        }
+        var content = source.Content with { Title = title };
+        var creationId = Guid.NewGuid();
+        var newDraftId = Guid.NewGuid();
+        InsertCreationAndDraft(connection, transaction, creationId, newDraftId, sessionId, content, now);
+        ReplaceAssets(connection, transaction, newDraftId, content.AssetIds);
+        InsertRevision(connection, transaction, newDraftId, 0, 1, DraftChangeKind.Copied, "复制已提交或历史创作", DraftContent.Empty, content, now);
+        transaction.Commit();
+        return GetDraft(connection, null, newDraftId)!;
+    }
+
+    public void SetDraftStatus(Guid draftId, DraftStatus status)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE platform_drafts SET status=$status,updated_at=$now WHERE id=$id;";
+        command.Parameters.AddWithValue("$status", status.ToString().ToLowerInvariant());
+        command.Parameters.AddWithValue("$now", Text(DateTimeOffset.UtcNow));
+        command.Parameters.AddWithValue("$id", draftId.ToString());
+        command.ExecuteNonQuery();
+    }
+
+    public LocalAsset RegisterAsset(string path, string originalName, string mediaType, long byteLength)
+    {
+        var asset = new LocalAsset(Guid.NewGuid(), path, originalName, mediaType, byteLength, DateTimeOffset.UtcNow);
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO assets(id,path,original_name,media_type,byte_length,created_at) VALUES($id,$path,$name,$type,$length,$created);";
+        command.Parameters.AddWithValue("$id", asset.Id.ToString());
+        command.Parameters.AddWithValue("$path", path);
+        command.Parameters.AddWithValue("$name", originalName);
+        command.Parameters.AddWithValue("$type", mediaType);
+        command.Parameters.AddWithValue("$length", byteLength);
+        command.Parameters.AddWithValue("$created", Text(asset.CreatedAt));
+        command.ExecuteNonQuery();
+        return asset;
+    }
+
+    public IReadOnlyList<LocalAsset> GetAssets(IEnumerable<Guid> assetIds)
+    {
+        var ids = assetIds.Distinct().ToArray();
+        if (ids.Length == 0) return [];
+        using var connection = Open();
+        var result = new Dictionary<Guid, LocalAsset>();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id,path,original_name,media_type,byte_length,created_at FROM assets;";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            var asset = new LocalAsset(ReadGuid(reader, 0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4), Date(reader, 5));
+            if (ids.Contains(asset.Id)) result[asset.Id] = asset;
+        }
+        return ids.Select(id => result.TryGetValue(id, out var asset) ? asset : throw new InvalidOperationException("素材记录不存在")).ToArray();
+    }
+
+    public PublishConfirmation PreparePublish(Guid draftId, long expectedRevision)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var draft = GetDraft(connection, transaction, draftId) ?? throw new InvalidOperationException("创作不存在");
+        EnsureEditable(draft, expectedRevision);
+        var now = DateTimeOffset.UtcNow;
+        using (var expire = connection.CreateCommand())
+        {
+            expire.Transaction = transaction;
+            expire.CommandText = "UPDATE publish_confirmations SET status='expired',resolved_at=$now WHERE draft_id=$draft AND status='pending';";
+            expire.Parameters.AddWithValue("$now", Text(now));
+            expire.Parameters.AddWithValue("$draft", draftId.ToString());
+            expire.ExecuteNonQuery();
+        }
+        var confirmation = new PublishConfirmation(Guid.NewGuid(), draftId, expectedRevision, draft.Content, PublishTarget.Unconfirmed, PublishConfirmationStatus.Pending, now, null);
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO publish_confirmations(id,draft_id,draft_revision,snapshot_json,target_fingerprint,target_name,account_id,status,created_at,resolved_at)
+            VALUES($id,$draft,$revision,$snapshot,$fingerprint,$name,NULL,'pending',$created,NULL);
+            """;
+        command.Parameters.AddWithValue("$id", confirmation.Id.ToString());
+        command.Parameters.AddWithValue("$draft", draftId.ToString());
+        command.Parameters.AddWithValue("$revision", expectedRevision);
+        command.Parameters.AddWithValue("$snapshot", Json(draft.Content));
+        command.Parameters.AddWithValue("$fingerprint", confirmation.Target.Fingerprint);
+        command.Parameters.AddWithValue("$name", confirmation.Target.DisplayName);
+        command.Parameters.AddWithValue("$created", Text(now));
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        return confirmation;
+    }
+
+    public PublishConfirmation? GetPublishConfirmation(Guid confirmationId)
+    {
+        using var connection = Open();
+        return GetConfirmation(connection, null, confirmationId);
+    }
+
+    public PublishConfirmation BindPublishTarget(Guid confirmationId, PublishTarget target)
+    {
+        if (!target.IsConfirmed) throw new PublishConfirmationException("发布账号尚未确认");
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var current = GetConfirmation(connection, transaction, confirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
+        if (current.Status != PublishConfirmationStatus.Pending) throw new PublishConfirmationException("发布确认已失效");
+        if (current.Target.IsConfirmed && current.Target.Fingerprint != target.Fingerprint) throw new PublishConfirmationException("发布目标已变化，请重新发起发布");
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE publish_confirmations SET target_fingerprint=$fingerprint,target_name=$name,account_id=$account WHERE id=$id AND status='pending';";
+        command.Parameters.AddWithValue("$fingerprint", target.Fingerprint);
+        command.Parameters.AddWithValue("$name", target.DisplayName);
+        command.Parameters.AddWithValue("$account", target.AccountId);
+        command.Parameters.AddWithValue("$id", confirmationId.ToString());
+        command.ExecuteNonQuery();
+        transaction.Commit();
+        return GetConfirmation(connection, null, confirmationId)!;
+    }
+
+    public PublishConfirmation CancelPublish(Guid confirmationId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE publish_confirmations SET status='cancelled',resolved_at=$now WHERE id=$id AND status='pending';";
+        command.Parameters.AddWithValue("$now", Text(DateTimeOffset.UtcNow));
+        command.Parameters.AddWithValue("$id", confirmationId.ToString());
+        command.ExecuteNonQuery();
+        return GetConfirmation(connection, null, confirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
+    }
+
+    public PublishTask ConfirmPublish(Guid confirmationId, long expectedRevision, string expectedTargetFingerprint)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var confirmation = GetConfirmation(connection, transaction, confirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
+        if (confirmation.Status != PublishConfirmationStatus.Pending) throw new PublishConfirmationException("这次发布确认已处理，请重新发起");
+        if (!confirmation.Target.IsConfirmed) throw new PublishConfirmationException("请先检查浏览器和小红书登录账号");
+        var draft = GetDraft(connection, transaction, confirmation.DraftId) ?? throw new InvalidOperationException("创作不存在");
+        if (draft.Revision != expectedRevision || confirmation.DraftRevision != expectedRevision || draft.Status != DraftStatus.Draft)
+        {
+            ExpireConfirmation(connection, transaction, confirmationId);
+            transaction.Commit();
+            throw new PublishConfirmationException("草稿已变化，请重新核对后发起发布");
+        }
+        if (confirmation.Target.Fingerprint != expectedTargetFingerprint) throw new PublishConfirmationException("发布目标已变化，请重新核对");
+        var now = DateTimeOffset.UtcNow;
+        var task = new PublishTask(Guid.NewGuid(), draft.Id, confirmationId, draft.PlatformId, PublishRunStatus.Queued, "{}", null, false, now, now);
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE publish_confirmations SET status='accepted',resolved_at=$now WHERE id=$confirmation AND status='pending';";
+            command.Parameters.AddWithValue("$now", Text(now));
+            command.Parameters.AddWithValue("$confirmation", confirmationId.ToString());
+            if (command.ExecuteNonQuery() != 1) throw new PublishConfirmationException("这次发布确认已处理，请重新发起");
+        }
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE platform_drafts SET status='publishing',updated_at=$now WHERE id=$draft AND status='draft' AND revision=$revision;";
+            command.Parameters.AddWithValue("$now", Text(now));
+            command.Parameters.AddWithValue("$draft", draft.Id.ToString());
+            command.Parameters.AddWithValue("$revision", expectedRevision);
+            if (command.ExecuteNonQuery() != 1) throw new PublishConfirmationException("草稿已变化，请重新核对后发起发布");
+        }
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO publish_tasks(id,draft_id,confirmation_id,platform_id,status,adapter_state_json,message,commit_attempted,created_at,updated_at)
+                VALUES($id,$draft,$confirmation,$platform,'queued','{}',NULL,0,$now,$now);
+                """;
+            command.Parameters.AddWithValue("$now", Text(now));
+            command.Parameters.AddWithValue("$confirmation", confirmationId.ToString());
+            command.Parameters.AddWithValue("$draft", draft.Id.ToString());
+            command.Parameters.AddWithValue("$id", task.Id.ToString());
+            command.Parameters.AddWithValue("$platform", task.PlatformId);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+        return task;
+    }
+
+    public IReadOnlyList<PublishTask> ListPublishTasks(int limit)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id,draft_id,confirmation_id,platform_id,status,adapter_state_json,message,commit_attempted,created_at,updated_at FROM publish_tasks ORDER BY created_at DESC LIMIT $limit;";
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
+        var result = new List<PublishTask>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) result.Add(ReadTask(reader));
+        return result;
+    }
+
+    public void RecoverInterruptedPublishTasks()
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE platform_drafts SET status='needshuman',updated_at=$now
+            WHERE id IN (SELECT draft_id FROM publish_tasks WHERE status IN ('queued','running'));
+            UPDATE publish_tasks SET status='needshuman',message='应用在上次执行期间退出，最终提交状态需要人工核对',updated_at=$now
+            WHERE status IN ('queued','running');
+            """;
+        command.Parameters.AddWithValue("$now", Text(DateTimeOffset.UtcNow));
+        command.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    public void CompletePublish(PublishCompletion completion)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE publish_tasks SET status=$status,adapter_state_json=$state,message=$message,commit_attempted=$committed,updated_at=$now WHERE id=$id;";
+        command.Parameters.AddWithValue("$status", completion.Status.ToString().ToLowerInvariant());
+        command.Parameters.AddWithValue("$state", completion.AdapterStateJson);
+        command.Parameters.AddWithValue("$message", (object?)completion.Message ?? DBNull.Value);
+        command.Parameters.AddWithValue("$committed", completion.CommitAttempted ? 1 : 0);
+        command.Parameters.AddWithValue("$now", Text(DateTimeOffset.UtcNow));
+        command.Parameters.AddWithValue("$id", completion.TaskId.ToString());
+        if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("发布任务不存在");
+        var draftId = GetDraftIdForTask(connection, transaction, completion.TaskId);
+        var draftStatus = completion.Status switch
+        {
+            PublishRunStatus.Submitted => DraftStatus.Submitted,
+            PublishRunStatus.NeedsHuman => DraftStatus.NeedsHuman,
+            PublishRunStatus.Failed or PublishRunStatus.Cancelled when !completion.CommitAttempted => DraftStatus.Draft,
+            PublishRunStatus.Failed or PublishRunStatus.Cancelled => DraftStatus.NeedsHuman,
+            _ => DraftStatus.Publishing,
+        };
+        SetDraftStatus(connection, transaction, draftId, draftStatus);
+        foreach (var item in completion.Events)
+        {
+            using var audit = connection.CreateCommand();
+            audit.Transaction = transaction;
+            audit.CommandText = "INSERT INTO audit_events(task_id,sequence,kind,detail_json,created_at) VALUES($task,$sequence,$kind,$detail,$created);";
+            audit.Parameters.AddWithValue("$task", completion.TaskId.ToString());
+            audit.Parameters.AddWithValue("$sequence", item.Sequence);
+            audit.Parameters.AddWithValue("$kind", item.Kind);
+            audit.Parameters.AddWithValue("$detail", item.DetailJson);
+            audit.Parameters.AddWithValue("$created", Text(item.Timestamp));
+            audit.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;";
+        command.ExecuteNonQuery();
+        return connection;
+    }
+
+    private static CreativeSession? GetSession(SqliteConnection connection, SqliteTransaction? transaction, Guid id)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT id,title,created_at,updated_at FROM creative_sessions WHERE id=$id;";
+        command.Parameters.AddWithValue("$id", id.ToString());
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? new CreativeSession(ReadGuid(reader, 0), reader.GetString(1), Date(reader, 2), Date(reader, 3)) : null;
+    }
+
+    private static CreationDraft? GetDraftBySession(SqliteConnection connection, SqliteTransaction? transaction, Guid sessionId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT d.id FROM platform_drafts d JOIN creations c ON c.id=d.creation_id WHERE c.session_id=$session;";
+        command.Parameters.AddWithValue("$session", sessionId.ToString());
+        var id = command.ExecuteScalar()?.ToString();
+        return id is null ? null : GetDraft(connection, transaction, System.Guid.Parse(id));
+    }
+
+    private static CreationDraft? GetDraft(SqliteConnection connection, SqliteTransaction? transaction, Guid draftId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT d.id,c.id,c.session_id,d.platform_id,c.revision,d.revision,d.title,d.body,d.tags_json,d.status,d.created_at,d.updated_at
+            FROM platform_drafts d JOIN creations c ON c.id=d.creation_id WHERE d.id=$id;
+            """;
+        command.Parameters.AddWithValue("$id", draftId.ToString());
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        var creationId = ReadGuid(reader, 1);
+        var sessionId = ReadGuid(reader, 2);
+        var platformId = reader.GetString(3);
+        var creationRevision = reader.GetInt64(4);
+        var revision = reader.GetInt64(5);
+        var title = reader.GetString(6);
+        var body = reader.GetString(7);
+        var topics = JsonSerializer.Deserialize<string[]>(reader.GetString(8), JsonOptions) ?? [];
+        var status = Enum.Parse<DraftStatus>(reader.GetString(9), true);
+        var created = Date(reader, 10);
+        var updated = Date(reader, 11);
+        reader.Close();
+        var assets = ReadAssetIds(connection, transaction, draftId);
+        return new CreationDraft(draftId, creationId, sessionId, platformId, creationRevision, revision, new DraftContent(title, body, topics, assets), status, created, updated);
+    }
+
+    private static IReadOnlyList<Guid> ReadAssetIds(SqliteConnection connection, SqliteTransaction? transaction, Guid draftId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT asset_id FROM draft_assets WHERE draft_id=$id ORDER BY position;";
+        command.Parameters.AddWithValue("$id", draftId.ToString());
+        var ids = new List<Guid>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) ids.Add(ReadGuid(reader, 0));
+        return ids;
+    }
+
+    private static PublishConfirmation? GetConfirmation(SqliteConnection connection, SqliteTransaction? transaction, Guid id)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT id,draft_id,draft_revision,snapshot_json,target_fingerprint,target_name,account_id,status,created_at,resolved_at FROM publish_confirmations WHERE id=$id;";
+        command.Parameters.AddWithValue("$id", id.ToString());
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        var target = new PublishTarget(reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6));
+        return new PublishConfirmation(
+            ReadGuid(reader, 0), ReadGuid(reader, 1), reader.GetInt64(2),
+            JsonSerializer.Deserialize<DraftContent>(reader.GetString(3), JsonOptions) ?? DraftContent.Empty,
+            target, Enum.Parse<PublishConfirmationStatus>(reader.GetString(7), true), Date(reader, 8), reader.IsDBNull(9) ? null : Date(reader, 9));
+    }
+
+    private static void InsertCreationAndDraft(SqliteConnection connection, SqliteTransaction transaction, Guid creationId, Guid draftId, Guid sessionId, DraftContent content, DateTimeOffset now)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO creations(id,session_id,title,body,topics_json,revision,created_at,updated_at)
+            VALUES($creation,$session,$title,$body,$topics,1,$now,$now);
+            INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at)
+            VALUES($draft,$creation,'xiaohongshu',$title,$body,$topics,1,'draft',$now,$now);
+            """;
+        command.Parameters.AddWithValue("$creation", creationId.ToString());
+        command.Parameters.AddWithValue("$session", sessionId.ToString());
+        command.Parameters.AddWithValue("$draft", draftId.ToString());
+        command.Parameters.AddWithValue("$title", content.Title);
+        command.Parameters.AddWithValue("$body", content.Body);
+        command.Parameters.AddWithValue("$topics", Json(content.Topics));
+        command.Parameters.AddWithValue("$now", Text(now));
+        command.ExecuteNonQuery();
+    }
+
+    private static void ReplaceAssets(SqliteConnection connection, SqliteTransaction transaction, Guid draftId, IReadOnlyList<Guid> assetIds)
+    {
+        EnsureAssetsExist(connection, transaction, assetIds);
+        using (var delete = connection.CreateCommand())
+        {
+            delete.Transaction = transaction;
+            delete.CommandText = "DELETE FROM draft_assets WHERE draft_id=$id;";
+            delete.Parameters.AddWithValue("$id", draftId.ToString());
+            delete.ExecuteNonQuery();
+        }
+        for (var index = 0; index < assetIds.Count; index++)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "INSERT INTO draft_assets(draft_id,asset_id,position) VALUES($draft,$asset,$position);";
+            command.Parameters.AddWithValue("$draft", draftId.ToString());
+            command.Parameters.AddWithValue("$asset", assetIds[index].ToString());
+            command.Parameters.AddWithValue("$position", index);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    private static void EnsureAssetsExist(SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<Guid> ids)
+    {
+        foreach (var id in ids)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "SELECT 1 FROM assets WHERE id=$id;";
+            command.Parameters.AddWithValue("$id", id.ToString());
+            if (command.ExecuteScalar() is null) throw new InvalidOperationException("素材不存在或已被移除");
+        }
+    }
+
+    private static void InsertRevision(SqliteConnection connection, SqliteTransaction transaction, Guid draftId, long baseRevision, long resultRevision, DraftChangeKind kind, string summary, DraftContent before, DraftContent after, DateTimeOffset now)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO draft_revisions(id,draft_id,base_revision,result_revision,kind,summary,before_json,after_json,created_at)
+            VALUES($id,$draft,$base,$result,$kind,$summary,$before,$after,$created);
+            """;
+        command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString());
+        command.Parameters.AddWithValue("$draft", draftId.ToString());
+        command.Parameters.AddWithValue("$base", baseRevision);
+        command.Parameters.AddWithValue("$result", resultRevision);
+        command.Parameters.AddWithValue("$kind", kind.ToString().ToLowerInvariant());
+        command.Parameters.AddWithValue("$summary", summary);
+        command.Parameters.AddWithValue("$before", Json(before));
+        command.Parameters.AddWithValue("$after", Json(after));
+        command.Parameters.AddWithValue("$created", Text(now));
+        command.ExecuteNonQuery();
+    }
+
+    private static void TouchSession(SqliteConnection connection, SqliteTransaction transaction, Guid sessionId, string title, DateTimeOffset now)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE creative_sessions SET title=CASE WHEN $title<>'' THEN $title ELSE title END,updated_at=$now WHERE id=$id;";
+        command.Parameters.AddWithValue("$title", title);
+        command.Parameters.AddWithValue("$now", Text(now));
+        command.Parameters.AddWithValue("$id", sessionId.ToString());
+        command.ExecuteNonQuery();
+    }
+
+    private static long NextSequence(SqliteConnection connection, SqliteTransaction transaction, Guid sessionId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT COALESCE(MAX(sequence)+1,1) FROM messages WHERE session_id=$id;";
+        command.Parameters.AddWithValue("$id", sessionId.ToString());
+        return (long)(command.ExecuteScalar() ?? 1L);
+    }
+
+    private static Guid GetDraftIdForTask(SqliteConnection connection, SqliteTransaction transaction, Guid taskId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT draft_id FROM publish_tasks WHERE id=$id;";
+        command.Parameters.AddWithValue("$id", taskId.ToString());
+        return System.Guid.Parse(command.ExecuteScalar()?.ToString() ?? throw new InvalidOperationException("发布任务不存在"));
+    }
+
+    private static void SetDraftStatus(SqliteConnection connection, SqliteTransaction transaction, Guid draftId, DraftStatus status)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE platform_drafts SET status=$status,updated_at=$now WHERE id=$id;";
+        command.Parameters.AddWithValue("$status", status.ToString().ToLowerInvariant());
+        command.Parameters.AddWithValue("$now", Text(DateTimeOffset.UtcNow));
+        command.Parameters.AddWithValue("$id", draftId.ToString());
+        command.ExecuteNonQuery();
+    }
+
+    private static void ExpireConfirmation(SqliteConnection connection, SqliteTransaction transaction, Guid id)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE publish_confirmations SET status='expired',resolved_at=$now WHERE id=$id;";
+        command.Parameters.AddWithValue("$now", Text(DateTimeOffset.UtcNow));
+        command.Parameters.AddWithValue("$id", id.ToString());
+        command.ExecuteNonQuery();
+    }
+
+    private static void EnsureEditable(CreationDraft draft, long expectedRevision)
+    {
+        if (draft.Status != DraftStatus.Draft) throw new DraftLockedException();
+        if (draft.Revision != expectedRevision) throw new RevisionConflictException(draft.Revision);
+    }
+
+    private static ChatMessage ReadMessage(SqliteDataReader reader) => new(
+        ReadGuid(reader, 0), ReadGuid(reader, 1), reader.GetInt64(2), Enum.Parse<ChatRole>(reader.GetString(3), true),
+        reader.GetString(4), reader.GetString(5), Enum.Parse<MessageStatus>(reader.GetString(6), true), Date(reader, 7));
+
+    private static DraftRevision ReadRevision(SqliteDataReader reader) => new(
+        ReadGuid(reader, 0), ReadGuid(reader, 1), reader.GetInt64(2), reader.GetInt64(3), Enum.Parse<DraftChangeKind>(reader.GetString(4), true), reader.GetString(5),
+        JsonSerializer.Deserialize<DraftContent>(reader.GetString(6), JsonOptions) ?? DraftContent.Empty,
+        JsonSerializer.Deserialize<DraftContent>(reader.GetString(7), JsonOptions) ?? DraftContent.Empty, Date(reader, 8));
+
+    private static PublishTask ReadTask(SqliteDataReader reader) => new(
+        ReadGuid(reader, 0), ReadGuid(reader, 1), ReadGuid(reader, 2), reader.GetString(3), Enum.Parse<PublishRunStatus>(reader.GetString(4), true),
+        reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetInt64(7) != 0, Date(reader, 8), Date(reader, 9));
+
+    private static string Text(DateTimeOffset value) => value.ToUniversalTime().ToString("O");
+    private static DateTimeOffset Date(SqliteDataReader reader, int ordinal) => DateTimeOffset.Parse(reader.GetString(ordinal), null, System.Globalization.DateTimeStyles.RoundtripKind);
+    private static Guid ReadGuid(SqliteDataReader reader, int ordinal) => System.Guid.Parse(reader.GetString(ordinal));
+    private static string Json<T>(T value) => JsonSerializer.Serialize(value, JsonOptions);
+
+    private const string Schema = """
+        CREATE TABLE IF NOT EXISTS creative_sessions(
+            id TEXT PRIMARY KEY,title TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS messages(
+            id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES creative_sessions(id) ON DELETE CASCADE,
+            sequence INTEGER NOT NULL,role TEXT NOT NULL,content TEXT NOT NULL,content_json TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,
+            UNIQUE(session_id,sequence));
+        CREATE TABLE IF NOT EXISTS creations(
+            id TEXT PRIMARY KEY,session_id TEXT NOT NULL UNIQUE REFERENCES creative_sessions(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,body TEXT NOT NULL,topics_json TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS platform_drafts(
+            id TEXT PRIMARY KEY,creation_id TEXT NOT NULL UNIQUE REFERENCES creations(id) ON DELETE CASCADE,
+            platform_id TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,tags_json TEXT NOT NULL,revision INTEGER NOT NULL,
+            status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS assets(
+            id TEXT PRIMARY KEY,path TEXT NOT NULL,original_name TEXT NOT NULL,media_type TEXT NOT NULL,byte_length INTEGER NOT NULL,created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS draft_assets(
+            draft_id TEXT NOT NULL REFERENCES platform_drafts(id) ON DELETE CASCADE,
+            asset_id TEXT NOT NULL REFERENCES assets(id),position INTEGER NOT NULL,PRIMARY KEY(draft_id,asset_id));
+        CREATE TABLE IF NOT EXISTS draft_revisions(
+            id TEXT PRIMARY KEY,draft_id TEXT NOT NULL REFERENCES platform_drafts(id) ON DELETE CASCADE,
+            base_revision INTEGER NOT NULL,result_revision INTEGER NOT NULL,kind TEXT NOT NULL,summary TEXT NOT NULL,
+            before_json TEXT NOT NULL,after_json TEXT NOT NULL,created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS publish_confirmations(
+            id TEXT PRIMARY KEY,draft_id TEXT NOT NULL REFERENCES platform_drafts(id) ON DELETE CASCADE,
+            draft_revision INTEGER NOT NULL,snapshot_json TEXT NOT NULL,target_fingerprint TEXT NOT NULL,target_name TEXT NOT NULL,
+            account_id TEXT,status TEXT NOT NULL,created_at TEXT NOT NULL,resolved_at TEXT);
+        CREATE TABLE IF NOT EXISTS publish_tasks(
+            id TEXT PRIMARY KEY,draft_id TEXT NOT NULL REFERENCES platform_drafts(id) ON DELETE CASCADE,
+            confirmation_id TEXT NOT NULL REFERENCES publish_confirmations(id),platform_id TEXT NOT NULL,status TEXT NOT NULL,
+            adapter_state_json TEXT NOT NULL,message TEXT,commit_attempted INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS audit_events(
+            task_id TEXT NOT NULL REFERENCES publish_tasks(id) ON DELETE CASCADE,sequence INTEGER NOT NULL,kind TEXT NOT NULL,
+            detail_json TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(task_id,sequence));
+        CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id,sequence);
+        CREATE INDEX IF NOT EXISTS idx_confirmations_draft ON publish_confirmations(draft_id,status);
+        CREATE INDEX IF NOT EXISTS idx_tasks_created ON publish_tasks(created_at DESC);
+        """;
+}

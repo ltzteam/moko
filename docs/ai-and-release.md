@@ -2,25 +2,24 @@
 
 ## AI behavior
 
-- Default model: `claude-opus-5-5` with adaptive thinking, medium effort, and the server-side refusal fallback enabled.
-- Source rewrite/continue and platform transforms run only after an explicit UI action.
-- AI output replaces only the in-memory candidate. Saving and publishing still require the existing user actions.
-- The publish command never constructs an AI client.
-- API keys are stored in macOS Keychain under `com.moko.app`, not in SQLite, source files, or diagnostic exports. Do not paste keys into articles, task output, issues, or chat.
-- No live API call is made by automated tests. Configure a key in **AI 设置** to perform a manually billed acceptance run.
+- 默认模型为 `claude-opus-5-5`，使用 adaptive thinking、medium effort 和服务端 fallback。
+- 内置创作 Skill 让模型区分讨论与创作；只有结构化 `create_draft` 才创建作品。
+- 明确改稿通过 `update_draft` 直接更新当前 revision，并保留可撤销 before/after 快照；建议类文本留在聊天。
+- `prepare_publish` 只创建待确认卡。模型没有任何确认、提交或浏览器执行工具。
+- API Key 存在 macOS Keychain 的 `com.moko.app` / `anthropic-api-key`，不写入 SQLite、源码或诊断导出。
+- 自动化测试使用 fake model，不产生 API 费用。真实验收在“设置”中配置用户自己的 Key。
 
 ## Diagnostics
 
-`export_diagnostics` returns task IDs, platform IDs, statuses, and audit event kinds only. Full observations and action text stay inside the local task database and are not included in that export.
+发布记录界面只显示平台、状态、时间和用户可操作的错误信息。完整观察、动作和审计事件保留在本地数据库。分享诊断前仍需检查正文、账号 ID、素材路径等敏感信息，不要直接公开完整 evidence。
 
 ## Release verification
 
-Rust tests, Clippy, frontend typechecking, and production frontend builds are automated. These external acceptance steps remain manual:
+`make check` 覆盖格式、构建、.NET 单元/Avalonia Headless 和扩展测试。以下外部验收分别记录：
 
-1. Chrome fixture with accessibility permissions (`phase-2-runbook.md`).
-2. Xiaohongshu live selector/upload calibration and user-authorized publication.
-3. Twitter live selector/upload calibration and user-authorized publication.
-4. Claude API request with a user-configured credential.
-5. Signed macOS package and Native Messaging host installation.
+1. 真实 Claude 对话、工具调用、停止和恢复。
+2. Chrome fixture 与 macOS Accessibility/Automation 权限（见 `phase-2-runbook.md`）。
+3. 用户明确授权的小红书真实发布。
+4. 签名、公证、安装包及 Native Messaging host smoke test。
 
-Windows planning is in `windows-port.md`; Windows is not currently supported.
+首版不包含 Twitter 或 Windows；Windows 扩展边界见 `windows-port.md`。

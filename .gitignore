@@ -1,3 +1,7 @@
+bin/
+obj/
+**/bin/
+**/obj/
 /target
 **/target
 node_modules/
@@ -7,3 +11,4 @@ dist/
 .env.*
 !.env.example
 *.log
+artifacts/
