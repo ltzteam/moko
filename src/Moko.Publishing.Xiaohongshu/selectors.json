@@ -12,7 +12,7 @@
   {"key":"xhs.guard","selector":"[class*=\"captcha\"], [id*=\"captcha\"], .verify-container, .verify-modal, .login-container","read":"text"},
   {"key":"xhs.topic_candidate","selector":"#creator-editor-topic-container .item","attributes":["class"],"read":"text"},
   {"key":"xhs.topic_node","selector":"a[data-topic]","attributes":["data-topic"],"read":"text"},
-  {"key":"xhs.title_hint","selector":"div.title-container div.max_suffix","read":"text"},
+  {"key":"xhs.title_hint","selector":"div.edit-container div.max_suffix","read":"text"},
   {"key":"xhs.content_hint","selector":"div.edit-container div.length-error","read":"text"},
   {"key":"xhs.page","selector":"body","read":"text"}
 ]

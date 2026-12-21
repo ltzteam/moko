@@ -70,8 +70,11 @@
     .field-label { margin-bottom: 7px; font-weight: 600; }
     .d-input input { width: 100%; height: 42px; padding: 0 12px; color: #222; background: #fff; border: 1px solid #dcdce0; border-radius: 6px; outline: none; }
     .d-input input:focus, [contenteditable]:focus { border-color: #999; box-shadow: 0 0 0 2px rgba(0,0,0,.04); }
-    .title-meta { min-height: 19px; margin-top: 3px; display: flex; justify-content: flex-end; color: #999; font-size: 11px; }
-    .max_suffix { color: var(--red); }
+    .edit-container .flex { display: flex; align-items: center; gap: 10px; }
+    .edit-container .input { flex: 1; display: flex; align-items: center; gap: 8px; }
+    .d-input-wrapper { flex: 1; }
+    .recommand-title-btn { color: #8a8a8a; font-size: 13px; white-space: nowrap; }
+    .max_suffix { color: var(--red); font-size: 12px; white-space: nowrap; }
     .body-editor { min-height: 230px; padding: 12px; overflow-y: auto; border: 1px solid #dcdce0; border-radius: 6px; outline: none; line-height: 1.75; }
     .body-editor:empty::before { content: "描述一下你的笔记"; color: #aaa; pointer-events: none; }
     .body-editor a { color: #133dab; text-decoration: none; }
@@ -161,11 +164,15 @@
                 </div>
               </div>
               <div class="panel">
-                <div class="field">
-                  <div class="field-label">标题</div>
-                  <div class="title-container">
-                    <div class="d-input"><input id="titleInput" type="text" aria-label="标题" placeholder="填写标题会有更多赞哦" /></div>
-                    <div class="title-meta"><span id="titleCount">0/20</span><div id="titleHint" class="max_suffix" hidden>标题最多 20 字</div></div>
+                <div class="field edit-container">
+                  <div class="flex">
+                    <div class="input">
+                      <div class="d-input-wrapper d-inline-block c-input_inner">
+                        <div class="d-input --color-text-title --color-bg-fill"><input id="titleInput" class="d-text" type="text" aria-label="标题" placeholder="填写标题会有更多赞哦" /></div>
+                      </div>
+                      <div id="titleHint" class="max_suffix" hidden>21 / 20</div>
+                    </div>
+                    <div class="recommand-title-btn" aria-hidden="true">✦ 智能标题</div>
                   </div>
                 </div>
                 <div class="field edit-container">
@@ -271,8 +278,10 @@
       function updatePublishState() {
         const ready = titleInput.value.trim() && bodyEditor.innerText.trim() && state.files.length > 0;
         publishButton.setAttribute('submit-disabled', ready ? 'false' : 'true');
-        $('titleCount').textContent = `${titleInput.value.length}/20`;
-        $('titleHint').hidden = !(scenario === 'length-error' || titleInput.value.length > 20);
+        const titleLength = titleInput.value.length;
+        const titleOver = scenario === 'length-error' || titleLength > 20;
+        $('titleHint').hidden = !titleOver;
+        if (titleOver) $('titleHint').textContent = `${titleLength} / 20`;
         $('contentHint').hidden = !(scenario === 'length-error' || bodyEditor.innerText.length > 1000);
       }
 
