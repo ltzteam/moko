@@ -36,6 +36,12 @@ make fixture
 - 只有 fixture 明确报告完成才返回 `succeeded`。
 - 切走 Chrome 会转人工处理；取消会等待底层输入停止；提交后异常不能自动重试。
 
+## 小红书高保真 Mock
+
+同一 `make fixture` 服务还提供 `http://localhost:8765/fixtures/xiaohongshu-creator/?scenario=normal`。在“诊断”中选择“打开小红书 Mock”只读检查页面，或填写标题、正文、图片和话题后选择“运行小红书 Mock”，用正式小红书状态机执行完整本地 dry run。
+
+场景包括 `normal`、`guide`、`plain-topics`、`existing`、`login`、`captcha`、`upload-mismatch`、`account-change`、`no-success`、`error-dialog` 和 `length-error`。具体用途与 DOM 契约见 `fixtures/xiaohongshu-creator/README.md`。该页面没有网络请求，不会连接真实社区。
+
 ## 验收记录
 
 自动化编译、Native frames、协议、只读扩展静态检查、坐标、离线小红书适配器和 Avalonia Headless 测试由 `make check` 覆盖。真实 Chrome fixture、macOS 权限和真实账号发布必须单独手动走查并记录结果。

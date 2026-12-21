@@ -64,7 +64,7 @@ public partial class App : Avalonia.Application
                 _workspace,
                 new PublishHistoryViewModel(store),
                 new SettingsViewModel(secrets, transport, interactions),
-                new DiagnosticsViewModel(runner, executor));
+                new DiagnosticsViewModel(runner, executor, interactions));
             desktop.MainWindow = window;
             window.Closing += async (_, args) =>
             {
