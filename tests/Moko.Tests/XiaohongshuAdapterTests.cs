@@ -59,6 +59,16 @@ public sealed class XiaohongshuAdapterTests
     }
 
     [Fact]
+    public void Allows_up_to_eighteen_images()
+    {
+        var adapter = new XiaohongshuAdapter();
+        var eighteen = Draft() with { AssetIds = Enumerable.Range(0, 18).Select(index => $"/tmp/{index}.png").ToArray() };
+        Assert.DoesNotContain(adapter.Validate(eighteen), issue => issue.Code == "image_count_invalid");
+        var nineteen = Draft() with { AssetIds = Enumerable.Range(0, 19).Select(index => $"/tmp/{index}.png").ToArray() };
+        Assert.Contains(adapter.Validate(nineteen), issue => issue.Code == "image_count_invalid");
+    }
+
+    [Fact]
     public void Existing_draft_and_upload_mismatch_require_human()
     {
         var adapter = new XiaohongshuAdapter();

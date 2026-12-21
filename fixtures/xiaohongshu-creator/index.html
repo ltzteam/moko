@@ -61,11 +61,14 @@
     .panel-title { margin: 0 0 16px; font-size: 16px; font-weight: 600; }
     .img-preview-area { display: flex; flex-wrap: wrap; gap: 12px; }
     .pr { width: 104px; position: relative; }
-    .pr img { width: 104px; height: 138px; display: block; object-fit: cover; border-radius: 7px; background: #f3f3f3; }
-    .pr-number { position: absolute; top: 5px; left: 5px; min-width: 20px; padding: 1px 5px; color: #fff; background: rgba(0,0,0,.58); border-radius: 9px; font-size: 11px; text-align: center; }
-    .pr-name { margin-top: 4px; overflow: hidden; color: #777; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-    .append-surface { width: 104px; margin-top: 12px; }
-    .append-button { width: 104px; height: 52px; color: #666; background: #fafafa; border: 1px dashed #bbb; border-radius: 7px; }
+    .img-container { position: relative; width: 104px; height: 138px; }
+    .img-container img { width: 104px; height: 138px; display: block; object-fit: cover; border-radius: 7px; background: #f3f3f3; }
+    .img-idx { position: absolute; top: 5px; left: 5px; min-width: 20px; padding: 1px 5px; color: #fff; background: rgba(0,0,0,.58); border-radius: 9px; font-size: 11px; text-align: center; }
+    .hover-mask { position: absolute; inset: 0; display: none; background: rgba(0,0,0,.22); border-radius: 7px; }
+    .pr:hover .hover-mask { display: block; }
+    .close-btn { position: absolute; top: 5px; right: 5px; width: 18px; height: 18px; display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.62); border-radius: 50%; font-size: 10px; cursor: pointer; }
+    .append-surface { width: 104px; }
+    .append-button { width: 104px; height: 138px; color: #666; background: #fafafa; border: 1px dashed #bbb; border-radius: 7px; }
     .field { margin-bottom: 18px; }
     .field-label { margin-bottom: 7px; font-weight: 600; }
     .d-input input { width: 100%; height: 42px; padding: 0 12px; color: #222; background: #fff; border: 1px solid #dcdce0; border-radius: 6px; outline: none; }
@@ -161,7 +164,7 @@
           <section id="editor" class="editor-surface" hidden>
             <div class="editor-grid">
               <div class="panel">
-                <h2 class="panel-title">图片 <span id="imageCount">0</span>/9</h2>
+                <h2 class="panel-title">图片编辑 <span id="imageCount">0</span>/18</h2>
                 <div id="preview" class="img-preview-area"></div>
                 <div id="appendSurface" class="upload-wrapper append-surface">
                   <button id="appendButton" class="append-button" type="button">＋ 上传图片</button>
@@ -224,6 +227,7 @@
       const topicContainer = $('creator-editor-topic-container');
       const topicItem = topicContainer.querySelector('.item');
       const topicName = topicItem.querySelector('.name');
+      const appendSurface = $('appendSurface');
       const state = { files: [] };
       let currentTopic = '';
 
@@ -269,18 +273,39 @@
         state.files.forEach((file, index) => {
           const item = document.createElement('div');
           item.className = 'pr';
+          item.dataset.draggable = 'true';
+          const anchorWrap = document.createElement('div');
+          anchorWrap.className = 'feature-guide-anchor';
+          const container = document.createElement('div');
+          container.className = 'img-container';
+          container.setAttribute('aria-busy', 'false');
+          const format = document.createElement('div');
+          format.className = 'format-img';
           const image = document.createElement('img');
+          image.className = 'img preview';
           image.src = file.url;
           image.alt = `图片 ${index + 1}`;
-          const number = document.createElement('span');
-          number.className = 'pr-number';
+          format.append(image);
+          const number = document.createElement('div');
+          number.className = 'img-idx';
           number.textContent = String(index + 1);
-          const name = document.createElement('div');
-          name.className = 'pr-name';
-          name.textContent = file.name;
-          item.append(image, number, name);
+          const mask = document.createElement('div');
+          mask.className = 'mask hover-mask';
+          const close = document.createElement('div');
+          close.className = 'close-btn hoverShow';
+          close.textContent = '✕';
+          close.addEventListener('click', () => {
+            state.files.splice(index, 1);
+            renderImages();
+            updatePublishState();
+          });
+          mask.append(close);
+          container.append(format, number, mask);
+          anchorWrap.append(container);
+          item.append(anchorWrap);
           $('preview').append(item);
         });
+        $('preview').append(appendSurface);
         $('imageCount').textContent = String(state.files.length);
         updatePublishState();
       }

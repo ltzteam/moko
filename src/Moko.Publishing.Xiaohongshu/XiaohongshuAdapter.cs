@@ -35,7 +35,7 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
             length += $" #{tag}".Length;
         }
         if (string.IsNullOrWhiteSpace(draft.Body) || length > 1000) issues.Add(Issue("content_length_invalid", "正文及话题合计需在 1-1000 字以内", "body"));
-        if (draft.AssetIds.Count is < 1 or > 9) issues.Add(Issue("image_count_invalid", "图片需要 1-9 张", "asset_ids"));
+        if (draft.AssetIds.Count is < 1 or > 18) issues.Add(Issue("image_count_invalid", "图片需要 1-18 张", "asset_ids"));
         foreach (var path in draft.AssetIds)
         {
             var extension = Path.GetExtension(path).ToLowerInvariant();
