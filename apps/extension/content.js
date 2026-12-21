@@ -171,12 +171,19 @@ function readStorage(keys) {
   return values;
 }
 
+function isVisibleDialog(element) {
+  const bounds = element.getBoundingClientRect();
+  const style = window.getComputedStyle(element);
+  return style.display !== 'none' && style.visibility !== 'hidden' && bounds.width > 0 && bounds.height > 0;
+}
+
 function observe(requestId, query) {
   const effectiveQuery = query || { selectors: [], storage_keys: [] };
   const elements = effectiveQuery.selectors?.length
     ? queryElements(effectiveQuery.selectors)
     : Array.from(document.querySelectorAll(OBSERVED_ELEMENTS)).map((element, index) => snapshot(element, index));
   const dialogText = Array.from(document.querySelectorAll('dialog,[role="dialog"]'))
+    .filter(isVisibleDialog)
     .map((dialog) => dialog.innerText.trim()).filter(Boolean).join('\n').slice(0, 2000);
   const alert = document.querySelector('[role="alert"]');
   const alertText = alert ? alert.innerText.trim().slice(0, 500) : '';

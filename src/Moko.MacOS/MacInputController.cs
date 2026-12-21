@@ -20,6 +20,39 @@ public sealed class MacInputController : IInputController
         }
     }
 
+    public void EnsureChromeTabActive(ulong tabId)
+    {
+        EnsureChromeFrontmost();
+        var active = Capture("osascript", "-e", "tell application \"Google Chrome\" to return id of active tab of front window").Trim();
+        if (active != tabId.ToString())
+        {
+            throw new ExecutorException("绑定的发布标签未处于活动状态，请人工接管", true);
+        }
+    }
+
+    public void ActivateChromeTab(ulong tabId)
+    {
+        var script = $$"""
+            tell application "Google Chrome"
+              repeat with w in windows
+                set tabIndex to 0
+                repeat with t in tabs of w
+                  set tabIndex to tabIndex + 1
+                  if (id of t as text) is "{{tabId}}" then
+                    set active tab index of w to tabIndex
+                    set index of w to 1
+                    return "ok"
+                  end if
+                end repeat
+              end repeat
+              return "missing"
+            end tell
+            """;
+        var result = Capture("osascript", "-e", script).Trim();
+        if (result != "ok") throw new ExecutorException("原生文件选择后找不到原上传标签", true);
+        EnsureChromeTabActive(tabId);
+    }
+
     public void OpenUrl(string url)
     {
         if (!url.StartsWith("https://", StringComparison.Ordinal) && !url.StartsWith("http://", StringComparison.Ordinal))
@@ -111,6 +144,8 @@ public sealed class MacInputController : IInputController
             _clipboardSnapshot = null;
         }
         if (snapshot is null) return;
+        // 给 Chrome renderer 留出处理粘贴事件的时间，再恢复用户原剪贴板。
+        Thread.Sleep(250);
         string current;
         try { current = Capture("pbpaste"); } catch { return; }
         if (current == snapshot.PastedText && snapshot.PreviousText is not null) WriteClipboard(snapshot.PreviousText);
@@ -129,12 +164,14 @@ public sealed class MacInputController : IInputController
         if (paths.Count != 1) throw new ExecutorException("原生上传每次只接受一个文件");
         var path = paths[0];
         if (!Path.IsPathFullyQualified(path) || !File.Exists(path)) throw new ExecutorException("上传文件不存在或不是绝对路径");
+        WaitForOpenPanel();
         KeyChord(5, Command | Shift);
         Thread.Sleep(150);
         PasteText(path);
         KeyChord(36, 0);
-        Thread.Sleep(300);
+        Thread.Sleep(800);
         KeyChord(36, 0);
+        WaitForOpenPanelClosed();
     }
 
     private static CGPoint CurrentPoint()
@@ -165,6 +202,33 @@ public sealed class MacInputController : IInputController
             CFRelease(down);
             CFRelease(up);
         }
+    }
+
+    private static void WaitForOpenPanel()
+    {
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            if (IsOpenPanelPresent()) return;
+            Thread.Sleep(100);
+        }
+        throw new ExecutorException("原生文件选择框未出现，请人工检查上传控件", true);
+    }
+
+    private static void WaitForOpenPanelClosed()
+    {
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            if (!IsOpenPanelPresent()) return;
+            if (attempt == 10) KeyChord(36, 0);
+            Thread.Sleep(100);
+        }
+        throw new ExecutorException("原生文件选择框未关闭，请人工确认文件选择", true);
+    }
+
+    private static bool IsOpenPanelPresent()
+    {
+        var status = Capture("osascript", "-e", "tell application \"System Events\" to tell process \"Google Chrome\" to {get name of every window, get exists sheet 1 of front window}");
+        return status.Contains("true", StringComparison.OrdinalIgnoreCase) || status.Contains("Open", StringComparison.OrdinalIgnoreCase) || status.Contains("Choose Files", StringComparison.OrdinalIgnoreCase) || status.Contains("选择图片", StringComparison.Ordinal) || status.Contains("打开", StringComparison.Ordinal);
     }
 
     private static void WriteClipboard(string text)
