@@ -56,7 +56,7 @@
     .rule h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
     .rule p { margin: 4px 0; color: #888; font-size: 12px; line-height: 1.65; }
     .editor-surface { padding: 0 6px 24px; }
-    .editor-grid { display: grid; grid-template-columns: minmax(250px, .75fr) minmax(400px, 1.4fr); gap: 22px; }
+    .editor-grid { display: grid; grid-template-columns: 1fr; gap: 22px; }
     .panel { padding: 20px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
     .panel-title { margin: 0 0 16px; font-size: 16px; font-weight: 600; }
     .img-preview-area { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -125,7 +125,6 @@
     @media (max-width: 1050px) {
       .shell { grid-template-columns: 174px minmax(0, 1fr); }
       .editor-tabs { gap: 16px; }
-      .editor-grid { grid-template-columns: 1fr; }
       .upload-rules { grid-template-columns: 1fr; }
       .rule + .rule { border-left: 0; border-top: 1px solid var(--line); }
     }
