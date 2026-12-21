@@ -131,11 +131,12 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
     private async Task VerifiedClickAsync(string target, Observation observation, CancellationToken cancellationToken)
     {
         EnsureTargetTab(observation);
-        var (element, point) = TargetElement(observation, target);
-        await VerifyHitAsync(observation, target, element, cancellationToken).ConfigureAwait(false);
+        var current = await EnsureComfortablyVisibleAsync(observation, target, cancellationToken).ConfigureAwait(false);
+        var (element, point) = TargetElement(current, target);
+        await VerifyHitAsync(current, target, element, cancellationToken).ConfigureAwait(false);
         await Task.Run(() => input.MoveTo(point), CancellationToken.None).ConfigureAwait(false);
 
-        var fresh = await transport.ObserveAsync(observation.Query, cancellationToken).ConfigureAwait(false);
+        var fresh = await transport.ObserveAsync(current.Query, cancellationToken).ConfigureAwait(false);
         var (freshElement, freshPoint) = TargetElement(fresh, target);
         if (element.Text != freshElement.Text || element.Role != freshElement.Role ||
             Math.Abs(point.X - freshPoint.X) > 1 || Math.Abs(point.Y - freshPoint.Y) > 1)
@@ -144,6 +145,33 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
         }
         await VerifyHitAsync(fresh, target, freshElement, cancellationToken).ConfigureAwait(false);
         await Task.Run(input.ClickCurrent, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>点击或输入前，把目标滚动到视口舒适区（15%–70% 高度），最多滚动 3 次。</summary>
+    private async Task<Observation> EnsureComfortablyVisibleAsync(Observation observation, string target, CancellationToken cancellationToken)
+    {
+        var current = observation;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var (element, point) = TargetElement(current, target);
+            var window = current.Window ?? throw new ExecutorException("页面观察缺少窗口信息");
+            var center = element.Bounds.Y + element.Bounds.Height / 2;
+            if (center >= window.InnerHeight * 0.15 && center <= window.InnerHeight * 0.7) return current;
+            var delta = (int)Math.Round(center - window.InnerHeight / 2);
+            if (delta == 0) return current;
+            await Task.Run(() =>
+            {
+                input.MoveTo(point);
+                input.Scroll(delta);
+                Thread.Sleep(350);
+            }, cancellationToken).ConfigureAwait(false);
+            var fresh = await transport.ObserveAsync(current.Query, cancellationToken).ConfigureAwait(false);
+            var (freshElement, _) = TargetElement(fresh, target);
+            // 已到页面滚动边界，目标无法再移动，保持当前位置交给命中检查把关。
+            if (Math.Abs(freshElement.Bounds.Y - element.Bounds.Y) < 1) return fresh;
+            current = fresh;
+        }
+        return current;
     }
 
     private async Task VerifyHitAsync(Observation observation, string target, ElementSnapshot element, CancellationToken cancellationToken)
