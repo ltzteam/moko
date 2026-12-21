@@ -20,6 +20,10 @@ test('Xiaohongshu mock preserves all adapter selector contracts', () => {
     'content-hide',
     'class="image-editor-ai-guide" role="dialog"',
     '<xhs-publish-btn',
+    'is-save-draft="true"',
+    'submit-text="发布"',
+    'save-text="暂存离开"',
+    'submit-disabled',
     'class="success-container"',
     'class="verify-container" role="dialog"',
   ];

@@ -83,9 +83,11 @@
     #creator-editor-topic-container .num { color: #999; font-size: 12px; }
     #creator-editor-topic-container .num.newTopic { color: var(--red); }
     .content-hide { display: none; }
-    .publish-page-publish-btn { margin-top: 18px; display: flex; justify-content: flex-end; }
-    xhs-publish-btn { min-width: 92px; padding: 10px 25px; color: #fff; background: var(--red); border-radius: 6px; text-align: center; cursor: pointer; }
-    xhs-publish-btn[aria-disabled="true"] { background: #e3e3e3; cursor: not-allowed; }
+    .publish-page-content { margin-top: 18px; display: flex; justify-content: flex-end; }
+    xhs-publish-btn { display: inline-flex; gap: 10px; cursor: pointer; }
+    xhs-publish-btn .save-btn { padding: 10px 20px; color: #333; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+    xhs-publish-btn .submit-btn { min-width: 92px; padding: 10px 25px; color: #fff; background: var(--red); border-radius: 6px; text-align: center; }
+    xhs-publish-btn[submit-disabled="true"] .submit-btn { background: #e3e3e3; cursor: not-allowed; }
     .image-editor-ai-guide { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(0,0,0,.35); }
     .guide-card { width: 420px; padding: 28px; background: #fff; border-radius: 12px; text-align: center; }
     .guide-card h2 { margin-top: 0; }
@@ -172,7 +174,7 @@
                   <div id="contentHint" class="length-error" hidden>正文长度超出限制</div>
                   <div id="creator-editor-topic-container" class="items" hidden><div class="item is-selected"><span class="name"></span><span class="num newTopic">新建话题</span></div></div>
                 </div>
-                <div class="publish-page-publish-btn"><xhs-publish-btn id="publishButton" class="bg-red" role="button" is-publish="true" submit-text="发布" aria-disabled="true">发布</xhs-publish-btn></div>
+                <div class="publish-page-content"><xhs-publish-btn id="publishButton" is-publish="true" is-save-draft="true" submit-text="发布" save-text="暂存离开" submit-disabled="true" submit-loading="false" save-disabled="false"><span class="save-btn">暂存离开</span><span class="submit-btn">发布</span></xhs-publish-btn></div>
               </div>
             </div>
           </section>
@@ -268,7 +270,7 @@
 
       function updatePublishState() {
         const ready = titleInput.value.trim() && bodyEditor.innerText.trim() && state.files.length > 0;
-        publishButton.setAttribute('aria-disabled', ready ? 'false' : 'true');
+        publishButton.setAttribute('submit-disabled', ready ? 'false' : 'true');
         $('titleCount').textContent = `${titleInput.value.length}/20`;
         $('titleHint').hidden = !(scenario === 'length-error' || titleInput.value.length > 20);
         $('contentHint').hidden = !(scenario === 'length-error' || bodyEditor.innerText.length > 1000);
@@ -327,7 +329,7 @@
       bodyEditor.addEventListener('input', () => { updatePublishState(); updateTopicCandidates(); });
       bodyEditor.addEventListener('paste', () => setTimeout(() => { updatePublishState(); updateTopicCandidates(); }, 0));
       publishButton.addEventListener('click', () => {
-        if (publishButton.getAttribute('aria-disabled') === 'true') return;
+        if (publishButton.getAttribute('submit-disabled') === 'true') return;
         if (scenario === 'account-change') {
           localStorage.setItem('USER_INFO_FOR_BIZ', JSON.stringify({ userId: 'local-user-2', redId: 'changed-creator' }));
         }

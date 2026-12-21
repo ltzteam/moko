@@ -32,4 +32,4 @@ make fixture
 
 ## 契约
 
-页面保留 `input.upload-input`、嵌套 `.upload-wrapper`、`.img-preview-area .pr`、`div.d-input input`、contenteditable `.tiptap`、`#creator-editor-topic-container.items .item.is-selected`（含 `span.name` 与 `span.num.newTopic`，对齐真实页面「名称 + 浏览量/新建话题」双行结构）、`a.tiptap-topic[data-topic]`（`data-topic` 为含 `id`/`link`/`name` 的 JSON，末尾有隐藏 `span.content-hide`）、`xhs-publish-btn` 和 `.success-container` 等选择器。修改 DOM 或交互顺序时，必须同时运行扩展静态测试、离线适配器测试和真实 Chrome 本地 dry run。
+页面保留 `input.upload-input`、嵌套 `.upload-wrapper`、`.img-preview-area .pr`、`div.d-input input`、contenteditable `.tiptap`、`#creator-editor-topic-container.items .item.is-selected`（含 `span.name` 与 `span.num.newTopic`，对齐真实页面「名称 + 浏览量/新建话题」双行结构）、`a.tiptap-topic[data-topic]`（`data-topic` 为含 `id`/`link`/`name` 的 JSON，末尾有隐藏 `span.content-hide`）、`xhs-publish-btn`（对齐真实属性：`is-publish`/`is-save-draft`/`submit-text`/`save-text`，禁用态用 `submit-disabled="true"` 而非 `aria-disabled`）和 `.success-container` 等选择器。修改 DOM 或交互顺序时，必须同时运行扩展静态测试、离线适配器测试和真实 Chrome 本地 dry run。
