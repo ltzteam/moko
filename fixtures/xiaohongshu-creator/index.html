@@ -76,9 +76,13 @@
     .recommand-title-btn { color: #8a8a8a; font-size: 13px; white-space: nowrap; }
     .max_suffix { color: var(--red); font-size: 12px; white-space: nowrap; }
     .body-editor { min-height: 230px; padding: 12px; overflow-y: auto; border: 1px solid #dcdce0; border-radius: 6px; outline: none; line-height: 1.75; }
-    .body-editor:empty::before { content: "描述一下你的笔记"; color: #aaa; pointer-events: none; }
+    .body-editor:empty::before { content: "输入正文描述，真诚有价值的分享予人温暖"; color: #aaa; pointer-events: none; }
     .body-editor a { color: #133dab; text-decoration: none; }
-    .length-error { margin-top: 4px; color: var(--red); font-size: 12px; }
+    .bottom-wrapper { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; }
+    .editor-toolbar { display: flex; gap: 6px; }
+    .toolbar-btn { padding: 5px 12px; color: #555; background: #f7f7f7; border: 0; border-radius: 14px; font-size: 13px; }
+    .editor-length-wrapper { color: #999; font-size: 12px; }
+    .editor-length-wrapper.length-error { color: var(--red); }
     #creator-editor-topic-container { margin: 5px 0 12px; overflow: hidden; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.08); }
     #creator-editor-topic-container .item { padding: 10px 12px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; cursor: pointer; }
     #creator-editor-topic-container .item:hover, #creator-editor-topic-container .item.is-selected { background: #f5f5f5; }
@@ -176,9 +180,15 @@
                   </div>
                 </div>
                 <div class="field edit-container">
-                  <div class="field-label">正文</div>
-                  <div id="bodyEditor" class="body-editor tiptap" role="textbox" contenteditable="true" aria-label="正文"></div>
-                  <div id="contentHint" class="length-error" hidden>正文长度超出限制</div>
+                  <div id="bodyEditor" class="body-editor tiptap ProseMirror" role="textbox" contenteditable="true" aria-label="正文"></div>
+                  <div class="bottom-wrapper">
+                    <div class="editor-toolbar">
+                      <button id="topicTool" class="toolbar-btn" type="button">＃ 话题</button>
+                      <button class="toolbar-btn" type="button">＠ 用户</button>
+                      <button class="toolbar-btn" type="button">☺ 表情</button>
+                    </div>
+                    <div id="lengthWrapper" class="editor-length-wrapper"><span id="bodyCount">0</span> <span class="max-length">/1000</span></div>
+                  </div>
                   <div id="creator-editor-topic-container" class="items" hidden><div class="item is-selected"><span class="name"></span><span class="num newTopic">新建话题</span></div></div>
                 </div>
                 <div class="publish-page-content"><xhs-publish-btn id="publishButton" is-publish="true" is-save-draft="true" submit-text="发布" save-text="暂存离开" submit-disabled="true" submit-loading="false" save-disabled="false"><span class="save-btn">暂存离开</span><span class="submit-btn">发布</span></xhs-publish-btn></div>
@@ -282,7 +292,9 @@
         const titleOver = scenario === 'length-error' || titleLength > 20;
         $('titleHint').hidden = !titleOver;
         if (titleOver) $('titleHint').textContent = `${titleLength} / 20`;
-        $('contentHint').hidden = !(scenario === 'length-error' || bodyEditor.innerText.length > 1000);
+        const bodyLength = bodyEditor.innerText.length;
+        $('bodyCount').textContent = String(bodyLength);
+        $('lengthWrapper').classList.toggle('length-error', scenario === 'length-error' || bodyLength > 1000);
       }
 
       function topicAtCaret() {
@@ -335,6 +347,15 @@
       });
 
       titleInput.addEventListener('input', updatePublishState);
+      $('topicTool').addEventListener('click', () => {
+        bodyEditor.focus();
+        const selection = window.getSelection();
+        selection.selectAllChildren(bodyEditor);
+        selection.collapseToEnd();
+        document.execCommand('insertText', false, '#');
+        updatePublishState();
+        updateTopicCandidates();
+      });
       bodyEditor.addEventListener('input', () => { updatePublishState(); updateTopicCandidates(); });
       bodyEditor.addEventListener('paste', () => setTimeout(() => { updatePublishState(); updateTopicCandidates(); }, 0));
       publishButton.addEventListener('click', () => {
