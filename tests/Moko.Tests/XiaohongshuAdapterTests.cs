@@ -86,6 +86,31 @@ public sealed class XiaohongshuAdapterTests
     }
 
     [Fact]
+    public void Topic_candidate_matches_first_line_when_second_line_shows_views()
+    {
+        var adapter = new XiaohongshuAdapter();
+        var state = adapter.InitialState(Draft()) with { Step = "topic_candidates" };
+        state.Data["tags"] = new JsonArray("共创");
+        var candidate = Editor();
+        AddNode(candidate, "xhs.topic_candidate", "#共创\n2.2亿浏览");
+        AddNode(candidate, "xhs.topic_candidate", "#共创计划\n180.1亿浏览");
+        var decision = adapter.Next(state, candidate);
+        Assert.Equal(ActionType.Hover, decision.Action!.Kind);
+    }
+
+    [Fact]
+    public void Topic_candidate_matches_first_line_when_new_topic_is_offered()
+    {
+        var adapter = new XiaohongshuAdapter();
+        var state = adapter.InitialState(Draft()) with { Step = "topic_candidates" };
+        state.Data["tags"] = new JsonArray("新话题");
+        var candidate = Editor();
+        AddNode(candidate, "xhs.topic_candidate", "#新话题\n新建话题");
+        var decision = adapter.Next(state, candidate);
+        Assert.Equal(ActionType.Hover, decision.Action!.Kind);
+    }
+
+    [Fact]
     public void Missing_topic_candidate_falls_back_to_verified_plain_text()
     {
         var adapter = new XiaohongshuAdapter();
@@ -146,6 +171,17 @@ public sealed class XiaohongshuAdapterTests
         var state = adapter.InitialState(Draft()) with { Step = "confirm" };
         state.Data["attempts"] = 90;
         Assert.Equal(DecisionType.NeedsHuman, adapter.Next(state, Editor()).Type);
+    }
+
+    [Fact]
+    public void Configured_local_editor_url_is_accepted()
+    {
+        var adapter = new XiaohongshuAdapter();
+        var config = new JsonObject { ["editor_url"] = "http://localhost:8765/fixtures/xiaohongshu-creator/?scenario=normal" };
+        var state = adapter.InitialState(Draft() with { Config = config });
+        var local = Editor() with { Url = "http://localhost:8765/fixtures/xiaohongshu-creator/?scenario=normal" };
+        var ready = adapter.Next(state with { Step = "await_editor" }, local);
+        Assert.Equal("preflight", ready.State.Step);
     }
 
     [Fact]

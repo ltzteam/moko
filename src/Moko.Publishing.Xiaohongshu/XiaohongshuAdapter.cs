@@ -99,11 +99,11 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
         switch (state.Step)
         {
             case "start":
-                return OnEditor(observation)
+                return OnEditor(state, observation)
                     ? WaitOr(state, "await_editor", 0, 1)
                     : Act(state, "await_editor", new BrowserAction { Kind = ActionType.Navigate, Url = Text(state, "editor_url") });
             case "await_editor":
-                if (OnEditor(observation) && UploadReady(observation) && actual is not null)
+                if (OnEditor(state, observation) && UploadReady(observation) && actual is not null)
                 {
                     if (observation.TabId is { } tabId) state.Data["tab_id"] = tabId;
                     return Act(state, "preflight", Wait(0));
@@ -318,7 +318,7 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
 
     private static AdapterDecision Review(AdapterState state, Observation observation)
     {
-        if (!OnEditor(observation)) return Human(state, "页面已离开发布编辑器");
+        if (!OnEditor(state, observation)) return Human(state, "页面已离开发布编辑器");
         var expected = ExpectedAccount(state);
         if (expected is not null && ReadStoredAccount(observation) != expected) return Human(state, "提交前发布账号无法确认或已变化");
         var title = RequiredField(observation, "xhs.title").Value ?? "";
@@ -348,9 +348,16 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
     private static ElementSnapshot? TopicCandidate(Observation observation, string tag)
     {
         var candidates = SafeNodes(observation, "xhs.topic_candidate", true)
-            .Where(node => (node.Text ?? "").Trim().TrimStart('#').Equals(tag, StringComparison.OrdinalIgnoreCase)).ToArray();
+            .Where(node => CandidateName(node.Text ?? "").Equals(tag, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (candidates.Length > 1) throw new InvalidDataException("同名话题候选不唯一");
         return candidates.FirstOrDefault();
+    }
+
+    /// <summary>候选项首行是话题名，第二行是浏览量或「新建话题」等说明。</summary>
+    private static string CandidateName(string text)
+    {
+        var firstLine = text.Split('\n', StringSplitOptions.None)[0];
+        return firstLine.Trim().TrimStart('#').Trim();
     }
 
     private static string CurrentTag(AdapterState state) => Strings(state, "tags").ElementAtOrDefault((int)Number(state, "tag_index"))?.Trim().TrimStart('#').Trim() ?? "";
@@ -358,7 +365,16 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
     private static IReadOnlyList<string> Strings(AdapterState state, string key) => state.Data[key]?.AsArray().Select(node => node?.GetValue<string>() ?? "").ToArray() ?? [];
 
     private static bool UploadReady(Observation observation) => SafeNodes(observation, "xhs.file", false).Count > 0;
-    private static bool OnEditor(Observation observation) => observation.Url.StartsWith("https://creator.xiaohongshu.com/publish/publish", StringComparison.Ordinal);
+    private static bool OnEditor(AdapterState state, Observation observation)
+    {
+        var configured = Text(state, "editor_url");
+        if (Uri.TryCreate(configured, UriKind.Absolute, out var editor))
+        {
+            var prefix = editor.GetLeftPart(UriPartial.Path);
+            return observation.Url.StartsWith(prefix, StringComparison.Ordinal);
+        }
+        return observation.Url.StartsWith("https://creator.xiaohongshu.com/publish/publish", StringComparison.Ordinal);
+    }
 
     private static Account? ReadStoredAccount(Observation observation)
     {
