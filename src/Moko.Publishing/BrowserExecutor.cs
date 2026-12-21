@@ -12,6 +12,8 @@ public interface IInputController
 {
     void ActivateChrome();
     void EnsureChromeFrontmost();
+    void EnsureChromeTabActive(ulong tabId);
+    void ActivateChromeTab(ulong tabId);
     void OpenUrl(string url);
     void MoveTo(ScreenPoint point);
     void Click(ScreenPoint point);
@@ -90,7 +92,36 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
             return;
         }
 
+        if (action.Kind is ActionType.PasteText or ActionType.TypeText)
+        {
+            await VerifiedClickAsync(Require(action.Target), observation, cancellationToken).ConfigureAwait(false);
+            await Task.Run(() =>
+            {
+                input.SelectAll();
+                // PasteText 必须走剪贴板：激活的中文输入法（如微信输入法）会吞掉
+                // CGEvent Unicode 文本事件，而 Cmd+V 是快捷键，不经过输入法。
+                if (action.Kind == ActionType.PasteText) input.PasteText(action.Text ?? "");
+                else input.TypeText(action.Text ?? "");
+            }, CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+        if (action.Kind == ActionType.UploadFiles)
+        {
+            await VerifiedClickAsync(Require(action.Target), observation, cancellationToken).ConfigureAwait(false);
+            await Task.Run(() =>
+            {
+                Thread.Sleep(300);
+                input.SelectFiles(action.Paths ?? []);
+            }, CancellationToken.None).ConfigureAwait(false);
+            if (observation.TabId is { } uploadedTabId)
+            {
+                await Task.Run(() => input.ActivateChromeTab(uploadedTabId), CancellationToken.None).ConfigureAwait(false);
+            }
+            return;
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
+        EnsureTargetTab(observation);
         await Task.Run(() => ExecuteSync(action, observation), CancellationToken.None).ConfigureAwait(false);
     }
 
@@ -99,6 +130,7 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
 
     private async Task VerifiedClickAsync(string target, Observation observation, CancellationToken cancellationToken)
     {
+        EnsureTargetTab(observation);
         var (element, point) = TargetElement(observation, target);
         await VerifyHitAsync(observation, target, element, cancellationToken).ConfigureAwait(false);
         await Task.Run(() => input.MoveTo(point), CancellationToken.None).ConfigureAwait(false);
@@ -125,6 +157,11 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
         if (!hit) throw new ExecutorException("目标命中检查失败", true);
     }
 
+    private void EnsureTargetTab(Observation observation)
+    {
+        if (observation.TabId is { } tabId) input.EnsureChromeTabActive(tabId);
+    }
+
     private void ExecuteSync(BrowserAction action, Observation observation)
     {
         switch (action.Kind)
@@ -146,7 +183,8 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
                 input.PasteText(action.Text ?? "");
                 break;
             case ActionType.InsertText:
-                input.TypeText(action.Text ?? "");
+                // 与 PasteText 同理：Unicode 键入会被激活的输入法拦截，粘贴可直达光标处。
+                input.PasteText(action.Text ?? "");
                 break;
             case ActionType.KeyPress:
                 input.KeyPress(Require(action.Key));
