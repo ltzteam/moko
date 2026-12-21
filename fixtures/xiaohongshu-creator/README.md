@@ -1,0 +1,35 @@
+# 小红书创作者中心本地 Mock
+
+这是一个无网络依赖的高保真测试页，复刻当前图文上传页的视觉结构和 Moko 自动化所需的 DOM/状态契约。账号与内容均为中性本地数据，不连接真实小红书。
+
+## 启动
+
+```bash
+make fixture
+```
+
+打开：`http://localhost:8765/fixtures/xiaohongshu-creator/?scenario=normal`
+
+在 Moko“诊断”中填写标题、正文、一张本地图片绝对路径和话题，然后选择“运行小红书 Mock”。该命令使用正式 `XiaohongshuAdapter`，只把 `editor_url` 指向本地页面。
+
+## 场景
+
+| `scenario` | 用途 |
+| --- | --- |
+| `normal` | 逐图上传、readback、话题候选、提交前复核和成功页 |
+| `guide` | 首次上传后显示“图片可以编辑啦 / 我知道了”引导 |
+| `plain-topics` | 不出现话题候选，验证纯文本话题回退 |
+| `existing` | 页面已有标题和正文，禁止覆盖 |
+| `login` | URL 含 login，进入人工登录状态 |
+| `captcha` | 显示安全验证，停止自动化 |
+| `upload-mismatch` | 首次上传后预览数量异常，停止自动化 |
+| `account-change` | 点击提交后切换账号，转为人工核对 |
+| `no-success` | 提交后页面不变化，验证缺少成功证据的路径 |
+| `error-dialog` | 提交后出现未知错误弹层，转为人工核对 |
+| `length-error` | 显示标题/正文长度错误，禁止提交 |
+
+`success` 是内部成功页状态，通常由正常提交进入，不需要手工指定。
+
+## 契约
+
+页面保留 `input.upload-input`、嵌套 `.upload-wrapper`、`.img-preview-area .pr`、`div.d-input input`、contenteditable `.tiptap`、`#creator-editor-topic-container.items .item.is-selected`（含 `span.name` 与 `span.num.newTopic`，对齐真实页面「名称 + 浏览量/新建话题」双行结构）、`a.tiptap-topic[data-topic]`（`data-topic` 为含 `id`/`link`/`name` 的 JSON，末尾有隐藏 `span.content-hide`）、`xhs-publish-btn` 和 `.success-container` 等选择器。修改 DOM 或交互顺序时，必须同时运行扩展静态测试、离线适配器测试和真实 Chrome 本地 dry run。

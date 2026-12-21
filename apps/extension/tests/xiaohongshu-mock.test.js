@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const html = readFileSync(new URL('../../../fixtures/xiaohongshu-creator/index.html', import.meta.url), 'utf8');
+
+test('Xiaohongshu mock preserves all adapter selector contracts', () => {
+  const required = [
+    'class="upload-wrapper main-upload"',
+    'class="upload-container"',
+    'class="upload-wrapper initial-surface"',
+    'class="upload-input" type="file" multiple accept=".jpg,.jpeg,.png,.webp"',
+    'class="img-preview-area"',
+    'class="d-input"',
+    'role="textbox" contenteditable="true"',
+    'id="creator-editor-topic-container" class="items"',
+    'class="item is-selected"',
+    'class="num newTopic"',
+    'tiptap-topic',
+    'content-hide',
+    'class="image-editor-ai-guide" role="dialog"',
+    '<xhs-publish-btn',
+    'class="success-container"',
+    'class="verify-container" role="dialog"',
+  ];
+  for (const fragment of required) assert.ok(html.includes(fragment), `missing ${fragment}`);
+});
+
+test('Xiaohongshu mock includes normal and failure scenario drivers', () => {
+  for (const scenario of ['normal', 'guide', 'plain-topics', 'existing', 'captcha', 'upload-mismatch', 'account-change', 'no-success', 'error-dialog', 'length-error']) {
+    assert.ok(html.includes(scenario), `missing scenario ${scenario}`);
+  }
+  assert.ok(html.includes("userId: 'local-user-1'"));
+  assert.ok(!html.includes('fetch('));
+  assert.ok(!html.includes('XMLHttpRequest'));
+});

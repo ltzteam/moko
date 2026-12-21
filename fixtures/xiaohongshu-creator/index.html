@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小红书创作服务平台 · 本地 Mock</title>
+  <style>
+    :root {
+      --red: #ff2442;
+      --red-dark: #ec1838;
+      --text: #262626;
+      --secondary: #8a8a8a;
+      --line: #ececee;
+      --page: #f5f6f7;
+      --surface: #fff;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; color: var(--text); background: var(--page); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    .topbar { height: 64px; padding: 0 36px; display: flex; align-items: center; background: rgba(255,255,255,.96); border-bottom: 1px solid var(--line); }
+    .brand { padding: 7px 18px; color: #fff; background: var(--red); border-radius: 24px; font-size: 21px; font-weight: 650; letter-spacing: .5px; }
+    .product { margin-left: 20px; font-size: 23px; font-weight: 650; }
+    .account { margin-left: auto; display: flex; align-items: center; gap: 9px; font-size: 16px; }
+    .avatar { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: #364d43; font-size: 13px; }
+    .local-badge { padding: 2px 7px; border-radius: 5px; color: #6b665f; background: #f1efea; font-size: 11px; }
+    .shell { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: calc(100vh - 64px); }
+    .sidebar { padding: 28px 20px 20px; background: #f8f9fa; border-right: 1px solid #eceeef; }
+    .new-note { width: 100%; height: 46px; color: #fff; background: var(--red); border: 0; border-radius: 12px; font-size: 17px; font-weight: 600; }
+    .new-note span { margin-right: 8px; font-size: 20px; }
+    .side-nav { margin-top: 32px; display: grid; gap: 9px; }
+    .nav-item { padding: 12px 14px; display: flex; align-items: center; gap: 12px; color: #555; border-radius: 9px; }
+    .nav-item.active { color: var(--red); background: #fff0f2; }
+    .nav-icon { width: 18px; color: #777; text-align: center; }
+    .sidebar-bottom { margin-top: 42px; color: #777; font-size: 13px; }
+    .main-container { min-width: 0; }
+    .upload-wrapper.main-upload { min-height: calc(100vh - 64px); padding: 24px 20px 28px; background: #fff; }
+    .upload-container { min-height: 680px; padding: 0 16px 24px; background: var(--page); border-radius: 10px; }
+    .editor-tabs { height: 74px; display: flex; align-items: center; gap: 42px; padding: 0 24px; position: relative; }
+    .editor-tab { padding: 10px 18px; color: #929292; border-radius: 24px; font-size: 18px; font-weight: 600; }
+    .editor-tab.active { color: #222; background: #fff; }
+    .drafts { margin-left: auto; padding: 9px 16px; color: #333; background: #fff; border-radius: 22px; font-size: 15px; }
+    .upload-wrapper.initial-surface { min-height: 422px; display: grid; place-items: center; background: #fafafa; border-radius: 8px; }
+    .upload-initial { padding: 70px 20px 62px; text-align: center; }
+    .image-placeholder { width: 112px; height: 92px; margin: 0 auto 22px; color: #d0d0d0; }
+    .upload-title { margin: 0 0 26px; font-size: 17px; font-weight: 500; }
+    .upload-actions { display: flex; justify-content: center; gap: 14px; }
+    .primary { padding: 11px 34px; color: #fff; background: var(--red); border: 0; border-radius: 24px; font-size: 16px; font-weight: 600; }
+    .primary:hover { background: var(--red-dark); }
+    .secondary-button { padding: 10px 25px; color: #333; background: #fff; border: 1px solid var(--line); border-radius: 24px; font-size: 15px; }
+    .upload-input { display: none; }
+    .upload-rules { margin-top: 24px; display: grid; grid-template-columns: repeat(3, 1fr); background: #fff; border-radius: 8px; }
+    .rule { min-height: 116px; padding: 24px 28px; }
+    .rule + .rule { border-left: 1px solid var(--line); }
+    .rule h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+    .rule p { margin: 4px 0; color: #888; font-size: 12px; line-height: 1.65; }
+    .editor-surface { padding: 0 6px 24px; }
+    .editor-grid { display: grid; grid-template-columns: minmax(250px, .75fr) minmax(400px, 1.4fr); gap: 22px; }
+    .panel { padding: 20px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+    .panel-title { margin: 0 0 16px; font-size: 16px; font-weight: 600; }
+    .img-preview-area { display: flex; flex-wrap: wrap; gap: 12px; }
+    .pr { width: 104px; position: relative; }
+    .pr img { width: 104px; height: 138px; display: block; object-fit: cover; border-radius: 7px; background: #f3f3f3; }
+    .pr-number { position: absolute; top: 5px; left: 5px; min-width: 20px; padding: 1px 5px; color: #fff; background: rgba(0,0,0,.58); border-radius: 9px; font-size: 11px; text-align: center; }
+    .pr-name { margin-top: 4px; overflow: hidden; color: #777; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+    .append-surface { width: 104px; margin-top: 12px; }
+    .append-button { width: 104px; height: 52px; color: #666; background: #fafafa; border: 1px dashed #bbb; border-radius: 7px; }
+    .field { margin-bottom: 18px; }
+    .field-label { margin-bottom: 7px; font-weight: 600; }
+    .d-input input { width: 100%; height: 42px; padding: 0 12px; color: #222; background: #fff; border: 1px solid #dcdce0; border-radius: 6px; outline: none; }
+    .d-input input:focus, [contenteditable]:focus { border-color: #999; box-shadow: 0 0 0 2px rgba(0,0,0,.04); }
+    .title-meta { min-height: 19px; margin-top: 3px; display: flex; justify-content: flex-end; color: #999; font-size: 11px; }
+    .max_suffix { color: var(--red); }
+    .body-editor { min-height: 230px; padding: 12px; overflow-y: auto; border: 1px solid #dcdce0; border-radius: 6px; outline: none; line-height: 1.75; }
+    .body-editor:empty::before { content: "描述一下你的笔记"; color: #aaa; pointer-events: none; }
+    .body-editor a { color: #133dab; text-decoration: none; }
+    .length-error { margin-top: 4px; color: var(--red); font-size: 12px; }
+    #creator-editor-topic-container { margin: 5px 0 12px; overflow: hidden; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.08); }
+    #creator-editor-topic-container .item { padding: 10px 12px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; cursor: pointer; }
+    #creator-editor-topic-container .item:hover, #creator-editor-topic-container .item.is-selected { background: #f5f5f5; }
+    #creator-editor-topic-container .name { color: #333; }
+    #creator-editor-topic-container .num { color: #999; font-size: 12px; }
+    #creator-editor-topic-container .num.newTopic { color: var(--red); }
+    .content-hide { display: none; }
+    .publish-page-publish-btn { margin-top: 18px; display: flex; justify-content: flex-end; }
+    xhs-publish-btn { min-width: 92px; padding: 10px 25px; color: #fff; background: var(--red); border-radius: 6px; text-align: center; cursor: pointer; }
+    xhs-publish-btn[aria-disabled="true"] { background: #e3e3e3; cursor: not-allowed; }
+    .image-editor-ai-guide { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(0,0,0,.35); }
+    .guide-card { width: 420px; padding: 28px; background: #fff; border-radius: 12px; text-align: center; }
+    .guide-card h2 { margin-top: 0; }
+    .guide-card p { color: #666; line-height: 1.8; }
+    .feature-guide__btn { margin-top: 10px; padding: 9px 28px; color: #fff; background: var(--red); border: 0; border-radius: 22px; }
+    .verify-container { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(255,255,255,.9); }
+    .verify-card { width: 380px; padding: 30px; background: #fff; border: 1px solid var(--line); border-radius: 12px; text-align: center; }
+    .success-container { min-height: 560px; display: grid; place-items: center; background: #fff; border-radius: 8px; }
+    .success-card { text-align: center; }
+    .success-icon { width: 64px; height: 64px; margin: 0 auto 18px; display: grid; place-items: center; color: #fff; background: #35b66f; border-radius: 50%; font-size: 34px; }
+    .success-card h1 { margin: 0 0 8px; font-size: 24px; }
+    .success-card p { color: #888; }
+    .error-dialog { position: fixed; inset: 0; z-index: 45; display: grid; place-items: center; background: rgba(0,0,0,.25); }
+    .error-card { padding: 25px 35px; background: #fff; border-radius: 10px; }
+    @media (max-width: 1050px) {
+      .shell { grid-template-columns: 174px minmax(0, 1fr); }
+      .editor-tabs { gap: 16px; }
+      .editor-grid { grid-template-columns: 1fr; }
+      .upload-rules { grid-template-columns: 1fr; }
+      .rule + .rule { border-left: 0; border-top: 1px solid var(--line); }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">小红书</div>
+    <div class="product">创作服务平台</div>
+    <div class="account"><span class="avatar">本</span><span>本地创作者</span><span class="local-badge">LOCAL MOCK</span><span>⌄</span></div>
+  </header>
+  <div class="shell">
+    <aside class="sidebar">
+      <button class="new-note" type="button"><span>⊕</span>发布笔记 ⌄</button>
+      <nav class="side-nav" aria-label="创作中心导航">
+        <div class="nav-item active"><span class="nav-icon">⌂</span>首页</div>
+        <div class="nav-item"><span class="nav-icon">▤</span>笔记管理</div>
+        <div class="nav-item"><span class="nav-icon">⌘</span>Builder hub</div>
+        <div class="nav-item"><span class="nav-icon">▧</span>小工具</div>
+        <div class="nav-item"><span class="nav-icon">✎</span>Red Skill</div>
+        <div class="nav-item"><span class="nav-icon">▥</span>数据看板</div>
+        <div class="nav-item"><span class="nav-icon">♧</span>活动中心</div>
+        <div class="nav-item"><span class="nav-icon">♙</span>笔记灵感</div>
+        <div class="nav-item"><span class="nav-icon">◉</span>创作学院</div>
+        <div class="nav-item"><span class="nav-icon">▣</span>创作百科</div>
+      </nav>
+      <div class="sidebar-bottom">☰　收起侧边栏</div>
+    </aside>
+
+    <main class="main-container">
+      <div class="upload-wrapper main-upload">
+        <div class="upload-container">
+          <div class="editor-tabs">
+            <span class="editor-tab">上传视频</span><span class="editor-tab active">上传图文</span><span class="editor-tab">写长文</span><span class="editor-tab">发播客</span>
+            <span class="drafts">▱ 草稿箱(0)</span>
+          </div>
+
+          <div id="uploadInitialSurface" class="upload-wrapper initial-surface">
+            <div id="uploadInitial" class="upload-initial">
+              <svg class="image-placeholder" viewBox="0 0 120 100" aria-hidden="true"><path fill="currentColor" d="M22 8h62c8 0 14 6 14 14v52c0 8-6 14-14 14H22c-8 0-14-6-14-14V22C8 14 14 8 22 8Zm0 8c-3 0-6 3-6 6v42l23-25c3-3 8-3 11 0l14 14 9-9c3-3 8-3 11 0l6 6V22c0-3-3-6-6-6H22Zm17 13a9 9 0 1 1 0 18 9 9 0 0 1 0-18Zm57 19 7-7c3-3 8-3 11 0l3 3v38c0 8-6 14-14 14H75c8 0 14-6 14-14V49c0-4 2-7 7-9Z"/></svg>
+              <p class="upload-title">上传图片，或写文字生成图片</p>
+              <div class="upload-actions"><button id="uploadButton" class="primary" type="button">上传图片</button><button class="secondary-button" type="button">▧ 文字配图</button></div>
+            </div>
+          </div>
+
+          <section id="editor" class="editor-surface" hidden>
+            <div class="editor-grid">
+              <div class="panel">
+                <h2 class="panel-title">图片 <span id="imageCount">0</span>/9</h2>
+                <div id="preview" class="img-preview-area"></div>
+                <div id="appendSurface" class="upload-wrapper append-surface">
+                  <button id="appendButton" class="append-button" type="button">＋ 上传图片</button>
+                </div>
+              </div>
+              <div class="panel">
+                <div class="field">
+                  <div class="field-label">标题</div>
+                  <div class="title-container">
+                    <div class="d-input"><input id="titleInput" type="text" aria-label="标题" placeholder="填写标题会有更多赞哦" /></div>
+                    <div class="title-meta"><span id="titleCount">0/20</span><div id="titleHint" class="max_suffix" hidden>标题最多 20 字</div></div>
+                  </div>
+                </div>
+                <div class="field edit-container">
+                  <div class="field-label">正文</div>
+                  <div id="bodyEditor" class="body-editor tiptap" role="textbox" contenteditable="true" aria-label="正文"></div>
+                  <div id="contentHint" class="length-error" hidden>正文长度超出限制</div>
+                  <div id="creator-editor-topic-container" class="items" hidden><div class="item is-selected"><span class="name"></span><span class="num newTopic">新建话题</span></div></div>
+                </div>
+                <div class="publish-page-publish-btn"><xhs-publish-btn id="publishButton" class="bg-red" role="button" is-publish="true" submit-text="发布" aria-disabled="true">发布</xhs-publish-btn></div>
+              </div>
+            </div>
+          </section>
+
+          <div class="upload-rules">
+            <section class="rule"><h3>图片大小</h3><p>支持上传的图片大小，</p><p>最大32MB的图片文件</p></section>
+            <section class="rule"><h3>图片格式</h3><p>支持上传的图片格式，</p><p>推荐使用png、jpg、jpeg、webp，不支持gif、live及其转化后的图片</p></section>
+            <section class="rule"><h3>图片分辨率</h3><p>不限制宽高比例，推荐上传3:4至2:1之间、分辨率不低于720*960的照片，</p><p>超过1280P的图片用网页端上传画质更清晰</p></section>
+          </div>
+          <section id="success" class="success-container" hidden><div class="success-card"><div class="success-icon">✓</div><h1>发布成功</h1><p>本地 Mock 已记录提交流程，未连接小红书。</p></div></section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <input id="fileInput" class="upload-input" type="file" multiple accept=".jpg,.jpeg,.png,.webp" hidden />
+  <template id="guideTemplate"><div id="guide" class="image-editor-ai-guide" role="dialog"><div class="guide-card"><h2>图片可以编辑啦</h2><p>拖动图片可以调整顺序，首图会作为封面。<br/>这是一个只用于本地自动化验收的提示。</p><button id="guideButton" class="feature-guide__btn" type="button">我知道了</button></div></div></template>
+  <template id="captchaTemplate"><div id="captcha" class="verify-container" role="dialog"><div class="verify-card"><h2>安全验证</h2><p>请完成验证码后继续。Mock 不会自动处理验证。</p></div></div></template>
+  <template id="errorTemplate"><div id="errorDialog" class="error-dialog" role="dialog"><div class="error-card">系统繁忙，请稍后核对实际提交状态。</div></div></template>
+
+  <script>
+    (() => {
+      const params = new URLSearchParams(location.search);
+      const scenario = params.get('scenario') || 'normal';
+      const $ = id => document.getElementById(id);
+      const fileInput = $('fileInput');
+      const titleInput = $('titleInput');
+      const bodyEditor = $('bodyEditor');
+      const publishButton = $('publishButton');
+      const topicContainer = $('creator-editor-topic-container');
+      const topicItem = topicContainer.querySelector('.item');
+      const topicName = topicItem.querySelector('.name');
+      const state = { files: [] };
+      let currentTopic = '';
+
+      localStorage.setItem('USER_INFO_FOR_BIZ', JSON.stringify({ userId: 'local-user-1', redId: 'local-creator' }));
+      localStorage.setItem('USER_INFO', '');
+      localStorage.setItem('snsWebPublishCurrentUser', '');
+
+      function showDialog(templateId) {
+        const dialog = $(templateId).content.firstElementChild.cloneNode(true);
+        document.body.append(dialog);
+        return dialog;
+      }
+
+      function chooseFiles() { fileInput.click(); }
+      $('uploadButton').addEventListener('click', chooseFiles);
+      $('uploadInitialSurface').addEventListener('click', chooseFiles);
+      $('appendButton').addEventListener('click', chooseFiles);
+      $('appendSurface').addEventListener('click', event => { if (event.target === $('appendSurface')) chooseFiles(); });
+      fileInput.addEventListener('change', () => {
+        const selected = Array.from(fileInput.files || []);
+        if (selected.length) addImages(selected);
+        fileInput.value = '';
+      });
+
+      function addImages(files) {
+        for (const file of files) {
+          state.files.push({ name: file.name, url: URL.createObjectURL(file) });
+        }
+        if (scenario === 'upload-mismatch' && state.files.length === 1) {
+          state.files.push({ ...state.files[0], name: 'unexpected-second.png' });
+        }
+        renderImages();
+        $('uploadInitialSurface').hidden = true;
+        $('editor').hidden = false;
+        if (scenario === 'guide' && state.files.length > 0 && !$('guide')) {
+          const guide = showDialog('guideTemplate');
+          guide.querySelector('.feature-guide__btn').addEventListener('click', () => guide.remove());
+        }
+      }
+
+      function renderImages() {
+        $('preview').replaceChildren();
+        state.files.forEach((file, index) => {
+          const item = document.createElement('div');
+          item.className = 'pr';
+          const image = document.createElement('img');
+          image.src = file.url;
+          image.alt = `图片 ${index + 1}`;
+          const number = document.createElement('span');
+          number.className = 'pr-number';
+          number.textContent = String(index + 1);
+          const name = document.createElement('div');
+          name.className = 'pr-name';
+          name.textContent = file.name;
+          item.append(image, number, name);
+          $('preview').append(item);
+        });
+        $('imageCount').textContent = String(state.files.length);
+        updatePublishState();
+      }
+
+      function updatePublishState() {
+        const ready = titleInput.value.trim() && bodyEditor.innerText.trim() && state.files.length > 0;
+        publishButton.setAttribute('aria-disabled', ready ? 'false' : 'true');
+        $('titleCount').textContent = `${titleInput.value.length}/20`;
+        $('titleHint').hidden = !(scenario === 'length-error' || titleInput.value.length > 20);
+        $('contentHint').hidden = !(scenario === 'length-error' || bodyEditor.innerText.length > 1000);
+      }
+
+      function topicAtCaret() {
+        if (scenario === 'plain-topics') return '';
+        const match = bodyEditor.innerText.match(/#([\p{L}\p{N}_-]+)$/u);
+        return match ? match[1] : '';
+      }
+
+      function updateTopicCandidates() {
+        currentTopic = topicAtCaret();
+        if (!currentTopic) {
+          topicContainer.hidden = true;
+          return;
+        }
+        topicName.textContent = '#' + currentTopic;
+        topicContainer.hidden = false;
+      }
+
+      topicItem.addEventListener('click', () => {
+        if (!currentTopic) return;
+        const marker = '#' + currentTopic;
+        const walker = document.createTreeWalker(bodyEditor, NodeFilter.SHOW_TEXT);
+        let target = null;
+        let node;
+        while ((node = walker.nextNode())) {
+          if (node.data.endsWith(marker)) target = node;
+        }
+        if (!target) return;
+        target.data = target.data.slice(0, -marker.length);
+        const anchor = document.createElement('a');
+        anchor.className = 'tiptap-topic';
+        anchor.setAttribute('contenteditable', 'false');
+        anchor.dataset.topic = JSON.stringify({ id: `local-topic-${currentTopic}`, link: `xhsdiscover://topic/v2/local-topic-${currentTopic}`, name: currentTopic });
+        anchor.append(document.createTextNode(marker));
+        const hide = document.createElement('span');
+        hide.className = 'content-hide';
+        hide.textContent = '[话题]#';
+        anchor.append(hide);
+        anchor.addEventListener('click', event => event.preventDefault());
+        const tail = document.createTextNode('\u00a0');
+        target.after(anchor, tail);
+        topicContainer.hidden = true;
+        const range = document.createRange();
+        range.setStartAfter(tail);
+        range.collapse(true);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        updatePublishState();
+      });
+
+      titleInput.addEventListener('input', updatePublishState);
+      bodyEditor.addEventListener('input', () => { updatePublishState(); updateTopicCandidates(); });
+      bodyEditor.addEventListener('paste', () => setTimeout(() => { updatePublishState(); updateTopicCandidates(); }, 0));
+      publishButton.addEventListener('click', () => {
+        if (publishButton.getAttribute('aria-disabled') === 'true') return;
+        if (scenario === 'account-change') {
+          localStorage.setItem('USER_INFO_FOR_BIZ', JSON.stringify({ userId: 'local-user-2', redId: 'changed-creator' }));
+        }
+        if (scenario === 'error-dialog') {
+          showDialog('errorTemplate');
+          return;
+        }
+        if (scenario === 'no-success') return;
+        $('editor').hidden = true;
+        document.querySelector('.upload-rules').hidden = true;
+        $('success').hidden = false;
+        history.pushState({}, '', `${location.pathname}?scenario=success&next=/publish/success`);
+      });
+
+      if (scenario === 'captcha') showDialog('captchaTemplate');
+      if (scenario === 'existing') {
+        $('uploadInitialSurface').hidden = true;
+        $('editor').hidden = false;
+        titleInput.value = '用户已有的本地草稿';
+        bodyEditor.textContent = '这段已有内容不能被自动化覆盖。';
+        updatePublishState();
+      }
+      if (scenario === 'success') {
+        $('uploadInitialSurface').hidden = true;
+        document.querySelector('.upload-rules').hidden = true;
+        $('success').hidden = false;
+      }
+    })();
+  </script>
+</body>
+</html>
