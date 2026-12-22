@@ -31,6 +31,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
             try { Cover = new Bitmap(assets[0].Path); } catch { }
         }
         ValidateContent();
+        if (Issues.Count > 0) Status = "请先修复以上问题后再确认发布。";
     }
 
     [ObservableProperty] private string _title = "";
@@ -43,6 +44,27 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     [ObservableProperty] private Bitmap? _cover;
     [ObservableProperty] private IReadOnlyList<string> _issues = [];
     [ObservableProperty] private bool _canConfirm;
+
+    public bool CanClose => !Busy;
+    public bool HasIssues => Issues.Count > 0;
+    public bool HasError => !string.IsNullOrWhiteSpace(Error);
+    public bool HasStandaloneError => HasError && !HasIssues;
+
+    partial void OnBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanClose));
+        UpdateCanConfirm();
+    }
+    partial void OnIssuesChanged(IReadOnlyList<string> value)
+    {
+        OnPropertyChanged(nameof(HasIssues));
+        UpdateCanConfirm();
+    }
+    partial void OnErrorChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasError));
+        OnPropertyChanged(nameof(HasStandaloneError));
+    }
 
     public int ImageCount { get; }
     public Guid ConfirmationId => _confirmation.Id;
@@ -70,7 +92,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     [RelayCommand]
     private void Cancel()
     {
-        if (Busy && !Submitted) return;
+        if (!CanClose) return;
         _publish.Cancel(_confirmation.Id);
         Closed?.Invoke();
     }
@@ -89,7 +111,11 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
             _ => "发布未完成，可以检查原因后继续发布。",
         };
         if (!string.IsNullOrWhiteSpace(task.Message)) Error = task.Message;
-        if (!Submitted) _confirmation = _publish.Prepare(_draft.Id, _draft.Revision);
+        if (!Submitted)
+        {
+            _confirmation = _publish.Prepare(_draft.Id, _draft.Revision);
+            ValidateContent();
+        }
         UpdateCanConfirm();
     }
 
@@ -103,5 +129,9 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         UpdateCanConfirm();
     }
 
-    private void UpdateCanConfirm() => CanConfirm = !Busy && !Submitted && Issues.Count == 0;
+    private void UpdateCanConfirm()
+    {
+        CanConfirm = !Busy && !Submitted && Issues.Count == 0;
+        OnPropertyChanged(nameof(CanClose));
+    }
 }

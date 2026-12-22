@@ -225,6 +225,7 @@ public sealed class PublishTaskItem
     public string UpdatedAt => Task.UpdatedAt.ToLocalTime().ToString("MM-dd HH:mm");
     public string Message => Task.Message ?? "发布内容快照与执行记录已保存在本机。";
     public bool CommitAttempted => Task.CommitAttempted;
+    public bool ShowCommitWarning => Task.CommitAttempted && Task.Status is not (PublishRunStatus.Submitted or PublishRunStatus.RecordFailed);
     public bool CanRetry => Task.Status is PublishRunStatus.Failed or PublishRunStatus.Cancelled or PublishRunStatus.NeedsHuman;
     public bool IsSubmitted => Task.Status == PublishRunStatus.Submitted;
     public bool IsAttention => Task.Status is PublishRunStatus.Queued or PublishRunStatus.Running or PublishRunStatus.NeedsHuman or PublishRunStatus.RecordFailed;

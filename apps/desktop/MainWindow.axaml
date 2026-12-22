@@ -7,30 +7,42 @@
         WindowStartupLocation="CenterScreen"
         FontFamily="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
         Title="Moko">
-  <Grid RowDefinitions="72,*">
-    <Border Grid.Row="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="28,0">
-      <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
-          <Border Width="34" Height="34" CornerRadius="11" Background="{StaticResource ForestBrush}">
-            <TextBlock Text="M" Foreground="{StaticResource BrightBrush}" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-          </Border>
-          <StackPanel Spacing="1" VerticalAlignment="Center">
-            <TextBlock Text="Moko" FontSize="19" FontWeight="SemiBold" />
-            <TextBlock Text="共创与可靠分发" Classes="caption" />
+  <Panel>
+    <Grid RowDefinitions="72,*">
+      <Border Grid.Row="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="28,0">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
+            <Border Width="34" Height="34" CornerRadius="11" Background="{StaticResource ForestBrush}">
+              <TextBlock Text="M" Foreground="{StaticResource BrightBrush}" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel Spacing="1" VerticalAlignment="Center">
+              <TextBlock Text="Moko" FontSize="19" FontWeight="SemiBold" />
+              <TextBlock Text="共创与可靠分发" Classes="caption" />
+            </StackPanel>
           </StackPanel>
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-          <Button Content="创作中心" Classes="nav" Classes.active="{Binding IsCreative}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Creative}" />
-          <Button Content="发布" Classes="nav" Classes.active="{Binding IsPublish}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Publish}" />
-          <Button Content="设置" Classes="nav" Classes.active="{Binding IsSettings}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Settings}" />
-        </StackPanel>
-      </Grid>
-    </Border>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+            <Button Content="创作中心" Classes="nav" Classes.active="{Binding IsCreative}" IsEnabled="{Binding !Creative.ManualPublishOpen}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Creative}" />
+            <Button Content="发布" Classes="nav" Classes.active="{Binding IsPublish}" IsEnabled="{Binding !Creative.ManualPublishOpen}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Publish}" />
+            <Button Content="设置" Classes="nav" Classes.active="{Binding IsSettings}" IsEnabled="{Binding !Creative.ManualPublishOpen}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Settings}" />
+          </StackPanel>
+        </Grid>
+      </Border>
 
-    <Grid Grid.Row="1">
-      <views:CreativeWorkspaceView DataContext="{Binding Creative}" IsVisible="{Binding $parent[Grid].DataContext.IsCreative}" />
-      <views:PublishCenterView IsVisible="{Binding IsPublish}" />
-      <views:SettingsView DataContext="{Binding Settings}" IsVisible="{Binding $parent[Grid].DataContext.IsSettings}" />
+      <Grid Grid.Row="1">
+        <views:CreativeWorkspaceView DataContext="{Binding Creative}" IsVisible="{Binding $parent[Grid].DataContext.IsCreative}" />
+        <views:PublishCenterView IsVisible="{Binding IsPublish}" />
+        <views:SettingsView DataContext="{Binding Settings}" IsVisible="{Binding $parent[Grid].DataContext.IsSettings}" />
+      </Grid>
     </Grid>
-  </Grid>
+
+    <Grid IsVisible="{Binding Creative.ManualPublishOpen}" Background="#73000000" Panel.ZIndex="20">
+      <Button Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0" CornerRadius="0"
+              HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+              IsEnabled="{Binding Creative.PublishNode.CanClose}"
+              Command="{Binding Creative.PublishNode.CancelCommand}" />
+      <Border HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24,16" MaxWidth="540" IsHitTestVisible="True">
+        <views:PublishNodeView DataContext="{Binding Creative.PublishNode}" />
+      </Border>
+    </Grid>
+  </Panel>
 </Window>

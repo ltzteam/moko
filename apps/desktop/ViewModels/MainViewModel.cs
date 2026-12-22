@@ -45,6 +45,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void Navigate(AppPage page)
     {
+        if (Creative.ManualPublishOpen && page != AppPage.Creative) return;
         CurrentPage = page;
         IsCreative = page == AppPage.Creative;
         IsPublish = page == AppPage.Publish;

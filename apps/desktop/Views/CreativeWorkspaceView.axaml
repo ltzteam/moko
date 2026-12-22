@@ -44,10 +44,5 @@
       </Grid>
     </Grid>
 
-    <Grid IsVisible="{Binding ManualPublishOpen}" Background="#73000000" Panel.ZIndex="20">
-      <Border HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
-        <views:PublishNodeView DataContext="{Binding PublishNode}" />
-      </Border>
-    </Grid>
   </Grid>
 </UserControl>

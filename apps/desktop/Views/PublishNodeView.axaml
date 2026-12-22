@@ -1,53 +1,68 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Moko.Desktop.Views.PublishNodeView">
-  <Border Classes="card" Padding="24" MaxWidth="520">
-    <StackPanel Spacing="18">
-      <StackPanel Spacing="6">
-        <Border Classes="badge success" HorizontalAlignment="Left">
-          <TextBlock Text="发布前最后核对" FontSize="11" FontWeight="SemiBold" />
-        </Border>
-        <TextBlock Text="发布到小红书？" Classes="h1" FontSize="25" />
-        <TextBlock Text="确认后才会操作当前 Chrome。请核对内容快照与发布目标。" Classes="secondary" TextWrapping="Wrap" />
-      </StackPanel>
-      <Border Classes="paper" Padding="14">
-        <Grid ColumnDefinitions="76,14,*">
-          <Border Width="76" Height="96" CornerRadius="10" Background="{StaticResource MistBrush}" ClipToBounds="True">
-            <Image Source="{Binding Cover}" Stretch="UniformToFill" />
+  <Border Classes="card" Padding="0" MaxWidth="520" MaxHeight="680" HorizontalAlignment="Center" VerticalAlignment="Center">
+    <Grid RowDefinitions="Auto,*,Auto">
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="24,20,20,0">
+        <StackPanel Spacing="6">
+          <Border Classes="badge success" HorizontalAlignment="Left">
+            <TextBlock Text="发布前最后核对" FontSize="11" FontWeight="SemiBold" />
           </Border>
-          <StackPanel Grid.Column="2" Spacing="7" VerticalAlignment="Center">
-            <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock Text="{Binding ImageCount, StringFormat='{}{0} 张配图 · 立即发布'}" Classes="secondary" />
-            <TextBlock Text="{Binding TopicsText}" Foreground="{StaticResource AccentBrush}" FontSize="12" TextWrapping="Wrap" />
-          </StackPanel>
-        </Grid>
-      </Border>
-      <Grid ColumnDefinitions="*,Auto" Margin="2,0">
-        <StackPanel Spacing="4">
-          <TextBlock Text="发布目标" Classes="h3" />
-          <TextBlock Text="以当前浏览器中已登录的账号为准" Classes="caption" />
+          <TextBlock Text="发布到小红书？" Classes="h2" FontSize="22" />
+          <TextBlock Text="确认后才会操作当前 Chrome。请核对内容快照与发布目标。" Classes="secondary" TextWrapping="Wrap" />
         </StackPanel>
-        <TextBlock Grid.Column="1" Text="{Binding TargetName}" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+        <Button Grid.Column="1" Content="✕" Classes="small" Width="32" Padding="0" Margin="8,0,0,0" VerticalAlignment="Top"
+                Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" ToolTip.Tip="关闭" />
       </Grid>
-      <ItemsControl ItemsSource="{Binding Issues}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate>
-            <Border Classes="status error" Margin="0,0,0,8">
-              <TextBlock Text="{Binding}" Classes="error" />
-            </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-      <Border Classes="status" Padding="12">
-        <StackPanel Spacing="5">
-          <TextBlock Text="{Binding Status}" Classes="secondary" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding Error}" Classes="error" />
+
+      <ScrollViewer Grid.Row="1" Margin="24,14,24,0" MaxHeight="440" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="14">
+          <Border Classes="paper" Padding="14">
+            <Grid ColumnDefinitions="76,14,*">
+              <Border Width="76" Height="96" CornerRadius="10" Background="{StaticResource MistBrush}" ClipToBounds="True">
+                <Image Source="{Binding Cover}" Stretch="UniformToFill" />
+              </Border>
+              <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ImageCount, StringFormat='{}{0} 张配图 · 立即发布'}" Classes="secondary" />
+                <TextBlock Text="{Binding TopicsText}" Foreground="{StaticResource AccentBrush}" FontSize="12" TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <Grid ColumnDefinitions="*,Auto" Margin="2,0">
+            <StackPanel Spacing="4">
+              <TextBlock Text="发布目标" Classes="h3" />
+              <TextBlock Text="以当前浏览器中已登录的账号为准" Classes="caption" />
+            </StackPanel>
+            <TextBlock Grid.Column="1" Text="{Binding TargetName}" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </Grid>
+
+          <ItemsControl ItemsSource="{Binding Issues}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="status error" Padding="12" Margin="0,0,0,8">
+                  <TextBlock Text="{Binding}" Classes="error" FontSize="13" />
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <Border Classes="status neutral" Classes.success="{Binding Submitted}" Classes.error="{Binding HasIssues}" Classes.warning="{Binding HasStandaloneError}" Padding="12">
+            <StackPanel Spacing="5">
+              <TextBlock Text="{Binding Status}" Classes="secondary" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Error}" Classes="error" IsVisible="{Binding HasError}" />
+            </StackPanel>
+          </Border>
         </StackPanel>
+      </ScrollViewer>
+
+      <Border Grid.Row="2" Padding="24,14,24,20" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,14,0,0">
+        <WrapPanel HorizontalAlignment="Right">
+          <Button Content="返回编辑" Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" Margin="0,0,8,0" />
+          <Button Content="确认发布" Classes="primary" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirm}" MinWidth="112" />
+        </WrapPanel>
       </Border>
-      <WrapPanel HorizontalAlignment="Right">
-        <Button Content="返回编辑" Command="{Binding CancelCommand}" Margin="0,0,8,6" />
-        <Button Content="确认发布" Classes="primary" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirm}" MinWidth="112" Margin="0,0,0,6" />
-      </WrapPanel>
-    </StackPanel>
+    </Grid>
   </Border>
 </UserControl>

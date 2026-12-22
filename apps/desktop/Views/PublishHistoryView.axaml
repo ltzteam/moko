@@ -95,7 +95,7 @@
                 <TextBlock Text="{Binding SelectedDetail.Message}" TextWrapping="Wrap" Classes="secondary" />
               </StackPanel>
             </Border>
-            <Border Classes="status warning" IsVisible="{Binding SelectedTask.CommitAttempted}">
+            <Border Classes="status warning" IsVisible="{Binding SelectedTask.ShowCommitWarning}">
               <TextBlock Text="这次任务已尝试最终提交。结果不明时请先检查小红书，切勿重复发布。" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
             </Border>
             <TextBlock Text="{Binding ActionError}" Classes="error" />

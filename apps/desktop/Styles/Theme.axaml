@@ -224,6 +224,9 @@
     <Setter Property="CornerRadius" Value="12" />
     <Setter Property="Padding" Value="16" />
   </Style>
+  <Style Selector="Border.status.neutral">
+    <Setter Property="Background" Value="{StaticResource PaperBrush}" />
+  </Style>
   <Style Selector="Border.status.success">
     <Setter Property="Background" Value="{StaticResource SuccessBackgroundBrush}" />
   </Style>
