@@ -714,7 +714,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
     private static bool IsTypeaheadMode(AdapterState state) => state.Data["topic_mode"]?.GetValue<string>() == "typeahead";
 
     // X 的补全下拉框（[role="listbox"]）旁边常挂一块覆盖全屏的透明点击捕获层（inset:0 背景板），
-    // 它盖住 Post/正文/上传按钮导致 elementFromPoint 命中检查失败。按 Esc 关闭该下拉浮层后再观察复核。
+    // 它盖住 Post/正文/上传按钮导致 elementFromPoint 命中检查失败。点击其左侧空白区域关闭后再观察复核。
     private static AdapterDecision? TryDismissDropdownBackdrop(AdapterState state, Observation observation)
     {
         var window = observation.Window;
@@ -726,9 +726,12 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         if (backdrops.Length == 0) return null;
 
         var count = Number(state, "dropdown_dismiss_count");
-        if (count >= 5) return Human(state, "补全下拉浮层多次按 Esc 后仍未关闭，请人工关闭浮层后重试");
+        if (count >= 6) return Human(state, "补全下拉浮层多次点击空白区域后仍未关闭，请人工点击空白处关闭浮层后重试");
+        var target = IndexedTarget(observation, "twitter.dropdown_backdrop", backdrops[0]);
+        if (target is null) return Human(state, "补全浮层背景板缺少可操作目标索引");
         state.Data["dropdown_dismiss_count"] = count + 1;
-        return Act(state, state.Step, new BrowserAction { Kind = ActionType.KeyPress, Key = "Escape" });
+        // 用户实测 Esc 关不掉该补全层，点击背景板空白区域才会触发其“点击外部关闭”。点击背景板本身是非提交动作。
+        return Act(state, state.Step, new BrowserAction { Kind = ActionType.Click, Target = target, TimeoutMs = 60_000 });
     }
 
     private static string ExpectedBodyTarget(AdapterState state) =>
