@@ -189,8 +189,14 @@
   </Style>
   <Style Selector="Border.badge">
     <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="CornerRadius" Value="20" />
     <Setter Property="Padding" Value="9,3" />
+  </Style>
+  <Style Selector="Border.badge.list-badge">
+    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
   </Style>
   <Style Selector="Border.badge.neutral">
     <Setter Property="Background" Value="#EAECEB" />

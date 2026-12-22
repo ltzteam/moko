@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:Moko.Desktop.ViewModels"
              x:Class="Moko.Desktop.Views.PublishHistoryView">
-  <Grid ColumnDefinitions="360,16,*">
+  <Grid x:Name="RootGrid" ColumnDefinitions="360,16,*">
     <Border Classes="card" Padding="16">
       <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
         <Grid ColumnDefinitions="*,Auto">
@@ -15,13 +15,13 @@
         <TextBox Grid.Row="1" Text="{Binding SearchText}" Watermark="搜索标题、正文、账号或任务 ID" Margin="0,16,0,10" />
         <WrapPanel Grid.Row="2">
           <Button Content="{Binding TotalCount, StringFormat='全部  {0}'}" Classes="filter" Classes.active="{Binding IsAllFilter}" Command="{Binding SelectFilterCommand}" CommandParameter="{x:Static vm:PublishHistoryFilter.All}" />
-          <Button Content="{Binding AttentionCount, StringFormat='待处理  {0}'}" Classes="filter" Classes.active="{Binding IsAttentionFilter}" Command="{Binding SelectFilterCommand}" CommandParameter="{x:Static vm:PublishHistoryFilter.Attention}" />
+          <Button ToolTip.Tip="包含等待执行、执行中、需要人工核对和归档异常的任务" Content="{Binding AttentionCount, StringFormat='需跟进  {0}'}" Classes="filter" Classes.active="{Binding IsAttentionFilter}" Command="{Binding SelectFilterCommand}" CommandParameter="{x:Static vm:PublishHistoryFilter.Attention}" />
           <Button Content="{Binding SubmittedCount, StringFormat='已提交  {0}'}" Classes="filter" Classes.active="{Binding IsSubmittedFilter}" Command="{Binding SelectFilterCommand}" CommandParameter="{x:Static vm:PublishHistoryFilter.Submitted}" />
-          <Button Content="{Binding IncompleteCount, StringFormat='未完成  {0}'}" Classes="filter" Classes.active="{Binding IsIncompleteFilter}" Command="{Binding SelectFilterCommand}" CommandParameter="{x:Static vm:PublishHistoryFilter.Incomplete}" />
+          <Button ToolTip.Tip="包含执行失败或已取消的任务" Content="{Binding IncompleteCount, StringFormat='失败或取消  {0}'}" Classes="filter" Classes.active="{Binding IsIncompleteFilter}" Command="{Binding SelectFilterCommand}" CommandParameter="{x:Static vm:PublishHistoryFilter.Incomplete}" />
         </WrapPanel>
         <Separator Grid.Row="3" Margin="0,10,0,12" />
         <Grid Grid.Row="4">
-          <ListBox ItemsSource="{Binding Tasks}" SelectedItem="{Binding SelectedTask}" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox ItemsSource="{Binding Tasks}" SelectedItem="{Binding SelectedTask}" Background="Transparent" BorderThickness="0" Padding="0,0,6,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <Grid ColumnDefinitions="58,12,*" Margin="2">
@@ -34,7 +34,7 @@
                   <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Top">
                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                      <Border Classes="badge" Classes.success="{Binding IsSubmitted}" Classes.warning="{Binding IsAttention}" Classes.error="{Binding IsIncomplete}">
+                      <Border Classes="badge list-badge" Classes.success="{Binding IsSubmitted}" Classes.warning="{Binding IsAttention}" Classes.error="{Binding IsIncomplete}">
                         <TextBlock Text="{Binding Status}" FontSize="10" />
                       </Border>
                       <TextBlock Text="{Binding UpdatedAt}" Classes="caption" VerticalAlignment="Center" />
@@ -56,20 +56,20 @@
       </Grid>
     </Border>
 
-    <Border Grid.Column="2" Classes="card" IsVisible="{Binding HasFilteredTasks}">
+    <Border x:Name="DetailCard" Grid.Column="2" Classes="card" IsVisible="{Binding HasFilteredTasks}">
       <Grid RowDefinitions="Auto,*">
-        <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="24,18">
-          <StackPanel Spacing="12">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Content="发布内容" Classes="tab" Classes.active="{Binding ShowContent}" Command="{Binding ShowContentTabCommand}" />
-              <Button Content="执行记录" Classes="tab" Classes.active="{Binding ShowTimeline}" Command="{Binding ShowTimelineTabCommand}" />
+        <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="24,14">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button Content="发布内容" MinHeight="32" Classes="tab" Classes.active="{Binding ShowContent}" Command="{Binding ShowContentTabCommand}" />
+              <Button Content="执行记录" MinHeight="32" Classes="tab" Classes.active="{Binding ShowTimeline}" Command="{Binding ShowTimelineTabCommand}" />
             </StackPanel>
-            <WrapPanel HorizontalAlignment="Right">
-              <Button Content="查看原创作" Classes="small" Command="{Binding OpenDraftCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,4" />
-              <Button Content="复制为新创作" Classes="small" Command="{Binding CopyDraftCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,4" />
-              <Button Content="重新核对发布" Classes="primary small" Command="{Binding RetryPublishCommand}" IsVisible="{Binding SelectedTask.CanRetry}" IsEnabled="{Binding !Busy}" Margin="0,0,0,4" />
+            <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+              <Button Content="查看原创作" Classes="small" Command="{Binding OpenDraftCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,0" />
+              <Button Content="复制为新创作" Classes="small" Command="{Binding CopyDraftCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,0" />
+              <Button Content="重新核对发布" Classes="primary small" Command="{Binding RetryPublishCommand}" IsVisible="{Binding SelectedTask.CanRetry}" IsEnabled="{Binding !Busy}" />
             </WrapPanel>
-          </StackPanel>
+          </Grid>
         </Border>
 
         <ScrollViewer Grid.Row="1" Padding="24">
@@ -81,7 +81,7 @@
                 </Border>
                 <TextBlock Text="{Binding SelectedTask.Platform}" Classes="secondary" VerticalAlignment="Center" />
               </StackPanel>
-              <TextBlock Text="{Binding SelectedDetail.Title}" Classes="h1" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding SelectedDetail.Title}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
               <WrapPanel>
                 <TextBlock Text="{Binding SelectedDetail.TargetName, StringFormat='发布账号  {0}'}" Classes="secondary" Margin="0,0,18,5" />
                 <TextBlock Text="{Binding SelectedDetail.CreatedAt, StringFormat='发起于  {0}'}" Classes="secondary" Margin="0,0,18,5" />
@@ -89,12 +89,10 @@
               </WrapPanel>
             </StackPanel>
 
-            <Border Classes="status" Classes.success="{Binding SelectedTask.IsSubmitted}" Classes.warning="{Binding SelectedTask.IsAttention}" Classes.error="{Binding SelectedTask.IsIncomplete}">
-              <StackPanel Spacing="5">
-                <TextBlock Text="{Binding SelectedTask.Status}" FontWeight="SemiBold" />
-                <TextBlock Text="{Binding SelectedDetail.Message}" TextWrapping="Wrap" Classes="secondary" />
-              </StackPanel>
-            </Border>
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,-4,0,0">
+              <Border Width="3" CornerRadius="2" Background="{StaticResource AccentBrush}" />
+              <TextBlock x:Name="DetailMessageText" Text="{Binding SelectedDetail.Message}" TextWrapping="Wrap" Classes="secondary" FontSize="13" VerticalAlignment="Center" />
+            </StackPanel>
             <Border Classes="status warning" IsVisible="{Binding SelectedTask.ShowCommitWarning}">
               <TextBlock Text="这次任务已尝试最终提交。结果不明时请先检查小红书，切勿重复发布。" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
             </Border>

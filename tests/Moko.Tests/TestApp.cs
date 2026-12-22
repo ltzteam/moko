@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Themes.Fluent;
 
 [assembly: AvaloniaTestApplication(typeof(Moko.Tests.TestAppBuilder))]
@@ -10,7 +11,12 @@ public sealed class TestApp : Avalonia.Application
 {
     public override void Initialize()
     {
+        RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
         Styles.Add(new FluentTheme());
+        Styles.Add(new StyleInclude(new Uri("avares://Moko.Desktop/Styles/Theme.axaml"))
+        {
+            Source = new Uri("avares://Moko.Desktop/Styles/Theme.axaml"),
+        });
     }
 }
 

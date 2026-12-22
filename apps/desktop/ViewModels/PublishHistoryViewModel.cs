@@ -75,7 +75,7 @@ public sealed partial class PublishHistoryViewModel : ViewModelBase, IDisposable
         AttentionCount = _allItems.Count(item => IsAttention(item.Task.Status));
         SubmittedCount = _allItems.Count(item => item.Task.Status == PublishRunStatus.Submitted);
         IncompleteCount = _allItems.Count(item => item.Task.Status is PublishRunStatus.Failed or PublishRunStatus.Cancelled);
-        Status = TotalCount == 0 ? "发布内容、账号与执行过程都会保存在本机" : $"共 {TotalCount} 条记录 · {AttentionCount} 条待处理";
+        Status = TotalCount == 0 ? "发布内容、账号与执行过程都会保存在本机" : $"共 {TotalCount} 条记录 · {AttentionCount} 条需跟进";
         ApplyFilter(selectedId);
     }
 
