@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Text;
 using Avalonia.Threading;
+using Avalonia;
+using Avalonia.Controls;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Moko.Application;
@@ -41,6 +43,12 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         _publish = publish;
         _interactions = interactions;
         _publish.PublishCompleted += OnPublishCompleted;
+        Sessions.CollectionChanged += (_, _) => OnPropertyChanged(nameof(VisibleSessions));
+        ArchivedSessions.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(VisibleSessions));
+            OnPropertyChanged(nameof(ShowArchivedEmptyHint));
+        };
         RefreshSessions();
     }
 
@@ -78,6 +86,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     }
 
     public ObservableCollection<SessionItemViewModel> Sessions { get; } = [];
+    public ObservableCollection<SessionItemViewModel> ArchivedSessions { get; } = [];
     public ObservableCollection<MessageItemViewModel> Messages { get; } = [];
     public ObservableCollection<AssetItemViewModel> Assets { get; } = [];
 
@@ -89,6 +98,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [ObservableProperty] private bool _canvasIsPreview;
     [ObservableProperty] private bool _previewIsCover;
     [ObservableProperty] private bool _historyCollapsed;
+    [ObservableProperty] private bool _showArchived;
     [ObservableProperty] private string _composer = "";
     [ObservableProperty] private string _statusMessage = "";
     [ObservableProperty] private string _statusKind = "info";
@@ -132,6 +142,35 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         var latest = _store.GetLatestTrackedRevision(_draft.Id);
         return latest is { Kind: DraftChangeKind.Ai } && latest.ResultRevision == _draft.Revision;
     }
+
+    public IEnumerable<SessionItemViewModel> VisibleSessions => ShowArchived ? ArchivedSessions : Sessions;
+    public GridLength SidebarColumnWidth => HistoryCollapsed ? new GridLength(0) : new GridLength(256);
+    public string SidebarToggleGlyph => HistoryCollapsed ? "»" : "«";
+    public string SidebarHeaderText => ShowArchived ? "已归档会话" : "最近创作";
+    public string ArchivedToggleText => ShowArchived ? "返回" : "归档";
+    public bool ShowArchivedEmptyHint => ShowArchived && ArchivedSessions.Count == 0;
+
+    partial void OnHistoryCollapsedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(SidebarColumnWidth));
+        OnPropertyChanged(nameof(SidebarToggleGlyph));
+    }
+
+    partial void OnShowArchivedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(VisibleSessions));
+        OnPropertyChanged(nameof(SidebarHeaderText));
+        OnPropertyChanged(nameof(ArchivedToggleText));
+        OnPropertyChanged(nameof(ShowArchivedEmptyHint));
+    }
+
+    partial void OnCurrentSessionIdChanged(Guid? value) => UpdateSessionSelection();
+
+    [RelayCommand]
+    private void ToggleSidebar() => HistoryCollapsed = !HistoryCollapsed;
+
+    [RelayCommand]
+    private void ToggleArchived() => ShowArchived = !ShowArchived;
 
     [RelayCommand]
     private async Task NewConversationAsync()
@@ -615,8 +654,71 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
 
     private void RefreshSessions()
     {
-        Sessions.Clear();
-        foreach (var summary in _store.ListSessions()) Sessions.Add(new SessionItemViewModel(summary, new AsyncRelayCommand(() => SelectSessionAsync(summary.Id))));
+        SyncSessionList(Sessions, _store.ListSessions());
+        SyncSessionList(ArchivedSessions, _store.ListArchivedSessions());
+        UpdateSessionSelection();
+    }
+
+    private void SyncSessionList(ObservableCollection<SessionItemViewModel> target, IReadOnlyList<CreativeSessionSummary> summaries)
+    {
+        var existing = target.ToDictionary(item => item.Id);
+        var next = summaries.Select(summary =>
+        {
+            if (existing.TryGetValue(summary.Id, out var item))
+            {
+                item.UpdateSummary(summary);
+                return item;
+            }
+            return new SessionItemViewModel(summary, new AsyncRelayCommand(() => SelectSessionAsync(summary.Id)), RenameSessionItem, ArchiveSessionItemAsync, RestoreSessionItemAsync);
+        }).ToList();
+
+        for (var i = target.Count - 1; i >= 0; i--)
+        {
+            if (!next.Contains(target[i])) target.RemoveAt(i);
+        }
+        for (var i = 0; i < next.Count; i++)
+        {
+            if (i < target.Count && ReferenceEquals(target[i], next[i])) continue;
+            var current = target.IndexOf(next[i]);
+            if (current >= 0) target.Move(current, i);
+            else target.Insert(i, next[i]);
+        }
+    }
+
+    private void UpdateSessionSelection()
+    {
+        foreach (var item in Sessions) item.IsSelected = item.Id == CurrentSessionId;
+        foreach (var item in ArchivedSessions) item.IsSelected = item.Id == CurrentSessionId;
+    }
+
+    private void RenameSessionItem(SessionItemViewModel item, string newTitle)
+    {
+        if (!string.IsNullOrWhiteSpace(newTitle)) _store.RenameSession(item.Id, newTitle);
+        item.IsEditing = false;
+        RefreshSessions();
+        if (item.Id == CurrentSessionId && _store.GetSession(item.Id) is { } session) CurrentTitle = session.Title;
+    }
+
+    private async Task ArchiveSessionItemAsync(SessionItemViewModel item)
+    {
+        if (item.Id == CurrentSessionId)
+        {
+            if (!await CanLeaveAsync("归档当前会话")) return;
+            _store.SetSessionArchived(item.Id, true);
+            ClearWorkspace();
+            RefreshSessions();
+            RequestComposerFocus();
+            return;
+        }
+        _store.SetSessionArchived(item.Id, true);
+        RefreshSessions();
+    }
+
+    private Task RestoreSessionItemAsync(SessionItemViewModel item)
+    {
+        _store.SetSessionArchived(item.Id, false);
+        RefreshSessions();
+        return Task.CompletedTask;
     }
 
     private Task LoadMessagesAsync(Guid sessionId)

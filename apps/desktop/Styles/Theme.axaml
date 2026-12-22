@@ -192,6 +192,59 @@
     <Setter Property="CornerRadius" Value="20" />
     <Setter Property="Padding" Value="9,3" />
   </Style>
+  <Style Selector="Border.badge.neutral">
+    <Setter Property="Background" Value="#EAECEB" />
+  </Style>
+  <Style Selector="Border.badge.neutral > TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource SecondaryBrush}" />
+  </Style>
+  <Style Selector="Border.badge.neutralDraft">
+    <Setter Property="Background" Value="#E7F0E9" />
+  </Style>
+  <Style Selector="Border.badge.neutralDraft > TextBlock">
+    <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+  </Style>
+  <Style Selector="Border.badge.info">
+    <Setter Property="Background" Value="#E6F0FA" />
+  </Style>
+  <Style Selector="Border.badge.info > TextBlock">
+    <Setter Property="Foreground" Value="#2B5B84" />
+  </Style>
+  <Style Selector="Border.session-row">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.session-row:pointerover">
+    <Setter Property="Background" Value="{StaticResource MistBrush}" />
+  </Style>
+  <Style Selector="Border.session-row.active">
+    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
+  </Style>
+  <Style Selector="Button.session-open">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="FontWeight" Value="Normal" />
+  </Style>
+  <Style Selector="Button.session-open:pointerover">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button.icon-ghost, Button.caption-button">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Foreground" Value="{StaticResource SecondaryBrush}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Normal" />
+  </Style>
+  <Style Selector="Button.icon-ghost:pointerover, Button.caption-button:pointerover">
+    <Setter Property="Background" Value="{StaticResource MistBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+  </Style>
   <Style Selector="Border.badge.success">
     <Setter Property="Background" Value="{StaticResource SuccessBackgroundBrush}" />
   </Style>

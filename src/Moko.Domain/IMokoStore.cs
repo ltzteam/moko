@@ -3,6 +3,9 @@ namespace Moko.Domain;
 public interface IMokoStore
 {
     IReadOnlyList<CreativeSessionSummary> ListSessions();
+    IReadOnlyList<CreativeSessionSummary> ListArchivedSessions();
+    void RenameSession(Guid sessionId, string title);
+    void SetSessionArchived(Guid sessionId, bool archived);
     CreativeSession? GetSession(Guid sessionId);
     CreativeSession CreateSession(string title);
     ChatMessage AppendMessage(Guid sessionId, ChatRole role, string content, string contentJson, MessageStatus status);

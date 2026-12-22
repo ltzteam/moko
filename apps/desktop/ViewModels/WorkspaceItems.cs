@@ -64,10 +64,89 @@ public sealed partial class MessageItemViewModel : ViewModelBase
     }
 }
 
-public sealed record SessionItemViewModel(CreativeSessionSummary Summary, AsyncRelayCommand OpenCommand)
+public sealed partial class SessionItemViewModel : ViewModelBase
 {
-    public Guid Id => Summary.Id;
-    public string Title => Summary.Title;
-    public string Kind => Summary.Kind;
-    public string UpdatedAt => Summary.UpdatedAt.ToLocalTime().ToString("MM-dd HH:mm");
+    private readonly Action<SessionItemViewModel, string> _rename;
+    private readonly Func<SessionItemViewModel, Task> _archive;
+    private readonly Func<SessionItemViewModel, Task> _restore;
+    private CreativeSessionSummary _summary;
+
+    public SessionItemViewModel(
+        CreativeSessionSummary summary,
+        AsyncRelayCommand openCommand,
+        Action<SessionItemViewModel, string> rename,
+        Func<SessionItemViewModel, Task> archive,
+        Func<SessionItemViewModel, Task> restore)
+    {
+        _summary = summary;
+        _rename = rename;
+        _archive = archive;
+        _restore = restore;
+        _title = summary.Title;
+        _renameText = summary.Title;
+        OpenCommand = openCommand;
+        ArchiveCommand = new AsyncRelayCommand(() => _archive(this));
+        RestoreCommand = new AsyncRelayCommand(() => _restore(this));
+        StartRenameCommand = new RelayCommand(() => { RenameText = Title; IsEditing = true; });
+        CancelRenameCommand = new RelayCommand(() => { RenameText = Title; IsEditing = false; });
+        CommitRenameCommand = new RelayCommand(() => _rename(this, RenameText));
+    }
+
+    public AsyncRelayCommand OpenCommand { get; }
+    public IAsyncRelayCommand ArchiveCommand { get; }
+    public IAsyncRelayCommand RestoreCommand { get; }
+    public IRelayCommand StartRenameCommand { get; }
+    public IRelayCommand CancelRenameCommand { get; }
+    public IRelayCommand CommitRenameCommand { get; }
+
+    [ObservableProperty] private string _title;
+    [ObservableProperty] private string _renameText;
+    [ObservableProperty] private bool _isSelected;
+    [ObservableProperty] private bool _isEditing;
+
+    public Guid Id => _summary.Id;
+    public bool IsArchived => _summary.IsArchived;
+    public string Kind => _summary.Kind;
+    public string UpdatedAt
+    {
+        get
+        {
+            var local = _summary.UpdatedAt.ToLocalTime();
+            return local.Date == DateTimeOffset.Now.Date ? local.ToString("HH:mm") : local.ToString("MM-dd");
+        }
+    }
+
+    public string Subtitle
+    {
+        get
+        {
+            var preview = _summary.Preview;
+            if (string.IsNullOrWhiteSpace(preview) || string.Equals(preview.Trim(), Title.Trim(), StringComparison.Ordinal))
+                return _summary.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+            return preview;
+        }
+    }
+
+    public bool IsSubmittedStatus => _summary.DraftStatus == DraftStatus.Submitted;
+    public bool IsAttentionStatus => _summary.DraftStatus == DraftStatus.NeedsHuman;
+    public bool IsPublishingStatus => _summary.DraftStatus == DraftStatus.Publishing;
+    public bool IsDraftBadge => _summary.DraftStatus == DraftStatus.Draft;
+    public bool IsPlainChat => _summary.DraftStatus is null;
+
+    public void UpdateSummary(CreativeSessionSummary summary)
+    {
+        _summary = summary;
+        if (!IsEditing) Title = summary.Title;
+        OnPropertyChanged(nameof(IsArchived));
+        OnPropertyChanged(nameof(Kind));
+        OnPropertyChanged(nameof(UpdatedAt));
+        OnPropertyChanged(nameof(Subtitle));
+        OnPropertyChanged(nameof(IsSubmittedStatus));
+        OnPropertyChanged(nameof(IsAttentionStatus));
+        OnPropertyChanged(nameof(IsPublishingStatus));
+        OnPropertyChanged(nameof(IsDraftBadge));
+        OnPropertyChanged(nameof(IsPlainChat));
+    }
+
+    partial void OnIsEditingChanged(bool value) => OnPropertyChanged(nameof(Subtitle));
 }

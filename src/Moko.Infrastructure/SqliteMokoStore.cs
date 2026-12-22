@@ -24,6 +24,8 @@ public sealed class SqliteMokoStore : IMokoStore
         using var command = connection.CreateCommand();
         command.CommandText = Schema;
         command.ExecuteNonQuery();
+        EnsureColumn(connection, "creative_sessions", "archived", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(connection, "creative_sessions", "title_customized", "INTEGER NOT NULL DEFAULT 0");
     }
 
     public static string DefaultDatabasePath()
@@ -33,27 +35,80 @@ public sealed class SqliteMokoStore : IMokoStore
         return Path.Combine(home, "Library", "Application Support", "com.moko.app", "avalonia", "moko.sqlite3");
     }
 
-    public IReadOnlyList<CreativeSessionSummary> ListSessions()
+    public IReadOnlyList<CreativeSessionSummary> ListSessions() => QuerySessions("s.archived = 0");
+
+    public IReadOnlyList<CreativeSessionSummary> ListArchivedSessions() => QuerySessions("s.archived = 1");
+
+    private IReadOnlyList<CreativeSessionSummary> QuerySessions(string predicate)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT s.id, s.title, s.updated_at, d.id, d.status
+        command.CommandText = $"""
+            SELECT s.id, s.title, s.updated_at, d.id, d.status,
+                   COALESCE((SELECT m.content FROM messages m WHERE m.session_id = s.id AND m.role = 'user' ORDER BY m.sequence LIMIT 1), NULLIF(d.body, '')),
+                   s.archived
             FROM creative_sessions s
             LEFT JOIN creations c ON c.session_id = s.id
             LEFT JOIN platform_drafts d ON d.creation_id = c.id
+            WHERE {predicate}
             ORDER BY s.updated_at DESC, s.id DESC;
             """;
         var result = new List<CreativeSessionSummary>();
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
+            var preview = reader.IsDBNull(5) ? null : CleanPreview(reader.GetString(5));
             result.Add(new CreativeSessionSummary(
                 ReadGuid(reader, 0), reader.GetString(1), Date(reader, 2),
                 reader.IsDBNull(3) ? null : ReadGuid(reader, 3),
-                reader.IsDBNull(4) ? null : Enum.Parse<DraftStatus>(reader.GetString(4), true)));
+                reader.IsDBNull(4) ? null : Enum.Parse<DraftStatus>(reader.GetString(4), true),
+                preview, reader.GetInt32(6) != 0));
         }
         return result;
+    }
+
+    public void RenameSession(Guid sessionId, string title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return;
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE creative_sessions SET title=$title, title_customized=1 WHERE id=$id;";
+        command.Parameters.AddWithValue("$title", title.Trim());
+        command.Parameters.AddWithValue("$id", sessionId.ToString());
+        if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("对话不存在");
+    }
+
+    public void SetSessionArchived(Guid sessionId, bool archived)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE creative_sessions SET archived=$archived WHERE id=$id;";
+        command.Parameters.AddWithValue("$archived", archived ? 1 : 0);
+        command.Parameters.AddWithValue("$id", sessionId.ToString());
+        if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("对话不存在");
+    }
+
+    private static string? CleanPreview(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var singleLine = string.Join(" ", raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return singleLine.Length > 60 ? singleLine[..60] + "…" : singleLine;
+    }
+
+    private static void EnsureColumn(SqliteConnection connection, string table, string column, string definition)
+    {
+        using (var check = connection.CreateCommand())
+        {
+            check.CommandText = $"PRAGMA table_info({table});";
+            using var reader = check.ExecuteReader();
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase)) return;
+            }
+        }
+        using var alter = connection.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition};";
+        alter.ExecuteNonQuery();
     }
 
     public CreativeSession? GetSession(Guid sessionId)
@@ -687,7 +742,7 @@ public sealed class SqliteMokoStore : IMokoStore
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "UPDATE creative_sessions SET title=CASE WHEN $title<>'' THEN $title ELSE title END,updated_at=$now WHERE id=$id;";
+        command.CommandText = "UPDATE creative_sessions SET title=CASE WHEN title_customized=1 THEN title WHEN $title<>'' THEN $title ELSE title END,updated_at=$now WHERE id=$id;";
         command.Parameters.AddWithValue("$title", title);
         command.Parameters.AddWithValue("$now", Text(now));
         command.Parameters.AddWithValue("$id", sessionId.ToString());

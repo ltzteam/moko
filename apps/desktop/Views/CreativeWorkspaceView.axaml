@@ -3,46 +3,94 @@
              xmlns:views="clr-namespace:Moko.Desktop.Views"
              x:Class="Moko.Desktop.Views.CreativeWorkspaceView">
   <Grid>
-    <Grid ColumnDefinitions="256,*">
-      <Border Background="{StaticResource PaperBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,1,0" Padding="16">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="{Binding SidebarColumnWidth}" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+
+      <Border IsVisible="{Binding !HistoryCollapsed}" Background="{StaticResource PaperBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,1,0" Padding="14">
         <Grid RowDefinitions="Auto,Auto,*">
-          <Button Content="＋  新建对话" Classes="primary" Command="{Binding NewConversationCommand}" MinHeight="42" />
-          <Grid Grid.Row="1" Margin="4,24,4,12" ColumnDefinitions="*,Auto">
-            <TextBlock Text="最近创作" Classes="caption" />
-            <TextBlock Grid.Column="1" Text="本地" Classes="caption" Foreground="{StaticResource AccentBrush}" />
+          <Button Content="＋  新建对话" Classes="primary" HorizontalAlignment="Stretch" Command="{Binding NewConversationCommand}" MinHeight="38" />
+          <Grid Grid.Row="1" Margin="2,18,2,10" ColumnDefinitions="*,Auto,Auto">
+            <TextBlock Text="{Binding SidebarHeaderText}" Classes="caption" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Content="{Binding ArchivedToggleText}" Classes="caption-button" Command="{Binding ToggleArchivedCommand}" Margin="0,0,4,0" ToolTip.Tip="查看或恢复已归档会话" />
+            <Button Grid.Column="2" Content="{Binding SidebarToggleGlyph}" Classes="caption-button" Width="26" Padding="0" Command="{Binding ToggleSidebarCommand}" ToolTip.Tip="收起侧栏" />
           </Grid>
-          <ScrollViewer Grid.Row="2">
-            <ItemsControl ItemsSource="{Binding Sessions}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Button Classes="nav" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" Command="{Binding OpenCommand}" Margin="0,0,0,6" Padding="12,10">
-                    <StackPanel Spacing="6">
-                      <TextBlock Text="{Binding Title}" TextWrapping="Wrap" MaxLines="2" />
-                      <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Border Classes="badge" Padding="7,2">
-                          <TextBlock Text="{Binding Kind}" FontSize="10" />
-                        </Border>
-                        <TextBlock Text="{Binding UpdatedAt}" Classes="caption" VerticalAlignment="Center" />
-                      </StackPanel>
-                    </StackPanel>
-                  </Button>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
+
+          <Grid Grid.Row="2">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl ItemsSource="{Binding VisibleSessions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Classes="session-row" Classes.active="{Binding IsSelected}" Padding="8,7" Margin="0,0,0,4" CornerRadius="9">
+                      <Grid ColumnDefinitions="*,26">
+                        <Button Classes="session-open" Command="{Binding OpenCommand}" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" IsVisible="{Binding !IsEditing}">
+                          <StackPanel Spacing="4">
+                              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                              <TextBlock Text="{Binding Subtitle}" Classes="caption" FontWeight="Normal" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                              <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Border Classes="badge" Padding="7,1"
+                                        Classes.neutral="{Binding IsPlainChat}"
+                                        Classes.neutralDraft="{Binding IsDraftBadge}"
+                                        Classes.warning="{Binding IsAttentionStatus}"
+                                        Classes.success="{Binding IsSubmittedStatus}"
+                                        Classes.info="{Binding IsPublishingStatus}">
+                                  <TextBlock Text="{Binding Kind}" FontSize="10" />
+                                </Border>
+                                <TextBlock Text="{Binding UpdatedAt}" Classes="caption" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </StackPanel>
+                        </Button>
+
+                        <StackPanel IsVisible="{Binding IsEditing}" Spacing="6" Grid.ColumnSpan="2">
+                          <TextBox Text="{Binding RenameText}" FontSize="13" Padding="8,5" MinHeight="30" Watermark="输入会话名称" />
+                          <WrapPanel>
+                            <Button Content="保存" Classes="small primary" MinHeight="26" Padding="9,2" Command="{Binding CommitRenameCommand}" Margin="0,0,6,0" />
+                            <Button Content="取消" Classes="small" MinHeight="26" Padding="9,2" Command="{Binding CancelRenameCommand}" />
+                          </WrapPanel>
+                        </StackPanel>
+
+                        <Button Grid.Column="1" Content="⋯" Classes="icon-ghost" Width="24" Height="24" MinHeight="24" Padding="0" VerticalAlignment="Top" IsVisible="{Binding !IsEditing}" ToolTip.Tip="会话更多操作">
+                          <Button.Flyout>
+                            <MenuFlyout>
+                              <MenuItem Header="重命名" Command="{Binding StartRenameCommand}" />
+                              <MenuItem Header="归档会话" Command="{Binding ArchiveCommand}" IsVisible="{Binding !IsArchived}" />
+                              <MenuItem Header="恢复会话" Command="{Binding RestoreCommand}" IsVisible="{Binding IsArchived}" />
+                            </MenuFlyout>
+                          </Button.Flyout>
+                        </Button>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <TextBlock Text="暂无已归档会话" Classes="caption" HorizontalAlignment="Center" Margin="0,30" IsVisible="{Binding ShowArchivedEmptyHint}" />
+          </Grid>
         </Grid>
       </Border>
 
-      <Grid Grid.Column="1">
-        <views:ConversationView IsVisible="{Binding ShowConversationOnly}" />
-        <Grid IsVisible="{Binding ShowSplit}" ColumnDefinitions="0.9*,1,1.25*">
-          <views:ConversationView />
-          <Border Grid.Column="1" Background="{StaticResource LineBrush}" />
-          <views:NoteCanvasView Grid.Column="2" />
-        </Grid>
-        <views:NoteCanvasView IsVisible="{Binding ShowNoteOnly}" />
-      </Grid>
-    </Grid>
+      <Grid Grid.Column="1" RowDefinitions="Auto,*">
+        <Border Grid.Row="0" Background="{StaticResource PaperBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="14,7">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <Button Content="{Binding SidebarToggleGlyph}" Classes="icon-ghost" Width="28" Height="26" MinHeight="26" Padding="0" Command="{Binding ToggleSidebarCommand}" ToolTip.Tip="收起或展开侧栏" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="10,0,0,0">
+              <TextBlock Text="{Binding CurrentTitle}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" MaxLines="1" MaxWidth="420" />
+              <TextBlock Text="本地保存" Classes="caption" VerticalAlignment="Center" />
+            </StackPanel>
+            <TextBlock Grid.Column="2" Text="{Binding StatusMessage}" Classes="caption" TextTrimming="CharacterEllipsis" MaxWidth="320" VerticalAlignment="Center" IsVisible="{Binding IsStatusInfoVisible}" />
+          </Grid>
+        </Border>
 
+        <Grid Grid.Row="1">
+          <views:ConversationView IsVisible="{Binding ShowConversationOnly}" />
+          <Grid IsVisible="{Binding ShowSplit}" ColumnDefinitions="0.9*,1,1.25*">
+            <views:ConversationView />
+            <Border Grid.Column="1" Background="{StaticResource LineBrush}" />
+            <views:NoteCanvasView Grid.Column="2" />
+          </Grid>
+          <views:NoteCanvasView IsVisible="{Binding ShowNoteOnly}" />
+        </Grid>
+    </Grid>
   </Grid>
 </UserControl>

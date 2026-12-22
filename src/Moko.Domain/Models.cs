@@ -68,7 +68,9 @@ public sealed record CreativeSessionSummary(
     string Title,
     DateTimeOffset UpdatedAt,
     Guid? DraftId,
-    DraftStatus? DraftStatus)
+    DraftStatus? DraftStatus,
+    string? Preview = null,
+    bool IsArchived = false)
 {
     public string Kind => DraftStatus switch
     {
