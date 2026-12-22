@@ -153,7 +153,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
             case "upload_settle": return UploadSettle(state, observation);
             case "body": return BodyDecision(state, observation);
             case "body_verify":
-                return Normalize(Field(observation, "twitter.body")?.Value) == Normalize(TargetText(state))
+                return SameBodyText(Field(observation, "twitter.body")?.Value, TargetText(state))
                     ? Act(state, "review", Wait(0))
                     : WaitOr(state, "body_verify", 500, 60, "正文粘贴后 30 秒内未回读到预期内容");
             case "review": return Review(state, observation);
@@ -214,7 +214,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         }
 
         var existing = Field(observation, "twitter.body")?.Value ?? "";
-        if (!string.IsNullOrWhiteSpace(existing) && Normalize(existing) != Normalize(TargetText(state)))
+        if (!string.IsNullOrWhiteSpace(existing) && !SameBodyText(existing, TargetText(state)))
         {
             return Human(state, "发布页面已有其他内容，未覆盖");
         }
@@ -272,7 +272,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         var field = RequiredField(observation, "twitter.body");
         var expected = TargetText(state);
         var current = field.Value ?? "";
-        if (Normalize(current) == Normalize(expected)) return Act(state, "review", Wait(0));
+        if (SameBodyText(current, expected)) return Act(state, "review", Wait(0));
         if (!string.IsNullOrWhiteSpace(current)) return Human(state, "正文已有其他内容，未覆盖");
         return Act(state, "body_verify", new BrowserAction { Kind = ActionType.PasteText, Target = "twitter.body", Text = expected });
     }
@@ -293,8 +293,8 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         if (Uploading(state, observation)) return WaitOr(state, "review", 500, 120, "图片处理超过 60 秒仍未完成，暂不能提交");
 
         var body = RequiredReadback(observation, "twitter.body").Value ?? "";
-        if (Normalize(body) != Normalize(TargetText(state))) return Human(state, "提交前正文与填写结果不符");
-        if (TwitterText.WeightedLength(body) > TwitterText.MaxWeightedLength) return Human(state, "提交前正文超过 280 字符限制");
+        if (!SameBodyText(body, TargetText(state))) return Human(state, "提交前正文与填写结果不符");
+        if (TwitterText.WeightedLength(TargetText(state)) > TwitterText.MaxWeightedLength) return Human(state, "提交前正文超过 280 字符限制");
         if (PreviewCount(observation) != Strings(state, "assets").Count) return Human(state, "提交前图片数量不符");
 
         var post = Unique(observation, "twitter.post", true);
@@ -499,7 +499,34 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
 
     private static string TargetText(AdapterState state) => state.Data["text"]?.GetValue<string>() ?? Text(state, "body");
     private static IReadOnlyList<string> Strings(AdapterState state, string key) => state.Data[key]?.AsArray().Select(node => node?.GetValue<string>() ?? "").ToArray() ?? [];
-    private static string Normalize(string? value) => (value ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace(' ', ' ').Trim();
+    private static bool SameBodyText(string? actual, string? expected) =>
+        NormalizeBodyWhitespace(actual) == NormalizeBodyWhitespace(expected);
+
+    // Draft.js/旧版 content.js 回读会在空段落（<br> 块）多出换行：只折叠连续空白字符数量差异，
+    // 每个非空白字符（含 emoji、话题、文字之间的分隔）仍逐一精确比对，不放宽内容一致性。
+    private static string NormalizeBodyWhitespace(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        var sb = new System.Text.StringBuilder(value.Length);
+        var inWhitespace = false;
+        foreach (var ch in value)
+        {
+            if (char.IsWhiteSpace(ch) || ch is '\u00A0' or '\uFEFF')
+            {
+                if (!inWhitespace && sb.Length > 0)
+                {
+                    sb.Append(' ');
+                    inWhitespace = true;
+                }
+            }
+            else
+            {
+                sb.Append(ch);
+                inWhitespace = false;
+            }
+        }
+        return sb.ToString().TrimEnd();
+    }
     private static AdapterDecision Human(AdapterState state, string reason) => AdapterDecision.NeedsHuman(state, reason);
     private static BrowserAction Wait(ulong durationMs) => new() { Kind = ActionType.Wait, DurationMs = durationMs };
     private static ulong Number(AdapterState state, string key) => ulong.TryParse(state.Data[key]?.ToJsonString(), out var value) ? value : 0;
