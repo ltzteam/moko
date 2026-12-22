@@ -1,12 +1,12 @@
 [
-  {"key":"twitter.body","selector":"[data-testid=\"tweetTextarea_0\"]","attributes":["contenteditable","aria-label"],"read":"paragraphs","exclude":"[aria-hidden=\"true\"], [inert]"},
-  {"key":"twitter.file","selector":"input[data-testid=\"fileInput\"], input[type=\"file\"][accept*=\"image\"]","attributes":["accept","multiple","id","disabled","data-testid"],"read":"value"},
-  {"key":"twitter.upload_surface","selector":"button[data-testid=\"toolBarAttachmentButton\"], label[for]","attributes":["for","aria-label","data-testid"],"read":"text"},
-  {"key":"twitter.preview","selector":"div[data-testid=\"attachments\"] img","attributes":["alt"],"read":"text"},
-  {"key":"twitter.upload_loading","selector":"div[data-testid=\"attachments\"] [role=\"progressbar\"]","read":"text"},
-  {"key":"twitter.post","selector":"[data-testid=\"tweetButton\"], [data-testid=\"tweetButtonInline\"]","attributes":["type","aria-disabled","disabled","data-testid"],"read":"text","exclude":":disabled, [aria-disabled=\"true\"], [inert], [aria-hidden=\"true\"]"},
+  {"key":"twitter.body","selector":"[role=\"dialog\"] [data-testid=\"tweetTextarea_0\"]","attributes":["contenteditable","aria-label"],"read":"paragraphs","exclude":"[aria-hidden=\"true\"], [inert]"},
+  {"key":"twitter.file","selector":"[role=\"dialog\"] input[data-testid=\"fileInput\"], [role=\"dialog\"] input[type=\"file\"][accept*=\"image\"]","attributes":["accept","multiple","id","disabled","data-testid"],"read":"value"},
+  {"key":"twitter.upload_surface","selector":"[role=\"dialog\"] button[data-testid=\"toolBarAttachmentButton\"], [role=\"dialog\"] label[for]","attributes":["for","aria-label","data-testid"],"read":"text"},
+  {"key":"twitter.preview","selector":"[role=\"dialog\"] div[data-testid=\"attachments\"] img","attributes":["alt"],"read":"text"},
+  {"key":"twitter.upload_loading","selector":"[role=\"dialog\"] div[data-testid=\"attachments\"] [role=\"progressbar\"]","read":"text"},
+  {"key":"twitter.post","selector":"[role=\"dialog\"] [data-testid=\"tweetButton\"], [role=\"dialog\"] [data-testid=\"tweetButtonInline\"]","attributes":["type","aria-disabled","disabled","data-testid"],"read":"text","exclude":":disabled, [aria-disabled=\"true\"], [inert], [aria-hidden=\"true\"]"},
   {"key":"twitter.toast","selector":"[data-testid=\"toast\"]","read":"text"},
   {"key":"twitter.profile_link","selector":"a[data-testid=\"AppTabBar_Profile_Link\"]","attributes":["href"],"read":"text"},
-  {"key":"twitter.guard_dialog","selector":"dialog, div[role=\"dialog\"]:not(:has([data-testid=\"tweetTextarea_0\"]))","read":"text"},
+  {"key":"twitter.guard_dialog","selector":"[role=\"dialog\"]:not(:has([data-testid=\"tweetTextarea_0\"])), dialog:not(:has([data-testid=\"tweetTextarea_0\"]))","read":"text"},
   {"key":"twitter.guard","selector":"[id*=\"captcha\"], [class*=\"captcha\"], [data-testid=\"loginButton\"], [data-testid=\"signupButton\"]","read":"text"}
 ]

@@ -130,7 +130,10 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
         var shouldOpen = true;
         try
         {
-            var current = await transport.ObserveAsync(new ObservationQuery(), cancellationToken).ConfigureAwait(false);
+            var current = await transport.ObserveAsync(new ObservationQuery
+            {
+                Selectors = [new SelectorQuery { Key = "moko_page_probe", Selector = "body" }],
+            }, cancellationToken).ConfigureAwait(false);
             shouldOpen = !SameDocument(current.Url, entryUrl);
         }
         catch (Exception error) when (error is not OperationCanceledException)

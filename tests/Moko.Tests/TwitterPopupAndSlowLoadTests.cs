@@ -1,0 +1,183 @@
+using System.Text.Json.Nodes;
+using Moko.Publishing;
+using Moko.Publishing.Twitter;
+using Xunit;
+
+namespace Moko.Tests;
+
+public sealed class TwitterPopupAndSlowLoadTests
+{
+    [Fact]
+    public void Composer_control_selectors_are_scoped_to_popup_dialog()
+    {
+        var adapter = new TwitterAdapter();
+        var query = adapter.ObservationQuery(adapter.InitialState(Draft()));
+        var byKey = query.Selectors.ToDictionary(s => s.Key, s => s.Selector);
+
+        foreach (var key in new[] { "twitter.body", "twitter.file", "twitter.upload_surface", "twitter.preview", "twitter.upload_loading", "twitter.post" })
+        {
+            Assert.Contains("[role=\"dialog\"]", byKey[key], StringComparison.Ordinal);
+        }
+        // toast 渲染在文档根节点浮层、个人主页链接在侧栏导航：不进弹窗 scope
+        Assert.DoesNotContain("[role=\"dialog\"] [data-testid=\"toast\"]", byKey["twitter.toast"], StringComparison.Ordinal);
+        Assert.Contains("AppTabBar_Profile_Link", byKey["twitter.profile_link"], StringComparison.Ordinal);
+        Assert.Contains("not(:has(", byKey["twitter.guard_dialog"], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Modal_popup_over_home_url_is_recognized_as_editor_without_renavigating()
+    {
+        var adapter = new TwitterAdapter();
+        var state = adapter.InitialState(Draft()) with { Step = "start" };
+        var obs = ReadyModalObservation("https://x.com/home", "正文");
+
+        var startDecision = adapter.Next(state, obs);
+        Assert.Equal(DecisionType.Act, startDecision.Type);
+        Assert.Equal(ActionType.Wait, startDecision.Action!.Kind); // 不重新 Navigate 弹新标签/新弹窗
+        Assert.Equal("await_editor", startDecision.State.Step);
+
+        // 进入 review 时 URL 仍是 /home（弹窗叠在首页上），也不应报“已离开编辑器”
+        var reviewState = adapter.InitialState(Draft() with { Body = "正文" }) with { Step = "review" };
+        reviewState.Data["account_handle"] = "moko_local";
+        var reviewDecision = adapter.Next(reviewState, ReadyModalObservation("https://x.com/home", "正文"));
+        Assert.Equal(DecisionType.Act, reviewDecision.Type);
+        Assert.True(reviewDecision.Action!.Committing);
+    }
+
+    [Fact]
+    public async Task Slow_editor_load_waits_for_stability_and_succeeds_within_default_step_budget()
+    {
+        var adapter = new TwitterAdapter();
+        // 模拟慢加载：前 130 次观察弹窗未就绪（超出旧 await_editor 80 次与 SerialRunner 默认 100 步预算），之后才出现稳定弹窗
+        var browser = new SlowPopupExecutor(emptyObservationsBeforeReady: 130);
+        var result = await new SerialRunner().RunAsync(adapter, browser, Draft(), CancellationToken.None);
+
+        Assert.True(result.Status == PublishTaskStatus.Succeeded, $"{result.Status}: {result.Message}");
+        Assert.True(browser.MaxObservedTabId > 0);
+        // 整个任务里默认 RunLimits 下步数未超限
+        Assert.Single(browser.Actions, a => a.Committing);
+    }
+
+    [Fact]
+    public void Await_editor_requires_two_consecutive_ready_checks_and_resets_streak_on_flicker()
+    {
+        var adapter = new TwitterAdapter();
+        var state = adapter.InitialState(Draft()) with { Step = "await_editor" };
+
+        var firstReady = adapter.Next(state, ReadyModalObservation("https://x.com/compose/post", ""));
+        Assert.Equal("await_editor", firstReady.State.Step); // 第一次就绪还不直接写，先等稳定
+        Assert.True(firstReady.Action!.DurationMs >= 1000);
+
+        // 闪退到加载中（弹窗消失）→ 重置稳定性计数
+        var flicker = adapter.Next(firstReady.State, LoadingObservation());
+        Assert.Equal(DecisionType.Act, flicker.Type);
+        Assert.Equal("await_editor", flicker.State.Step);
+
+        var readyAgain = adapter.Next(flicker.State, ReadyModalObservation("https://x.com/compose/post", ""));
+        Assert.Equal("await_editor", readyAgain.State.Step);
+        var stable = adapter.Next(readyAgain.State, ReadyModalObservation("https://x.com/compose/post", ""));
+        Assert.Equal("preflight", stable.State.Step); // 连续第二次就绪才进入 preflight
+    }
+
+    [Fact]
+    public void Slow_page_body_verify_and_media_review_have_extended_wait_budgets()
+    {
+        var adapter = new TwitterAdapter();
+        var bodyVerify = adapter.InitialState(Draft() with { Body = "目标正文" }) with { Step = "body_verify" };
+        bodyVerify.Data["account_handle"] = "moko_local";
+        var current = bodyVerify;
+        for (var i = 0; i < 40; i++) // 超过旧的 20 次（5 秒）预算
+        {
+            var decision = adapter.Next(current, ReadyModalObservation("https://x.com/compose/post", "还没写完"));
+            Assert.Equal(DecisionType.Act, decision.Type);
+            current = decision.State;
+        }
+
+        // review 中发帖按钮因图片仍在处理而 disabled（Enabled=false）持续 40 次也不提前放弃
+        var review = adapter.InitialState(Draft() with { Body = "目标正文" }) with { Step = "review" };
+        review.Data["account_handle"] = "moko_local";
+        var reviewCurrent = review;
+        for (var i = 0; i < 40; i++)
+        {
+            var obs = ReadyModalObservation("https://x.com/compose/post", "目标正文");
+            obs.Elements.Single(e => e.Key == "twitter.post").Enabled = false;
+            var decision = adapter.Next(reviewCurrent, obs);
+            Assert.True(decision.Type == DecisionType.Act, $"iteration {i}: {decision.Type} {decision.Message}");
+            reviewCurrent = decision.State;
+        }
+    }
+
+    [Fact]
+    public void Tab_id_is_pinned_early_during_slow_load()
+    {
+        var adapter = new TwitterAdapter();
+        var state = adapter.InitialState(Draft());
+        Assert.Null(adapter.ObservationQuery(state).TabId);
+
+        var first = adapter.Next(state, LoadingObservation(tabId: 77));
+        Assert.Equal((ulong)77, adapter.ObservationQuery(first.State).TabId);
+    }
+
+    private static PublishDraft Draft() => new(
+        "d1", "twitter", 1, 1, null, "正文", [], [],
+        new JsonObject { ["editor_url"] = TwitterAdapter.EditorUrl });
+
+    private static Observation ReadyModalObservation(string url, string body)
+    {
+        var obs = LoadingObservation();
+        return new Observation
+        {
+            Url = url,
+            TabId = obs.TabId,
+            Window = obs.Window,
+            Elements =
+            [
+                new ElementSnapshot { Key = "twitter.body", Role = "textbox", Value = body, Bounds = new Rect(120, 120, 520, 160), Visible = true, Enabled = true },
+                new ElementSnapshot { Key = "twitter.file", Role = "file", Visible = false, Enabled = true, Multiple = true, Bounds = new Rect(0, 0, 0, 0), Attributes = new Dictionary<string, string> { ["accept"] = "image/png", ["id"] = "file" } },
+                new ElementSnapshot { Key = "twitter.upload_surface", Role = "button", Text = "图", Bounds = new Rect(120, 320, 60, 36), Visible = true, Enabled = true, Attributes = new Dictionary<string, string> { ["data-testid"] = "toolBarAttachmentButton" } },
+                new ElementSnapshot { Key = "twitter.post", Role = "button", Text = "Post", Bounds = new Rect(540, 420, 90, 36), Visible = true, Enabled = true },
+                new ElementSnapshot { Key = "twitter.profile_link", Role = "link", Bounds = new Rect(20, 420, 150, 40), Visible = true, Enabled = true, Attributes = new Dictionary<string, string> { ["href"] = "/moko_local" } },
+            ],
+        };
+    }
+
+    private static Observation LoadingObservation(ulong tabId = 77) => new()
+    {
+        Url = "https://x.com/compose/post",
+        TabId = tabId,
+        Elements =
+        [
+            new ElementSnapshot { Key = "twitter.profile_link", Role = "link", Bounds = new Rect(20, 420, 150, 40), Visible = true, Enabled = true, Attributes = new Dictionary<string, string> { ["href"] = "/moko_local" } },
+        ],
+        Window = new BrowserWindowMetrics(0, 0, 1000, 760, 1000, 760, 2),
+    };
+
+    private sealed class SlowPopupExecutor(int emptyObservationsBeforeReady) : IEffectExecutor
+    {
+        private int _observations;
+        private string _body = "";
+        private bool _posted;
+        public ulong MaxObservedTabId { get; private set; }
+        public List<BrowserAction> Actions { get; } = [];
+
+        public Task BeforeTaskAsync(string? entryUrl, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken)
+        {
+            _observations++;
+            if (query.TabId is { } pinned) MaxObservedTabId = Math.Max(MaxObservedTabId, pinned);
+            if (_observations <= emptyObservationsBeforeReady) return Task.FromResult(LoadingObservation());
+            var obs = ReadyModalObservation(_posted ? "https://x.com/home" : "https://x.com/compose/post", _body);
+            if (_posted) obs.Elements.Add(new ElementSnapshot { Key = "twitter.toast", Text = "Your post was sent. View", Visible = true, Enabled = true, Bounds = new Rect(200, 10, 240, 40) });
+            return Task.FromResult(obs);
+        }
+
+        public Task ExecuteAsync(BrowserAction action, Observation observation, CancellationToken cancellationToken)
+        {
+            Actions.Add(action);
+            if (action.Kind == ActionType.PasteText) _body = action.Text ?? "";
+            if (action.Committing) _posted = true;
+            return Task.CompletedTask;
+        }
+    }
+}

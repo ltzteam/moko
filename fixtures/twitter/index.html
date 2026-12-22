@@ -51,6 +51,7 @@
   <template id="progressTemplate"><div role="progressbar" class="upload-progress" aria-label="图片处理中"></div></template>
   <main>
     <div class="banner">LOCAL ONLY · 本页完全离线运行，不会连接 Twitter 或发送任何网络请求。</div>
+    <div id="slowLoadBanner" class="scenario-note" hidden>正在加载 Twitter 撰写弹窗（模拟慢网络，约 4 秒后弹窗出现）…</div>
     <section id="composerDialog" role="dialog" aria-label="撰写帖子" class="composer-dialog">
       <div class="composer-head">
         <h1>撰写帖子</h1>
@@ -68,6 +69,14 @@
         <button id="postButton" type="button" data-testid="tweetButton" class="post">发帖</button>
       </div>
       <input id="fileInput" data-testid="fileInput" type="file" multiple accept="image/jpeg,image/png,image/webp" style="display:none" />
+    </section>
+    <section id="backgroundInlineSection" class="background-inline" aria-label="背景页内联撰写框" style="margin-top:32px;padding:16px;background:#fff;border:1px solid #eff3f4;border-radius:12px;">
+      <div style="font-size:13px;color:#536471;margin-bottom:8px;">背景页内联撰写框（模拟 x.com 弹窗背后的主页内联输入区，自动化不应匹配这里）</div>
+      <div data-testid="tweetTextarea_0" role="textbox" contenteditable="true" style="min-height:64px;border:1px dashed #cfd9de;border-radius:8px;padding:8px;">背景页内联草稿</div>
+      <div style="margin-top:8px;">
+        <button type="button" data-testid="tweetButtonInline">背景页内联发帖</button>
+        <input type="file" accept="image/*" style="display:none" />
+      </div>
     </section>
     <div id="toastHost"></div>
     <div id="modalHost"></div>
@@ -184,6 +193,14 @@
       }
       if (scenario === 'captcha') {
         showOverlay('安全验证：请完成人机验证（captcha）。');
+      }
+      if (scenario === 'slow-load') {
+        composerDialog.hidden = true;
+        document.getElementById('slowLoadBanner').hidden = false;
+        setTimeout(() => {
+          document.getElementById('slowLoadBanner').hidden = true;
+          composerDialog.hidden = false;
+        }, 4000);
       }
       if (scenario === 'text-only') {
         document.getElementById('textOnlyNote').hidden = false;

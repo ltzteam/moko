@@ -190,7 +190,7 @@ public sealed class TwitterStateMachineBoundaryTests
         var adapter = new TwitterAdapter();
         var state = adapter.InitialState(Draft([])) with { Step = "review" };
         state.Data["account_handle"] = "moko_local";
-        for (var i = 0; i < 70; i++)
+        for (var i = 0; i < 200; i++)
         {
             var decision = adapter.Next(state, page.Observe());
             if (decision.Type != DecisionType.Act)
@@ -202,7 +202,7 @@ public sealed class TwitterStateMachineBoundaryTests
             Assert.False(decision.Action!.Committing);
             state = decision.State;
         }
-        Assert.Fail("上传进度未完成时不应在 70 次观察后提交");
+        Assert.Fail("上传进度未完成时不应在超时预算后仍未转人工，或发生了自动提交");
     }
 
     [Fact]

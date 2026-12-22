@@ -121,12 +121,23 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
                     ? Act(state, "await_editor", Wait(0))
                     : Act(state, "await_editor", new BrowserAction { Kind = ActionType.Navigate, Url = Text(state, "editor_url") });
             case "await_editor":
-                if (OnEditor(state, observation) && Unique(observation, "twitter.body", true) is not null && actual is not null)
+                if (OnEditor(state, observation) && Unique(observation, "twitter.body", true) is { Enabled: true } editorField &&
+                    editorField.Bounds.Width >= 100 && editorField.Bounds.Height >= 24 && actual is not null)
                 {
                     if (observation.TabId is { } tabId) state.Data["tab_id"] = tabId;
-                    return Act(state, "preflight", Wait(0));
+                    // 慢加载下撰写框 DOM 可能先于交互就绪出现：连续两次观察就绪且间隔 1.5s 稳定后才写入。
+                    var streak = Number(state, "ready_streak");
+                    if (streak >= 1)
+                    {
+                        state.Data["ready_streak"] = 0;
+                        state.Data["attempts"] = 0;
+                        return Act(state, "preflight", Wait(0));
+                    }
+                    state.Data["ready_streak"] = streak + 1;
+                    return Act(state, "await_editor", Wait(1500));
                 }
-                return WaitOr(state, "await_editor", 750, 80, "等待 Twitter 编辑器或登录账号信息超时");
+                state.Data["ready_streak"] = 0;
+                return WaitOr(state, "await_editor", 1000, 180, "等待 Twitter 撰写弹窗加载稳定或登录账号信息超时（最长约 3 分钟）");
             case "preflight": return Preflight(state, observation, actual);
             case "upload": return UploadDecision(state, observation);
             case "upload_settle": return UploadSettle(state, observation);
@@ -134,7 +145,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
             case "body_verify":
                 return Normalize(Field(observation, "twitter.body")?.Value) == Normalize(TargetText(state))
                     ? Act(state, "review", Wait(0))
-                    : WaitOr(state, "body_verify", 250, 20, "正文写入后未回读到预期内容");
+                    : WaitOr(state, "body_verify", 500, 60, "正文粘贴后 30 秒内未回读到预期内容");
             case "review": return Review(state, observation);
             case "confirm":
                 {
@@ -151,7 +162,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
                     var hasNewSuccessEvidence = visibleSuccessCount > priorSuccessCount || (visibleSuccessCount > 0 && state.Data["toast_cleared_seen"]?.GetValue<bool>() == true) || (pageSuccessNow && !pageSuccessBefore);
                     return hasNewSuccessEvidence
                         ? AdapterDecision.Succeeded(state, "Twitter 已明确确认发布")
-                        : WaitOr(state, "confirm", 1000, 60, "提交后未看到 Twitter 明确的成功提示，请人工核对是否已发布");
+                        : WaitOr(state, "confirm", 1500, 120, "提交后 3 分钟内未看到 Twitter 明确的成功提示，请人工核对是否已发布");
                 }
             default: throw new InvalidDataException($"未知 Twitter 步骤：{state.Step}");
         }
@@ -260,7 +271,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         {
             return Human(state, "提交前发布账号无法确认或已变化");
         }
-        if (Uploading(state, observation)) return WaitOr(state, "review", 500, 60, "图片仍在处理，暂不能提交");
+        if (Uploading(state, observation)) return WaitOr(state, "review", 500, 120, "图片处理超过 60 秒仍未完成，暂不能提交");
 
         var body = RequiredReadback(observation, "twitter.body").Value ?? "";
         if (Normalize(body) != Normalize(TargetText(state))) return Human(state, "提交前正文与填写结果不符");
@@ -270,7 +281,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         var post = Unique(observation, "twitter.post", true);
         if (post is null)
         {
-            return WaitOr(state, "review", 500, 30, "Twitter 发帖按钮当前不可用或数量不唯一");
+            return WaitOr(state, "review", 1000, 60, "Twitter 发帖按钮超过 60 秒仍不可用或数量不唯一");
         }
         if (post.Role != "button" || string.IsNullOrWhiteSpace(post.Text))
         {
@@ -338,8 +349,13 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         if (!string.Equals(current.Scheme, editor.Scheme, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(current.Host, editor.Host, StringComparison.OrdinalIgnoreCase) ||
             current.Port != editor.Port) return false;
-        return current.AbsolutePath.StartsWith(editor.AbsolutePath.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(current.AbsolutePath.TrimEnd('/'), editor.AbsolutePath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+        var editorPath = editor.AbsolutePath.TrimEnd('/');
+        var currentPath = current.AbsolutePath.TrimEnd('/');
+        if (string.Equals(currentPath, editorPath, StringComparison.OrdinalIgnoreCase) ||
+            (editorPath.Length > 0 && currentPath.StartsWith(editorPath + "/", StringComparison.OrdinalIgnoreCase))) return true;
+
+        // 撰写弹窗（popup）可能叠在 /home 等路由上，URL 不一定变成 /compose/post：同源且弹窗内撰写框可见即视为在编辑器中。
+        return Unique(observation, "twitter.body", true) is not null;
     }
 
     private static string? UploadTarget(Observation observation, ElementSnapshot file)
@@ -374,7 +390,11 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
     private static AdapterState BindObservation(AdapterState previous, Observation observation)
     {
         var state = previous.DeepCopy();
-        if (state.Step is not ("start" or "await_editor") && observation.TabId is { } tabId) state.Data["tab_id"] = tabId;
+        // 首次观察即锁定 tab_id，慢加载期间即使用户切走 Chrome 活动标签也不会观察错页面；非初始步骤仍跟随当前观察标签。
+        if (observation.TabId is { } tabId && (state.Data["tab_id"] is null || state.Step is not ("start" or "await_editor")))
+        {
+            state.Data["tab_id"] = tabId;
+        }
         return state;
     }
 

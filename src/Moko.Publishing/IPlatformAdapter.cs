@@ -38,5 +38,5 @@ public sealed record RunLimits(
     TimeSpan ObservationTimeout,
     TimeSpan DefaultActionTimeout)
 {
-    public static RunLimits Default { get; } = new(100, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(30));
+    public static RunLimits Default { get; } = new(500, TimeSpan.FromSeconds(25), TimeSpan.FromSeconds(30));
 }

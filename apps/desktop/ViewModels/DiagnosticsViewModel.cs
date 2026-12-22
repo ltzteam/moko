@@ -42,6 +42,7 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
     [
         new("normal", "正常发布", "配图/正文填写、上传进度条等待、回读核验、点击发帖与成功提示"),
         new("text-only", "纯文字发布", "不带图片发布正文与话题，验证纯文字链路"),
+        new("slow-load", "慢加载弹窗", "模拟 x.com 慢加载，撰写弹窗延迟约 4 秒才出现，期间背景页有内联撰写框诱饵"),
         new("existing", "页面已有内容", "编辑器已有其他文字，自动化停止而不覆盖"),
         new("login", "需要登录", "跳转到登录页并停止自动化"),
         new("captcha", "安全验证", "出现安全验证对话框并停止"),

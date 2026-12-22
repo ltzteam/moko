@@ -24,7 +24,7 @@ test('Twitter mock preserves all adapter selector contracts', () => {
 });
 
 test('Twitter mock includes all scenario drivers and performs no network calls', () => {
-  for (const scenario of ['normal', 'text-only', 'existing', 'login', 'captcha', 'upload-mismatch', 'account-change', 'no-success', 'error-dialog', 'length-error']) {
+  for (const scenario of ['normal', 'text-only', 'slow-load', 'existing', 'login', 'captcha', 'upload-mismatch', 'account-change', 'no-success', 'error-dialog', 'length-error']) {
     assert.ok(html.includes(scenario), `missing scenario ${scenario}`);
   }
   assert.ok(html.includes('role="progressbar"'));
@@ -119,4 +119,14 @@ test('Twitter mock JS shows progressbar inside attachments before adding preview
 
   const textOnly = runMock('?scenario=text-only');
   assert.equal(textOnly.byId.textOnlyNote.hidden, false);
+});
+
+test('Twitter mock includes a background inline composer outside the modal dialog to catch unscoped selectors', () => {
+  const dialogClose = html.indexOf('</section>');
+  const backgroundIndex = html.indexOf('id="backgroundInlineSection"');
+  assert.ok(dialogClose > 0 && backgroundIndex > dialogClose, 'background inline section is outside the dialog');
+  const backgroundSlice = html.slice(backgroundIndex);
+  assert.ok(backgroundSlice.includes('data-testid="tweetTextarea_0"'));
+  assert.ok(backgroundSlice.includes('data-testid="tweetButtonInline"'));
+  assert.ok(html.includes('slowLoadBanner'));
 });
