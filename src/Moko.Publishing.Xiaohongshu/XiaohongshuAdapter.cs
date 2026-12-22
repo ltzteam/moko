@@ -533,15 +533,23 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
         if (!OnEditor(state, observation)) return Human(state, "页面已离开发布编辑器");
         var expected = ExpectedAccount(state);
         if (expected is not null && ReadStoredAccount(observation) != expected) return Human(state, "提交前发布账号无法确认或已变化");
-        var title = RequiredField(observation, "xhs.title").Value ?? "";
-        var body = RequiredField(observation, "xhs.body").Value ?? "";
+        var title = RequiredReadback(observation, "xhs.title").Value ?? "";
+        var body = RequiredReadback(observation, "xhs.body").Value ?? "";
         if (Normalize(title) != Normalize(Text(state, "title")) || Normalize(body) != Normalize(Text(state, "filled_body"))) return Human(state, "提交前标题或正文与填写结果不符");
         if (PreviewCount(observation) != Strings(state, "assets").Count) return Human(state, "提交前图片数量不符");
         if (Unique(observation, "xhs.title_hint", true) is not null || Unique(observation, "xhs.content_hint", true) is not null) return Human(state, "页面显示标题或正文长度错误");
         var publish = Unique(observation, "xhs.publish", true);
+        if (publish is null && Unique(observation, "xhs.publish_host", true) is { } host)
+        {
+            var submitText = host.Attributes.GetValueOrDefault("submit-text");
+            if (submitText is "发布" or "立即发布" or "定时发布")
+            {
+                return Act(state, "confirm", new BrowserAction { Kind = ActionType.Click, Target = "xhs.publish_host", Committing = true });
+            }
+        }
         if (publish is null)
         {
-            if (Unique(observation, "xhs.publish", false) is not null && Number(state, "attempts") < 8)
+            if ((Unique(observation, "xhs.publish", false) ?? Unique(observation, "xhs.publish_host", false)) is not null && Number(state, "attempts") < 8)
             {
                 state.Data["attempts"] = Number(state, "attempts") + 1;
                 return Act(state, "review", new BrowserAction { Kind = ActionType.Scroll, DeltaY = 400 });
@@ -676,6 +684,7 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
     }
 
     private static ElementSnapshot RequiredField(Observation observation, string key) => Field(observation, key) ?? throw new InvalidDataException($"缺少必需页面元素：{key}");
+    private static ElementSnapshot RequiredReadback(Observation observation, string key) => Unique(observation, key, false) ?? throw new InvalidDataException($"缺少必需页面元素：{key}");
     private static ElementSnapshot? Field(Observation observation, string key) => Unique(observation, key, true);
 
     private static ElementSnapshot? Unique(Observation observation, string key, bool visible)

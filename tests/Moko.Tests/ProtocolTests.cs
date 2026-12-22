@@ -22,6 +22,17 @@ public sealed class ProtocolTests
     }
 
     [Fact]
+    public void Closed_shadow_publish_geometry_targets_only_the_right_button()
+    {
+        var bounds = BrowserGeometry.ClosedShadowPublishButtonBounds(new Rect(100, 100, 400, 90));
+
+        Assert.Equal(312, bounds.X);
+        Assert.Equal(125, bounds.Y);
+        Assert.Equal(120, bounds.Width);
+        Assert.Equal(40, bounds.Height);
+    }
+
+    [Fact]
     public void Retina_scale_is_not_applied_twice_to_macos_points()
     {
         var element = new ElementSnapshot { Bounds = new Rect(20, 30, 100, 40) };

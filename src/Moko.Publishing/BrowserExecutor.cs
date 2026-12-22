@@ -53,6 +53,19 @@ public static class BrowserGeometry
         return ViewportToScreen(new ScreenPoint(x, y), window);
     }
 
+    public static Rect ClosedShadowPublishButtonBounds(Rect host)
+    {
+        const double buttonWidth = 120;
+        const double buttonHeight = 40;
+        const double gap = 24;
+        if (!new[] { host.X, host.Y, host.Width, host.Height }.All(double.IsFinite) || host.Width < 2 * buttonWidth + gap || host.Height < buttonHeight)
+        {
+            throw new ExecutorException("封闭发布宿主的布局尺寸无效", true);
+        }
+        // 两个按钮水平居中，发布是第二个；其左缘在宿主中心右侧 gap/2。
+        return new Rect(host.X + host.Width / 2 + gap / 2, host.Y + (host.Height - buttonHeight) / 2, buttonWidth, buttonHeight);
+    }
+
     public static ScreenPoint ScreenToViewport(ScreenPoint point, BrowserWindowMetrics window)
     {
         var origin = ViewportOrigin(window);
@@ -333,6 +346,12 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
     {
         var (element, _) = TargetElement(observation, key);
         var window = observation.Window ?? throw new ExecutorException("页面观察缺少窗口信息");
+        if (key.Split('#')[0] == "xhs.publish_host")
+        {
+            var projected = element.DeepCopy();
+            projected.Bounds = BrowserGeometry.ClosedShadowPublishButtonBounds(element.Bounds);
+            return (element, BrowserGeometry.RandomElementPointOnScreen(projected, window, _random));
+        }
         return (element, BrowserGeometry.RandomElementPointOnScreen(element, window, _random));
     }
 

@@ -7,7 +7,7 @@
     {"key":"xhs.title","role":"textbox","text":"标题","value":"","bounds":{"x":100.0,"y":100.0,"width":400.0,"height":40.0},"visible":true,"enabled":true},
     {"key":"xhs.body","role":"textbox","text":"正文","value":"","bounds":{"x":100.0,"y":180.0,"width":400.0,"height":160.0},"visible":true,"enabled":true},
     {"key":"xhs.file","role":"file","text":"上传图片","value":"","attributes":{"accept":"image/*","multiple":"true"},"multiple":true,"bounds":{"x":100.0,"y":380.0,"width":100.0,"height":100.0},"visible":true,"enabled":true},
-    {"key":"xhs.publish","role":"button","text":"发布","value":"","attributes":{"submit-text":"发布"},"bounds":{"x":100.0,"y":520.0,"width":100.0,"height":40.0},"visible":true,"enabled":true}
+    {"key":"xhs.publish","role":"button","text":"发布","value":"","attributes":{"type":"button","class":"ce-btn bg-red","aria-busy":"false","aria-disabled":"false"},"bounds":{"x":100.0,"y":520.0,"width":100.0,"height":40.0},"visible":true,"enabled":true}
   ],
   "storage": {"USER_INFO_FOR_BIZ":"{\"userId\":\"user-1\",\"redId\":\"red-1\"}","USER_INFO":"","snsWebPublishCurrentUser":""},
   "page_state": {},

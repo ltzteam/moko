@@ -244,6 +244,86 @@ public sealed class XiaohongshuAdapterTests
     }
 
     [Fact]
+    public void Review_reads_offscreen_fields_and_scrolls_to_publish_instead_of_failing()
+    {
+        var adapter = new XiaohongshuAdapter();
+        var state = adapter.InitialState(Draft()) with { Step = "review" };
+        var page = Editor();
+        var title = page.Elements.Single(element => element.Key == "xhs.title");
+        title.Value = "测试标题";
+        title.Bounds = new Rect(245.5, -173, 499.9375, 24);
+        title.Visible = false;
+        var body = page.Elements.Single(element => element.Key == "xhs.body");
+        body.Value = "测试正文";
+        body.Visible = false;
+        AddNode(page, "xhs.preview", "image 1");
+        page.Elements.Single(element => element.Key == "xhs.publish").Visible = false;
+
+        var scroll = adapter.Next(state, page);
+        Assert.Equal(ActionType.Scroll, scroll.Action!.Kind);
+        page.Elements.Single(element => element.Key == "xhs.publish").Visible = true;
+        var submit = adapter.Next(scroll.State, page);
+        Assert.Equal(ActionType.Click, submit.Action!.Kind);
+        Assert.True(submit.Action.Committing);
+    }
+
+    [Fact]
+    public void Review_scrolls_to_an_offscreen_closed_shadow_publish_host()
+    {
+        var adapter = new XiaohongshuAdapter();
+        var state = adapter.InitialState(Draft()) with { Step = "review" };
+        var page = Editor() with
+        {
+            Elements = Editor().Elements.Where(element => element.Key != "xhs.publish").ToList(),
+        };
+        SetValue(page, "xhs.title", "测试标题");
+        SetValue(page, "xhs.body", "测试正文");
+        AddNode(page, "xhs.preview", "image 1");
+        AddNode(page, "xhs.publish_host", "");
+        var host = page.Elements[^1];
+        host.Role = null;
+        host.Visible = false;
+        host.Attributes["submit-text"] = "发布";
+        host.Attributes["is-publish"] = "true";
+        host.Attributes["submit-disabled"] = "false";
+        host.Attributes["submit-loading"] = "false";
+
+        var scroll = adapter.Next(state, page);
+        Assert.Equal(ActionType.Scroll, scroll.Action!.Kind);
+        host.Visible = true;
+        var submit = adapter.Next(scroll.State, page);
+        Assert.Equal(ActionType.Click, submit.Action!.Kind);
+        Assert.Equal("xhs.publish_host", submit.Action.Target);
+    }
+
+    [Fact]
+    public void Review_uses_host_for_a_closed_shadow_publish_button()
+    {
+        var adapter = new XiaohongshuAdapter();
+        var state = adapter.InitialState(Draft()) with { Step = "review" };
+        var page = Editor() with
+        {
+            Elements = Editor().Elements.Where(element => element.Key != "xhs.publish").ToList(),
+        };
+        SetValue(page, "xhs.title", "测试标题");
+        SetValue(page, "xhs.body", "测试正文");
+        AddNode(page, "xhs.preview", "image 1");
+        AddNode(page, "xhs.publish_host", "");
+        var host = page.Elements[^1];
+        host.Role = null;
+        host.Attributes["submit-text"] = "发布";
+        host.Attributes["is-publish"] = "true";
+        host.Attributes["submit-disabled"] = "false";
+        host.Attributes["submit-loading"] = "false";
+
+        var decision = adapter.Next(state, page);
+
+        Assert.Equal(ActionType.Click, decision.Action!.Kind);
+        Assert.Equal("xhs.publish_host", decision.Action.Target);
+        Assert.True(decision.Action.Committing);
+    }
+
+    [Fact]
     public void Review_rejects_save_action_or_unidentified_publish_container()
     {
         var adapter = new XiaohongshuAdapter();

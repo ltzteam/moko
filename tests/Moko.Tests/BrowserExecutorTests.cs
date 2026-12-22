@@ -225,6 +225,28 @@ public sealed class BrowserExecutorTests
     }
 
     [Fact]
+    public async Task Closed_shadow_host_clicks_only_the_derived_publish_button_rectangle()
+    {
+        var page = ObservationWithTitle();
+        var host = page.Elements[0];
+        host.Key = "xhs.publish_host";
+        host.Role = null;
+        host.Bounds = new Rect(100, 100, 400, 90);
+        host.Attributes["submit-text"] = "发布";
+        var input = new FakeInput();
+        var executor = new BrowserExecutor(new FakeTransport(page), input, new Random(11));
+
+        await executor.ExecuteAsync(
+            new BrowserAction { Kind = ActionType.Click, Target = "xhs.publish_host", Committing = true },
+            page,
+            CancellationToken.None);
+
+        var point = Assert.Single(input.MovePoints);
+        Assert.InRange(point.X, 312, 432);
+        Assert.InRange(point.Y, 205, 245);
+    }
+
+    [Fact]
     public async Task Before_task_reuses_current_editor_instead_of_reopening_it()
     {
         var current = ObservationWithTitle() with { Url = "https://creator.xiaohongshu.com/publish/publish?source=official&target=image" };
