@@ -8,34 +8,35 @@
           <TextBlock Text="{Binding DraftStatusText}" FontSize="11" FontWeight="SemiBold" />
         </Border>
         <TextBlock Text="{Binding SaveStatus}" Classes="secondary" VerticalAlignment="Center" />
+        <TextBlock Text="AI 正在修改草稿，编辑暂时锁定…" Classes="secondary" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" IsVisible="{Binding IsEditorLockedByAgent}" />
       </StackPanel>
       <WrapPanel>
         <Button Content="对话" Classes="small" Command="{Binding ToggleAssistantCommand}" Margin="0,0,6,6" />
         <Button Content="复制为新创作" Classes="small" Command="{Binding CopyDraftCommand}" IsVisible="{Binding CanCopy}" Margin="0,0,6,6" />
-        <Button Content="发布前检查" Classes="primary small" Command="{Binding OpenPublishCommand}" IsVisible="{Binding !ReadOnly}" Margin="0,0,0,6" />
+        <Button Content="撤销 AI 修改" Classes="small" Command="{Binding UndoCommand}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding CanUndo}" Margin="0,0,6,6" />
+        <Button Content="发布前检查" Classes="primary small" Command="{Binding OpenPublishCommand}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding IsEditorEditable}" Margin="0,0,0,6" />
       </WrapPanel>
     </StackPanel>
     <WrapPanel Grid.Row="1" Margin="0,12,0,16">
-      <Button Content="编辑" Classes="tab" Classes.active="{Binding ShowEdit}" Command="{Binding ShowEditModeCommand}" Margin="0,0,4,4" />
+      <Button Content="{Binding EditTabLabel}" Classes="tab" Classes.active="{Binding ShowEdit}" Command="{Binding ShowEditModeCommand}" Margin="0,0,4,4" />
       <Button Content="预览" Classes="tab" Classes.active="{Binding ShowPreview}" Command="{Binding ShowPreviewModeCommand}" Margin="0,0,4,4" />
       <Button Content="完整笔记 / 封面效果" Classes="tab" Classes.active="{Binding PreviewIsCover}" Command="{Binding ToggleCoverPreviewCommand}" IsVisible="{Binding CanvasIsPreview}" Margin="0,0,4,4" />
-      <Button Content="撤销 AI 修改" Classes="tab" Command="{Binding UndoCommand}" IsVisible="{Binding !ReadOnly}" Margin="0,0,0,4" />
     </WrapPanel>
 
-    <ScrollViewer Grid.Row="2" IsVisible="{Binding ShowEdit}">
-      <StackPanel Spacing="18">
+    <ScrollViewer x:Name="EditScrollViewer" Grid.Row="2" IsVisible="{Binding ShowEdit}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
+      <StackPanel Spacing="18" HorizontalAlignment="Stretch">
         <StackPanel Spacing="8">
           <TextBlock Text="标题" Classes="h3" />
-          <TextBox Text="{Binding EditorTitle}" IsReadOnly="{Binding ReadOnly}" FontSize="16" />
+          <TextBox x:Name="TitleEditor" Text="{Binding EditorTitle}" IsReadOnly="{Binding !IsEditorEditable}" FontSize="16" />
         </StackPanel>
         <StackPanel Spacing="8">
           <TextBlock Text="正文" Classes="h3" />
-          <TextBox Text="{Binding EditorBody}" AcceptsReturn="True" MinHeight="320" TextWrapping="Wrap" IsReadOnly="{Binding ReadOnly}" LineHeight="25" />
+          <TextBox x:Name="BodyEditor" Text="{Binding EditorBody}" AcceptsReturn="True" MinHeight="120" ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" TextWrapping="Wrap" IsReadOnly="{Binding !IsEditorEditable}" LineHeight="25" />
         </StackPanel>
         <StackPanel Spacing="8">
           <TextBlock Text="话题" Classes="h3" />
-          <TextBox Text="{Binding EditorTopics}" Watermark="用逗号分隔，不需要 #" IsReadOnly="{Binding ReadOnly}" />
-          <TextBlock Text="发布时按结构化话题处理，并计入正文长度。" Classes="secondary" />
+          <TextBox x:Name="TopicsEditor" Text="{Binding EditorTopics}" Watermark="用逗号分隔，不需要 #" IsReadOnly="{Binding !IsEditorEditable}" />
+          <TextBlock Text="发布时按结构化话题处理，并计入正文长度。" Classes="secondary" TextWrapping="Wrap" />
         </StackPanel>
         <StackPanel Spacing="12">
           <Grid ColumnDefinitions="*,Auto">
@@ -43,7 +44,7 @@
               <TextBlock Text="配图" Classes="h3" />
               <TextBlock Text="首图作为封面" Classes="secondary" />
             </StackPanel>
-            <Button Grid.Column="1" Content="添加图片" Classes="small" Command="{Binding AddImagesCommand}" IsVisible="{Binding !ReadOnly}" />
+            <Button Grid.Column="1" Content="添加图片" Classes="small" Command="{Binding AddImagesCommand}" IsVisible="{Binding IsEditorEditable}" />
           </Grid>
           <Border Classes="paper" Padding="16" IsVisible="{Binding !HasAssets}">
             <TextBlock Text="还没有配图。小红书图文发布需要 1–18 张图片。" Classes="secondary" TextWrapping="Wrap" />
@@ -60,9 +61,9 @@
                     <TextBlock Text="{Binding PositionText}" Classes="caption" Foreground="{StaticResource AccentBrush}" />
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Classes="secondary" />
                     <StackPanel Orientation="Horizontal" Spacing="4">
-                      <Button Content="←" Classes="small" Command="{Binding MoveLeftCommand}" />
-                      <Button Content="→" Classes="small" Command="{Binding MoveRightCommand}" />
-                      <Button Content="移除" Classes="small" Command="{Binding RemoveCommand}" />
+                      <Button Content="←" Classes="small" Command="{Binding MoveLeftCommand}" IsEnabled="{Binding $parent[UserControl].DataContext.IsEditorEditable}" />
+                      <Button Content="→" Classes="small" Command="{Binding MoveRightCommand}" IsEnabled="{Binding $parent[UserControl].DataContext.IsEditorEditable}" />
+                      <Button Content="移除" Classes="small" Command="{Binding RemoveCommand}" IsEnabled="{Binding $parent[UserControl].DataContext.IsEditorEditable}" />
                     </StackPanel>
                   </StackPanel>
                 </Border>
@@ -74,7 +75,7 @@
     </ScrollViewer>
 
     <Border Grid.Row="2" Classes="paper" Padding="30" IsVisible="{Binding ShowFullPreview}">
-      <ScrollViewer>
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel MaxWidth="680" Spacing="18">
           <ItemsControl ItemsSource="{Binding Assets}">
             <ItemsControl.ItemTemplate>

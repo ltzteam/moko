@@ -86,6 +86,18 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     };
     public bool CanCopy => _draft?.Status is DraftStatus.Submitted or DraftStatus.NeedsHuman;
     public bool HasInlinePublishNode => HasPublishNode && !ManualPublishOpen;
+    public bool IsEditorEditable => HasDraft && !ReadOnly && !Busy;
+    public bool IsEditorLockedByAgent => HasDraft && Busy;
+    public string EditTabLabel => ReadOnly ? "查看" : "编辑";
+    public bool CanUndo => HasDraft && !ReadOnly && !Busy && _draft is not null && CanUndoCurrentDraft();
+    public bool HasUnsavedLocalEdits => _savedVersion != _editVersion;
+
+    private bool CanUndoCurrentDraft()
+    {
+        if (_draft is null) return false;
+        var latest = _store.GetLatestTrackedRevision(_draft.Id);
+        return latest is { Kind: DraftChangeKind.Ai } && latest.ResultRevision == _draft.Revision;
+    }
 
     [RelayCommand]
     private async Task NewConversationAsync()
@@ -280,6 +292,12 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     partial void OnEditorTitleChanged(string value) => ScheduleSave();
     partial void OnEditorBodyChanged(string value) => ScheduleSave();
     partial void OnEditorTopicsChanged(string value) => ScheduleSave();
+    partial void OnBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsEditorEditable));
+        OnPropertyChanged(nameof(IsEditorLockedByAgent));
+        OnPropertyChanged(nameof(CanUndo));
+    }
     partial void OnHasDraftChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowSplit));
@@ -288,6 +306,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(ShowPreview));
         OnPropertyChanged(nameof(ShowFullPreview));
         OnPropertyChanged(nameof(ShowCoverPreview));
+        OnPropertyChanged(nameof(IsEditorEditable));
+        OnPropertyChanged(nameof(IsEditorLockedByAgent));
+        OnPropertyChanged(nameof(CanUndo));
     }
     partial void OnCanvasIsPreviewChanged(bool value)
     {
@@ -301,7 +322,13 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(ShowFullPreview));
         OnPropertyChanged(nameof(ShowCoverPreview));
     }
-    partial void OnReadOnlyChanged(bool value) => OnPropertyChanged(nameof(DraftStatusText));
+    partial void OnReadOnlyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(DraftStatusText));
+        OnPropertyChanged(nameof(IsEditorEditable));
+        OnPropertyChanged(nameof(EditTabLabel));
+        OnPropertyChanged(nameof(CanUndo));
+    }
     partial void OnManualPublishOpenChanged(bool value) => OnPropertyChanged(nameof(HasInlinePublishNode));
     partial void OnHasPublishNodeChanged(bool value) => OnPropertyChanged(nameof(HasInlinePublishNode));
 
@@ -320,7 +347,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
                     UpsertStreamingMessage(item.Text ?? "");
                     break;
                 case AgentEventType.DraftChanged when item.Draft is not null:
-                    ApplyDraft(item.Draft, true);
+                    ApplyRemoteDraft(item.Draft);
                     break;
                 case AgentEventType.PublishPrepared when item.Confirmation is not null && _draft is not null:
                     SetPublishNode(item.Confirmation, false);
@@ -365,9 +392,14 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         ReadOnly = draft?.Status != DraftStatus.Draft && draft is not null;
         OnPropertyChanged(nameof(DraftStatusText));
         OnPropertyChanged(nameof(CanCopy));
+        OnPropertyChanged(nameof(IsEditorEditable));
+        OnPropertyChanged(nameof(IsEditorLockedByAgent));
+        OnPropertyChanged(nameof(EditTabLabel));
+        OnPropertyChanged(nameof(CanUndo));
         if (draft is null)
         {
             Assets.Clear();
+            OnPropertyChanged(nameof(HasAssets));
             return;
         }
         if (replaceEditor)
@@ -381,10 +413,38 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             _savedVersion = _editVersion;
             SaveStatus = "已保存";
         }
-        Assets.Clear();
-        var assets = _store.GetAssets(draft.Content.AssetIds);
-        for (var index = 0; index < assets.Count; index++) Assets.Add(new AssetItemViewModel(assets[index], index, MoveAssetAsync, RemoveAssetAsync));
+        ReconcileAssets(draft);
         OnPropertyChanged(nameof(HasAssets));
+        OnPropertyChanged(nameof(CanUndo));
+    }
+
+    public void ApplyRemoteDraft(CreationDraft draft) => ApplyDraft(draft, !HasUnsavedLocalEdits);
+
+    private void ReconcileAssets(CreationDraft draft)
+    {
+        var assets = _store.GetAssets(draft.Content.AssetIds);
+        var existing = Assets.ToDictionary(item => item.Asset.Id);
+        var target = assets.Select((asset, index) =>
+        {
+            if (existing.TryGetValue(asset.Id, out var item))
+            {
+                item.Position = index;
+                return item;
+            }
+            return new AssetItemViewModel(asset, index, MoveAssetAsync, RemoveAssetAsync);
+        }).ToList();
+
+        for (var index = Assets.Count - 1; index >= 0; index--)
+        {
+            if (!target.Contains(Assets[index])) Assets.RemoveAt(index);
+        }
+        for (var index = 0; index < target.Count; index++)
+        {
+            if (index < Assets.Count && ReferenceEquals(Assets[index], target[index])) continue;
+            var currentIndex = Assets.IndexOf(target[index]);
+            if (currentIndex >= 0) Assets.Move(currentIndex, index);
+            else Assets.Insert(index, target[index]);
+        }
     }
 
     private void ScheduleSave()
@@ -403,7 +463,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             await Task.Delay(650);
             if (version == _editVersion) await SaveNowAsync();
         }
-        catch (Exception error) { SaveStatus = "保存失败：" + error.Message; }
+        catch (Exception error) { SaveStatus = "保存失败：" + error.Message; OnPropertyChanged(nameof(CanUndo)); }
     }
 
     private async Task<bool> SaveNowAsync()
@@ -421,6 +481,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
                 _draft = updated;
                 _savedVersion = version;
                 SaveStatus = "已保存";
+                OnPropertyChanged(nameof(CanUndo));
             }
             RefreshSessions();
             return true;
@@ -450,7 +511,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     private async Task SafeEditAsync(Func<Task<CreationDraft>> edit)
     {
         try { ApplyDraft(await edit(), true); }
-        catch (Exception error) { StatusMessage = error.Message; }
+        catch (Exception error) { StatusMessage = error.Message; OnPropertyChanged(nameof(CanUndo)); }
     }
 
     private void ClearWorkspace()
