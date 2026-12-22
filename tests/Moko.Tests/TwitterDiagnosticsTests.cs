@@ -19,7 +19,7 @@ public sealed class TwitterDiagnosticsTests
     public void Selecting_text_only_scenario_applies_valid_pure_text_defaults_and_restores_on_switch_back()
     {
         var vm = CreateVm(out _);
-        vm.AssetPath = ""; // 初始未选图
+        vm.AssetPath = "/tmp/already-picked.png"; // 用户已选图，切 text-only 也应清空
         vm.SelectedFlow = vm.Flows.Single(f => f.PlatformId == PlatformIds.Twitter);
 
         var textOnly = vm.Scenarios.Single(s => s.Id == "text-only");
@@ -107,6 +107,7 @@ public sealed class TwitterDiagnosticsTests
         Assert.False(vm.Busy);
         Assert.Equal("流程需要检查", vm.ResultTitle);
         Assert.Contains("取消", vm.ResultMessage, StringComparison.Ordinal);
+        Assert.NotEmpty(vm.Output);
         Assert.DoesNotContain(executor.Actions, a => a.Committing);
     }
 

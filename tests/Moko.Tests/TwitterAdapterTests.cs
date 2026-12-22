@@ -138,8 +138,11 @@ public sealed class TwitterAdapterTests
             ["resume_state"] = new JsonObject { ["upload_index"] = 1, ["tab_id"] = 7 },
         };
         var adapter = new TwitterAdapter();
+        // 上次 confirm 进度不会自动重放点击，新用户确认任务进入安全 upload 复核路径（详见边界测试）。
         var state = adapter.InitialState(Draft(browser) with { Config = config }) with { Step = "preflight" };
-        Assert.Equal(DecisionType.NeedsHuman, adapter.Next(state, browser.Observe()).Type);
+        var resumedAfterConfirm = adapter.Next(state, browser.Observe());
+        Assert.Equal(DecisionType.Act, resumedAfterConfirm.Type);
+        Assert.False(resumedAfterConfirm.Action!.Committing);
 
         // 没有上次任务进度时，页面上已有图片不得盲目继续上传。
         var unbacked = adapter.InitialState(Draft(browser) with

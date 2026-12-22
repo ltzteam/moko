@@ -220,7 +220,14 @@ function observe(requestId, query) {
   const alertText = Array.from(document.querySelectorAll('[role="alert"]'))
     .filter((element) => typeof element.closest !== 'function' || !element.closest('[data-testid="toast"]'))
     .map((element) => (element.innerText || '').trim()).filter(Boolean).join('\n').slice(0, 500);
+  const isVisibleNotice = (element) => {
+    if (typeof element.getBoundingClientRect !== 'function') return true;
+    const bounds = element.getBoundingClientRect();
+    const style = window.getComputedStyle(element);
+    return style.display !== 'none' && style.visibility !== 'hidden' && bounds.width > 0 && bounds.height > 0;
+  };
   const toastText = Array.from(document.querySelectorAll('[data-testid="toast"]'))
+    .filter(isVisibleNotice)
     .map((element) => (element.innerText || '').trim()).filter(Boolean).join('\n');
   const submissionSucceeded = document.body.dataset.mokoSubmissionSucceeded === 'true' ||
     /发布成功|提交成功|post was sent|posted successfully/i.test(alertText + '\n' + toastText);

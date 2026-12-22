@@ -49,6 +49,6 @@ public static partial class TwitterText
         return weight;
     }
 
-    [GeneratedRegex(@"(?:https?://[^\s]+|www\.[^\s]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?:https?://|www\.)[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+", RegexOptions.IgnoreCase)]
     private static partial Regex UrlPattern();
 }

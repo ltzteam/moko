@@ -520,6 +520,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     {
         if (_draft is null || Busy) return;
         var sourceId = _draft.Id;
+        var sourceHadTitle = !string.IsNullOrWhiteSpace(_draft.Content.Title);
         if (!await CanLeaveAsync("派生为新草稿")) return;
         try
         {
@@ -535,6 +536,10 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             if (result.DroppedImageCount > 0)
             {
                 SetStatus($"已派生为{targetLabel}草稿：超出 {PlatformIds.MaxImages(draft.PlatformId)} 张上限的 {result.DroppedImageCount} 张配图未带入（已保留前 {draft.Content.AssetIds.Count} 张），原草稿保持不变。", "warning");
+            }
+            else if (draft.PlatformId == PlatformIds.Xiaohongshu && !sourceHadTitle)
+            {
+                SetStatus("已在新会话中派生为小红书草稿（原草稿未改动），已按正文首行生成临时标题，请核对并补充适合小红书的标题（最多 20 字）。", "info");
             }
             else
             {
