@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Moko.Application;
 using Moko.Domain;
 using Moko.Publishing;
 using Moko.Publishing.Twitter;
@@ -210,6 +211,8 @@ public sealed class TwitterStateMachineBoundaryTests
         Assert.Equal(2, TwitterText.WeightedLength("😀")); // UTF-16 代理对是一个 2 权重 rune，不是 4
         Assert.Equal(23 + 1 + 23, TwitterText.WeightedLength("https://a.co https://b.co/long/path")); // 中间空格计 1
         Assert.Equal(23 + 4 + 23, TwitterText.WeightedLength("https://a.co 与 https://b.co")); // 空格1 + 与2 + 空格1
+        Assert.Equal(23 + 2 + 23, TwitterText.WeightedLength("https://a.co与https://b.co")); // 无空格相邻两个 URL
+        Assert.Equal(23 + 2, TwitterText.WeightedLength("https://a.co。")); // 中文句号不被吞入 URL
 
         var adapter = new TwitterAdapter();
         Assert.Empty(adapter.Validate(Draft([], body: string.Concat(Enumerable.Repeat("😀", 140)))));
@@ -249,6 +252,7 @@ public sealed class TwitterStateMachineBoundaryTests
         Assert.True(page.PreviewPaths.SequenceEqual(page.PublishedImages));
         Assert.Equal("多图执行器验证", page.Body);
         Assert.Single(page.Actions, a => a.Committing);
+        Assert.True(input.ClipboardRestoreCount > 0, "BrowserExecutor 应在动作后恢复剪贴板");
     }
 
     private sealed class PageTransport(SimulatedXPage page) : IObservationTransport
@@ -261,12 +265,19 @@ public sealed class TwitterStateMachineBoundaryTests
             page.AdvanceTick();
             return Task.FromResult(Last);
         }
-        public Task<bool> VerifyTargetAsync(ObservationQuery query, string target, double x, double y, CancellationToken cancellationToken) => Task.FromResult(true);
+        public Task<bool> VerifyTargetAsync(ObservationQuery query, string target, double x, double y, CancellationToken cancellationToken)
+        {
+            var baseKey = target.Split('#')[0];
+            var hit = Last.Elements.Where(e => e.Key == baseKey).Any(e =>
+                x >= e.Bounds.X && x <= e.Bounds.X + e.Bounds.Width && y >= e.Bounds.Y && y <= e.Bounds.Y + e.Bounds.Height);
+            return Task.FromResult(hit);
+        }
     }
 
     private sealed class PageInput(SimulatedXPage page, PageTransport transport) : IInputController
     {
         private string _targetKey = "";
+        public int ClipboardRestoreCount { get; private set; }
         public void ActivateChrome() { }
         public void EnsureChromeFrontmost() { }
         public void EnsureChromeTabActive(ulong tabId) { }
@@ -290,7 +301,7 @@ public sealed class TwitterStateMachineBoundaryTests
         public void KeyPress(string key) { }
         public void SelectAll() { }
         public void PasteText(string text) => page.ApplyAction(new BrowserAction { Kind = ActionType.PasteText, Text = text });
-        public void RestoreClipboardAfterPaste() { }
+        public void RestoreClipboardAfterPaste() => ClipboardRestoreCount++;
         public void Scroll(int deltaY) { }
         public void SelectFiles(IReadOnlyList<string> paths) => page.ApplyAction(new BrowserAction { Kind = ActionType.UploadFiles, Paths = paths });
     }
@@ -298,7 +309,7 @@ public sealed class TwitterStateMachineBoundaryTests
     [Theory]
     [InlineData("commit")]
     [InlineData("confirm")]
-    public void Resume_never_replays_commit_steps(string previousStep)
+    public async Task Explicitly_reconfirmed_new_task_after_commit_step_runs_review_without_oscillation(string previousStep)
     {
         using var page = new SimulatedXPage();
         var config = new JsonObject
@@ -308,12 +319,150 @@ public sealed class TwitterStateMachineBoundaryTests
             ["resume_state"] = new JsonObject { ["upload_index"] = 0, ["tab_id"] = page.TabId },
         };
         var adapter = new TwitterAdapter();
-        var state = adapter.InitialState(Draft([], config: config)) with { Step = "preflight" };
+        var draft = Draft([], config: config);
 
-        var decision = adapter.Next(state, page.Observe());
+        // 新任务 preflight 本身不直接发提交点击，而是进入安全的 upload/body/review 核对路径。
+        var preflight = adapter.Next(adapter.InitialState(draft) with { Step = "preflight" }, page.Observe());
+        Assert.Equal(DecisionType.Act, preflight.Type);
+        Assert.False(preflight.Action!.Committing);
+        Assert.Equal("upload", preflight.State.Step);
 
-        Assert.Equal(DecisionType.NeedsHuman, decision.Type);
-        Assert.Null(decision.Action);
+        // 连续两次用户明确再次确认的任务都应一致执行（不出现第 2 次拦截、第 3 次放行的状态漂移）。
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var taskDraft = draft with { Config = (JsonObject)config.DeepClone() };
+            var result = await new SerialRunner().RunAsync(adapter, page.CreateExecutor(), taskDraft, CancellationToken.None);
+            Assert.True(result.Status == PublishTaskStatus.Succeeded, $"attempt {attempt}: {result.Status}: {result.Message}");
+            page.Toast = null; // 上一次成功 toast 在两次手动确认之间自然过期消失
+            Assert.Single(page.Actions.Where(a => a.Committing).ToArray().Skip(attempt));
+        }
+    }
+
+    [Fact]
+    public async Task Confirm_ignores_hidden_or_stale_success_toasts()
+    {
+        using var page = new SimulatedXPage { Body = "正文" };
+        var adapter = new TwitterAdapter();
+        var state = adapter.InitialState(Draft([])) with { Step = "review" };
+        state.Data["account_handle"] = "moko_local";
+
+        // 点击前页面上已有一个成功 toast（上一次残留）
+        var reviewDecision = adapter.Next(state, WithToast(page.Observe(), visible: true));
+        Assert.Equal(DecisionType.Act, reviewDecision.Type);
+        Assert.True(reviewDecision.Action!.Committing);
+
+        // 点击后没有出现新的可见 toast：旧 toast 仍在可见，不能判成功
+        var staleDecision = adapter.Next(reviewDecision.State, WithToast(page.Observe(), visible: true));
+        Assert.Equal(DecisionType.Act, staleDecision.Type);
+        Assert.NotEqual(DecisionType.Succeeded, staleDecision.Type);
+
+        // 隐藏 toast 也不构成成功证据
+        var hiddenOnly = adapter.Next(state, WithToast(page.Observe(), visible: false));
+        Assert.NotEqual(DecisionType.Succeeded, hiddenOnly.Type);
+
+        // 出现第 2 个可见 toast（计数从 1 增到 2）才算新成功证据
+        var twoToasts = WithToast(WithToast(page.Observe(), visible: true), visible: true);
+        Assert.Equal(DecisionType.Succeeded, adapter.Next(reviewDecision.State, twoToasts).Type);
+    }
+
+    [Fact]
+    public void Confirm_accepts_replacement_toast_after_observing_old_toast_cleared()
+    {
+        using var page = new SimulatedXPage { Body = "正文" };
+        var adapter = new TwitterAdapter();
+        var state = adapter.InitialState(Draft([])) with { Step = "review" };
+        state.Data["account_handle"] = "moko_local";
+
+        var afterReview = adapter.Next(state, WithToast(page.Observe(), visible: true)).State;
+        var afterClear = adapter.Next(afterReview, page.Observe()); // 旧 toast 消失（visible count 0）
+        Assert.Equal(DecisionType.Act, afterClear.Type);
+        var afterNew = adapter.Next(afterClear.State, WithToast(page.Observe(), visible: true)); // 新 toast 出现（仍 1 个）
+
+        Assert.Equal(DecisionType.Succeeded, afterNew.Type);
+    }
+
+    private static Observation WithToast(Observation observation, bool visible)
+    {
+        var copy = observation.DeepCopy();
+        copy.Elements.Add(new ElementSnapshot { Key = "twitter.toast", Text = "Your post was sent. View", Visible = visible, Enabled = true, Bounds = new Rect(300, 10, 200, 40) });
+        return copy;
+    }
+
+    [Fact]
+    public void Resume_rejects_evidence_from_another_draft_id()
+    {
+        using var page = new SimulatedXPage();
+        var p = page.AddImage(1);
+        page.SeedExistingPreviews([p]);
+        var config = new JsonObject
+        {
+            ["resume_required"] = true,
+            ["resume_step"] = "upload",
+            ["resume_state"] = new JsonObject { ["upload_index"] = 1, ["tab_id"] = page.TabId, ["draft_id"] = "other-draft-id" },
+        };
+        var adapter = new TwitterAdapter();
+        var state = adapter.InitialState(Draft([p], config: config)) with { Step = "preflight" };
+        Assert.Equal(DecisionType.NeedsHuman, adapter.Next(state, page.Observe()).Type);
+    }
+
+    [Fact]
+    public async Task Real_store_runner_allows_user_reconfirmed_retry_after_confirm_timeout()
+    {
+        using var fixture = new TestStore();
+        var draft = fixture.Creations.Create(fixture.Store.CreateSession("推").Id,
+            new DraftContent("", "重试验证正文", [], []), Domain.PlatformIds.Twitter);
+        var adapters = new Dictionary<string, IPlatformAdapter> { [Domain.PlatformIds.Twitter] = new TwitterAdapter() };
+
+        async Task<PublishTaskResult> RunOnceAsync(bool expectSuccess, string? resumeOverride = null)
+        {
+            var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
+            fixture.Store.BindPublishTarget(confirmation.Id, new PublishTarget("default-chrome:twitter:moko_local", "@moko_local", "moko_local"));
+            confirmation = fixture.Store.GetPublishConfirmation(confirmation.Id)!;
+            var task = fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, confirmation.Target.Fingerprint);
+            var runner = new PublishTaskRunner(fixture.Store, new SerialRunner(new RunLimits(90, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1))),
+                new RetryBrowser(expectSuccess), adapters);
+            var result = await runner.ExecuteAsync(task, CancellationToken.None);
+            fixture.Store.CompletePublish(new PublishCompletion(task.Id, result.Status == PublishTaskStatus.Succeeded ? PublishRunStatus.Submitted : PublishRunStatus.NeedsHuman,
+                MokoJson.Serialize(result.State), result.Message, result.Events.Any(e => e.Detail["committing"]?.GetValue<bool>() == true), []));
+            return result;
+        }
+
+        var first = await RunOnceAsync(false);
+        Assert.Equal(PublishTaskStatus.NeedsHuman, first.Status);
+        Assert.Equal(DraftStatus.Draft, fixture.Store.GetDraft(draft.Id)!.Status); // 草稿恢复可重试
+
+        // 第 2 次（上次 state 为 confirm）用户明确再次确认 -> 成功
+        Assert.Equal(PublishTaskStatus.Succeeded, (await RunOnceAsync(true)).Status);
+        Assert.Equal(DraftStatus.Submitted, fixture.Store.GetDraft(draft.Id)!.Status);
+    }
+
+    private sealed class RetryBrowser(bool succeedOnPost) : IEffectExecutor
+    {
+        private string _body = "";
+        public Task BeforeTaskAsync(string? entryUrl, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken)
+        {
+            var elements = new List<ElementSnapshot>
+            {
+                new() { Key = "twitter.body", Role = "textbox", Value = _body, Bounds = new Rect(100, 100, 400, 150), Visible = true, Enabled = true },
+                new() { Key = "twitter.file", Role = "file", Visible = false, Enabled = true, Bounds = new Rect(0, 0, 0, 0), Attributes = new Dictionary<string, string> { ["accept"] = "image/png" } },
+                new() { Key = "twitter.upload_surface", Role = "button", Text = "图", Visible = true, Enabled = true, Bounds = new Rect(100, 300, 50, 30), Attributes = new Dictionary<string, string> { ["data-testid"] = "toolBarAttachmentButton" } },
+                new() { Key = "twitter.post", Role = "button", Text = "Post", Visible = true, Enabled = true, Bounds = new Rect(400, 300, 90, 36) },
+                new() { Key = "twitter.profile_link", Role = "link", Visible = true, Enabled = true, Bounds = new Rect(10, 400, 120, 40), Attributes = new Dictionary<string, string> { ["href"] = "/moko_local" } },
+            };
+            if (succeedOnPost && _body.Length > 0 && _posted)
+            {
+                elements.Add(new ElementSnapshot { Key = "twitter.toast", Text = "Your post was sent. View", Visible = true, Enabled = true, Bounds = new Rect(200, 10, 250, 40) });
+            }
+            return Task.FromResult(new Observation { Url = TwitterAdapter.EditorUrl, TabId = 3, Elements = elements, Window = new BrowserWindowMetrics(0, 0, 1000, 760, 1000, 760, 2) });
+        }
+        private bool _posted;
+        public Task ExecuteAsync(BrowserAction action, Observation observation, CancellationToken cancellationToken)
+        {
+            if (action.Kind == ActionType.PasteText) _body = action.Text ?? "";
+            if (action.Committing) _posted = true;
+            return Task.CompletedTask;
+        }
     }
 
     internal static PublishDraft Draft(IReadOnlyList<string> assets, string body = "正文", IReadOnlyList<string>? tags = null, JsonObject? config = null) =>

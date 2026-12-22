@@ -145,6 +145,7 @@ public sealed class TwitterDerivationWorkspaceTests
             Assert.False(workspace.ReadOnly);
             Assert.Equal("已经发过的推文内容", workspace.EditorBody);
             Assert.False(string.IsNullOrWhiteSpace(workspace.EditorTitle));
+            Assert.Contains("临时标题", workspace.StatusMessage, StringComparison.Ordinal);
             Assert.Equal(PlatformIds.Twitter, fixture.Store.GetDraft(source.Id)!.PlatformId);
         }
     }

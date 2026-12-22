@@ -77,6 +77,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         var text = TwitterText.BuildText(draft.Body, draft.Tags);
         var data = new JsonObject
         {
+            ["draft_id"] = draft.Id,
             ["body"] = draft.Body,
             ["text"] = text,
             ["assets"] = new JsonArray(draft.AssetIds.Select(path => (JsonNode)path).ToArray()),
@@ -142,10 +143,13 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
                     {
                         return Human(state, "提交后发布账号无法确认或已变化");
                     }
-                    var successText = SafeNodes(observation, "twitter.toast", false)
-                        .Select(node => node.Text).FirstOrDefault(IsSuccessText);
-                    var pageSuccess = observation.PageState.GetValueOrDefault("submission_succeeded")?.GetValue<bool>() == true;
-                    return successText is not null || pageSuccess
+                    var visibleSuccessCount = CountVisibleSuccessToasts(observation);
+                    if (visibleSuccessCount == 0) state.Data["toast_cleared_seen"] = true;
+                    var priorSuccessCount = (int)Number(state, "prior_success_toast_count");
+                    var pageSuccessNow = observation.PageState.GetValueOrDefault("submission_succeeded")?.GetValue<bool>() == true;
+                    var pageSuccessBefore = state.Data["prior_submission_succeeded"]?.GetValue<bool>() == true;
+                    var hasNewSuccessEvidence = visibleSuccessCount > priorSuccessCount || (visibleSuccessCount > 0 && state.Data["toast_cleared_seen"]?.GetValue<bool>() == true) || (pageSuccessNow && !pageSuccessBefore);
+                    return hasNewSuccessEvidence
                         ? AdapterDecision.Succeeded(state, "Twitter 已明确确认发布")
                         : WaitOr(state, "confirm", 1000, 60, "提交后未看到 Twitter 明确的成功提示，请人工核对是否已发布");
                 }
@@ -164,15 +168,17 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
 
         var resume = state.Data["resume_state"] as JsonObject;
         var resumeRequired = state.Data["resume_required"]?.GetValue<bool>() == true;
-        var resumeStep = Text(state, "resume_step");
-        if (resumeStep is "commit" or "confirm")
-        {
-            return Human(state, "上次发布已点击发帖按钮，请先在 Twitter 核对是否已发布，不要自动重试");
-        }
+        // 新任务本身已由用户显式确认，不能因上次停在 confirm 就永久拒绝（否则第 2 次被拒、第 3 次又因 state 漂移放行）；
+        // 也不在此直接发提交点击，而是走 upload/body/review 重新核对后由新任务提交一次。
 
         var uploadedCount = PreviewCount(observation);
         var assets = Strings(state, "assets");
         if (uploadedCount > assets.Count) return Human(state, "页面已有图片数量超过当前草稿");
+        if (resume is not null && resume["draft_id"]?.GetValue<string>() is { Length: > 0 } prevDraftId &&
+            Text(state, "draft_id") is { Length: > 0 } currentDraftId && prevDraftId != currentDraftId)
+        {
+            return Human(state, "上次进度属于其他草稿，拒绝跨草稿续跑");
+        }
         if (uploadedCount > 0 && resumeRequired)
         {
             if (resume is null || NodeNumber(resume, "upload_index") != (ulong)uploadedCount ||
@@ -270,8 +276,13 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         {
             return Human(state, "发帖按钮身份不明确，停止提交");
         }
+        state.Data["prior_success_toast_count"] = CountVisibleSuccessToasts(observation);
+        state.Data["prior_submission_succeeded"] = observation.PageState.GetValueOrDefault("submission_succeeded")?.GetValue<bool>() == true;
         return Act(state, "confirm", new BrowserAction { Kind = ActionType.Click, Target = "twitter.post", Committing = true });
     }
+
+    private static int CountVisibleSuccessToasts(Observation observation) =>
+        SafeNodes(observation, "twitter.toast", true).Count(node => IsSuccessText(node.Text));
 
     private static bool Uploading(AdapterState state, Observation observation) =>
         SafeNodes(observation, "twitter.upload_loading", true).Count > 0;

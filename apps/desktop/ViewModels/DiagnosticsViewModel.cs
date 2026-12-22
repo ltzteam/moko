@@ -98,7 +98,8 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
         var nextPreset = ScenarioPreset(value.Id);
         // 仅当字段仍等于上一次预设值时跟随更新；用户手动改过的字段保持原样，不被切场景悄悄覆盖。
         if (Body == _scenarioPreset.Body) Body = nextPreset.Body;
-        if (AssetPath == _scenarioPreset.AssetPath) AssetPath = nextPreset.AssetPath;
+        // text-only 场景始终清空图片路径保证纯文字语义；其余场景仅在未手改时跟随预设。
+        if (value.Id == "text-only" || AssetPath == _scenarioPreset.AssetPath) AssetPath = nextPreset.AssetPath;
         if (MockTopics == _scenarioPreset.Topics) MockTopics = nextPreset.Topics;
         _scenarioPreset = nextPreset;
     }
