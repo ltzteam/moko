@@ -2,6 +2,15 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:Moko.Desktop.Controls"
              x:Class="Moko.Desktop.Views.NoteCanvasView">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.char-count">
+      <Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}" />
+    </Style>
+    <Style Selector="TextBlock.char-count.over-limit">
+      <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+  </UserControl.Styles>
   <Grid RowDefinitions="Auto,Auto,*" Margin="24">
     <StackPanel Spacing="12">
       <StackPanel Orientation="Horizontal" Spacing="10">
@@ -14,6 +23,8 @@
       <WrapPanel>
         <Button Content="对话" Classes="small" Command="{Binding ToggleAssistantCommand}" Margin="0,0,6,6" />
         <Button Content="复制为新创作" Classes="small" Command="{Binding CopyDraftCommand}" IsVisible="{Binding CanCopy}" Margin="0,0,6,6" />
+        <Button Content="派生为 Twitter 草稿" Classes="small" Command="{Binding DeriveToTwitterCommand}" IsVisible="{Binding ShowDeriveToTwitter}" IsEnabled="{Binding CanDerive}" Margin="0,0,6,6" />
+        <Button Content="派生为小红书草稿" Classes="small" Command="{Binding DeriveToXiaohongshuCommand}" IsVisible="{Binding ShowDeriveToXiaohongshu}" IsEnabled="{Binding CanDerive}" Margin="0,0,6,6" />
         <Button Content="撤销 AI 修改" Classes="small" Command="{Binding UndoCommand}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding CanUndo}" Margin="0,0,6,6" />
         <Button Content="发布前检查" Classes="primary small" Command="{Binding OpenPublishCommand}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding IsEditorEditable}" Margin="0,0,0,6" />
       </WrapPanel>
@@ -33,7 +44,7 @@
         <StackPanel Spacing="8">
           <TextBlock Text="正文" Classes="h3" />
           <TextBox x:Name="BodyEditor" Text="{Binding EditorBody}" AcceptsReturn="True" MinHeight="120" ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" TextWrapping="Wrap" IsReadOnly="{Binding !IsEditorEditable}" LineHeight="25" />
-          <TextBlock Text="{Binding ContentLengthHint}" Classes="caption" IsVisible="{Binding IsTwitterDraft}" />
+          <TextBlock Text="{Binding ContentLengthHint}" Classes="char-count" Classes.over-limit="{Binding ContentLengthIsError}" IsVisible="{Binding IsTwitterDraft}" />
         </StackPanel>
         <StackPanel Spacing="8">
           <TextBlock Text="话题" Classes="h3" />

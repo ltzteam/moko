@@ -135,6 +135,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public bool IsTwitterDraft => _draft?.PlatformId == PlatformIds.Twitter;
     public bool ShowTitleField => !IsTwitterDraft;
     public bool ShowCoverLabel => !IsTwitterDraft;
+    public bool ShowDeriveToTwitter => HasDraft && !IsTwitterDraft;
+    public bool ShowDeriveToXiaohongshu => HasDraft && IsTwitterDraft;
+    public bool CanDerive => HasDraft && !Busy;
     public bool ShowXhsFullPreview => ShowFullPreview && !IsTwitterDraft;
     public bool ShowTwitterPreview => ShowFullPreview && IsTwitterDraft;
     public string CoverPreviewFooter => IsTwitterDraft ? "实际展示以 Twitter 为准" : "实际展示以小红书为准";
@@ -507,6 +510,44 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         catch (Exception error) { StatusMessage = error.Message; }
     }
 
+    [RelayCommand]
+    private Task DeriveToTwitterAsync() => DeriveAsync(PlatformIds.Twitter);
+
+    [RelayCommand]
+    private Task DeriveToXiaohongshuAsync() => DeriveAsync(PlatformIds.Xiaohongshu);
+
+    private async Task DeriveAsync(string platformId)
+    {
+        if (_draft is null || Busy) return;
+        var sourceId = _draft.Id;
+        if (!await CanLeaveAsync("派生为新草稿")) return;
+        try
+        {
+            var result = _creations.Derive(sourceId, platformId);
+            var draft = result.Draft;
+            CurrentSessionId = draft.SessionId;
+            IsStarting = false;
+            Messages.Clear();
+            ClearPublishNode();
+            ApplyDraft(draft, true);
+            RefreshSessions();
+            var targetLabel = PlatformIds.ShortName(draft.PlatformId);
+            if (result.DroppedImageCount > 0)
+            {
+                SetStatus($"已派生为{targetLabel}草稿：超出 {PlatformIds.MaxImages(draft.PlatformId)} 张上限的 {result.DroppedImageCount} 张配图未带入（已保留前 {draft.Content.AssetIds.Count} 张），原草稿保持不变。", "warning");
+            }
+            else
+            {
+                SetStatus($"已在新会话中派生为{targetLabel}草稿，原草稿保持不变。", "info");
+            }
+            SessionNavigationRequested?.Invoke();
+        }
+        catch (Exception error)
+        {
+            SetStatus(error.Message, "error");
+        }
+    }
+
     public async Task OpenDraftFromHistoryAsync(Guid draftId)
     {
         var draft = _store.GetDraft(draftId) ?? throw new InvalidOperationException("原创作不存在或已被移除");
@@ -554,6 +595,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(IsTwitterDraft));
         OnPropertyChanged(nameof(ShowTitleField));
         OnPropertyChanged(nameof(ShowCoverLabel));
+        OnPropertyChanged(nameof(ShowDeriveToTwitter));
+        OnPropertyChanged(nameof(ShowDeriveToXiaohongshu));
+        OnPropertyChanged(nameof(CanDerive));
         OnPropertyChanged(nameof(ShowCoverToggle));
         OnPropertyChanged(nameof(ShowXhsFullPreview));
         OnPropertyChanged(nameof(ShowTwitterPreview));
@@ -581,6 +625,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     }
     partial void OnBusyChanged(bool value)
     {
+        OnPropertyChanged(nameof(CanDerive));
         OnPropertyChanged(nameof(IsEditorEditable));
         OnPropertyChanged(nameof(IsEditorLockedByAgent));
         OnPropertyChanged(nameof(CanUndo));
