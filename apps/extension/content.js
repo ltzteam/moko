@@ -210,13 +210,20 @@ function observe(requestId, query) {
   const elements = effectiveQuery.selectors?.length
     ? queryElements(effectiveQuery.selectors)
     : Array.from(document.querySelectorAll(OBSERVED_ELEMENTS)).map((element, index) => snapshot(element, index));
+  const isComposerDialog = (dialog) =>
+    typeof dialog.querySelector === 'function' &&
+    Boolean(dialog.querySelector('[data-testid="tweetTextarea_0"]'));
   const dialogText = Array.from(document.querySelectorAll('dialog,[role="dialog"]'))
     .filter(isVisibleDialog)
+    .filter((dialog) => !isComposerDialog(dialog))
     .map((dialog) => dialog.innerText.trim()).filter(Boolean).join('\n').slice(0, 2000);
-  const alert = document.querySelector('[role="alert"]');
-  const alertText = alert ? alert.innerText.trim().slice(0, 500) : '';
+  const alertText = Array.from(document.querySelectorAll('[role="alert"]'))
+    .filter((element) => typeof element.closest !== 'function' || !element.closest('[data-testid="toast"]'))
+    .map((element) => (element.innerText || '').trim()).filter(Boolean).join('\n').slice(0, 500);
+  const toastText = Array.from(document.querySelectorAll('[data-testid="toast"]'))
+    .map((element) => (element.innerText || '').trim()).filter(Boolean).join('\n');
   const submissionSucceeded = document.body.dataset.mokoSubmissionSucceeded === 'true' ||
-    /发布成功|提交成功|post was sent|posted successfully/i.test(alertText);
+    /发布成功|提交成功|post was sent|posted successfully/i.test(alertText + '\n' + toastText);
   return {
     type: 'observation',
     protocol_version: 1,

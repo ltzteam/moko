@@ -3,7 +3,26 @@ namespace Moko.Domain;
 public static class PlatformIds
 {
     public const string Xiaohongshu = "xiaohongshu";
+    public const string Twitter = "twitter";
     public const string LocalFixture = "local-fixture";
+
+    public static bool IsAuthoringPlatform(string platformId) => platformId is Xiaohongshu or Twitter;
+
+    public static string DisplayName(string platformId) => platformId switch
+    {
+        Xiaohongshu => "小红书图文",
+        Twitter => "Twitter",
+        LocalFixture => "本地测试",
+        _ => platformId,
+    };
+
+    public static string ShortName(string platformId) => platformId switch
+    {
+        Xiaohongshu => "小红书",
+        Twitter => "Twitter",
+        LocalFixture => "本地测试",
+        _ => platformId,
+    };
 }
 
 public enum ChatRole

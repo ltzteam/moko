@@ -235,3 +235,79 @@ test('declarative query reads only requested fields and storage keys', () => {
   assert.equal(observation.storage.USER_INFO_FOR_BIZ, '{"userId":"test"}');
   assert.equal(observation.query.selectors[0].selector, '.title');
 });
+
+test('Twitter composer dialog content does not trigger dialog guards while blocking dialogs do', () => {
+  const composerDialog = {
+    innerText: 'verify 我的草稿正文',
+    style: { display: 'block', visibility: 'visible' },
+    getBoundingClientRect() { return { width: 600, height: 400 }; },
+    querySelector(selector) { return selector === '[data-testid="tweetTextarea_0"]' ? {} : null; },
+  };
+  const blockingDialog = {
+    innerText: '安全验证',
+    style: { display: 'block', visibility: 'visible' },
+    getBoundingClientRect() { return { width: 400, height: 300 }; },
+    querySelector() { return null; },
+  };
+  let listener;
+  const document = {
+    activeElement: null,
+    body: { dataset: {} },
+    querySelectorAll(selector) { return selector === 'dialog,[role="dialog"]' ? [composerDialog] : []; },
+    querySelector() { return null; },
+  };
+  const context = {
+    chrome: { runtime: { onMessage: { addListener(callback) { listener = callback; } } } },
+    document,
+    location: { href: 'https://x.com/compose/post' },
+    localStorage: { getItem() { return ''; } },
+    window: {
+      innerWidth: 800, innerHeight: 600,
+      getComputedStyle(element) { return element.style; },
+      getSelection() { return { rangeCount: 0 }; },
+    },
+  };
+  vm.runInNewContext(source, context);
+  let response;
+  listener({ type: 'moko.observe', request_id: 'compose', query: {} }, null, value => { response = value; });
+  assert.equal(response.observation.page_state.dialog_text, '');
+  assert.equal(response.observation.page_state.challenge, false);
+
+  document.querySelectorAll = selector => selector === 'dialog,[role="dialog"]' ? [composerDialog, blockingDialog] : [];
+  listener({ type: 'moko.observe', request_id: 'both', query: {} }, null, value => { response = value; });
+  assert.equal(response.observation.page_state.dialog_text, '安全验证');
+  assert.equal(response.observation.page_state.challenge, true);
+});
+
+test('Twitter toast provides success evidence without being reported as an error alert', () => {
+  const toast = { innerText: 'Your post was sent. View', closest() { return this; } };
+  const alert = { innerText: 'Your post was sent. View', closest() { return toast; } };
+  let listener;
+  const document = {
+    activeElement: null,
+    body: { dataset: {} },
+    querySelectorAll(selector) {
+      if (selector === '[role="alert"]') return [alert];
+      if (selector === '[data-testid="toast"]') return [toast];
+      return [];
+    },
+    querySelector() { return null; },
+  };
+  const context = {
+    chrome: { runtime: { onMessage: { addListener(callback) { listener = callback; } } } },
+    document,
+    location: { href: 'https://x.com/compose/post' },
+    localStorage: { getItem() { return ''; } },
+    window: {
+      innerWidth: 800, innerHeight: 600,
+      getComputedStyle() { return { display: 'block', visibility: 'visible' }; },
+      getSelection() { return { rangeCount: 0 }; },
+    },
+  };
+  vm.runInNewContext(source, context);
+  let response;
+  listener({ type: 'moko.observe', request_id: 'toast', query: {} }, null, value => { response = value; });
+  assert.equal(response.observation.page_state.submission_succeeded, true);
+  assert.equal(response.observation.page_state.error, '');
+  assert.equal(response.observation.page_state.dialog_text, '');
+});

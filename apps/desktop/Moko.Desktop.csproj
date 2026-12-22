@@ -9,6 +9,7 @@
     <ProjectReference Include="../../src/Moko.Infrastructure/Moko.Infrastructure.csproj" />
     <ProjectReference Include="../../src/Moko.Publishing/Moko.Publishing.csproj" />
     <ProjectReference Include="../../src/Moko.Publishing.Xiaohongshu/Moko.Publishing.Xiaohongshu.csproj" />
+    <ProjectReference Include="../../src/Moko.Publishing.Twitter/Moko.Publishing.Twitter.csproj" />
     <ProjectReference Include="../../src/Moko.MacOS/Moko.MacOS.csproj" />
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />

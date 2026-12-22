@@ -207,8 +207,9 @@ public sealed class SqliteMokoStore : IMokoStore
         return value is null ? null : GetDraft(connection, null, System.Guid.Parse(value));
     }
 
-    public CreationDraft CreateDraft(Guid sessionId, DraftContent content)
+    public CreationDraft CreateDraft(Guid sessionId, DraftContent content, string platformId = PlatformIds.Xiaohongshu)
     {
+        if (!PlatformIds.IsAuthoringPlatform(platformId)) throw new InvalidOperationException($"不支持的平台：{platformId}");
         content = content.Normalize();
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
@@ -217,9 +218,9 @@ public sealed class SqliteMokoStore : IMokoStore
         var now = DateTimeOffset.UtcNow;
         var creationId = Guid.NewGuid();
         var draftId = Guid.NewGuid();
-        InsertCreationAndDraft(connection, transaction, creationId, draftId, sessionId, content, now);
+        InsertCreationAndDraft(connection, transaction, creationId, draftId, sessionId, content, now, platformId);
         ReplaceAssets(connection, transaction, draftId, content.AssetIds);
-        TouchSession(connection, transaction, sessionId, content.Title, now);
+        TouchSession(connection, transaction, sessionId, SessionTitleFor(content), now);
         transaction.Commit();
         return GetDraft(connection, null, draftId)!;
     }
@@ -267,7 +268,7 @@ public sealed class SqliteMokoStore : IMokoStore
         {
             InsertRevision(connection, transaction, draftId, current.Revision, newRevision, kind, summary, current.Content, content, now);
         }
-        TouchSession(connection, transaction, current.SessionId, content.Title, now);
+        TouchSession(connection, transaction, current.SessionId, SessionTitleFor(content), now);
         transaction.Commit();
         return GetDraft(connection, null, draftId)!;
     }
@@ -292,20 +293,24 @@ public sealed class SqliteMokoStore : IMokoStore
         var source = GetDraft(connection, transaction, draftId) ?? throw new InvalidOperationException("创作不存在");
         var now = DateTimeOffset.UtcNow;
         var sessionId = Guid.NewGuid();
-        var title = string.IsNullOrWhiteSpace(source.Content.Title) ? "未命名创作（副本）" : source.Content.Title + "（副本）";
+        var baseTitle = SessionTitleFor(source.Content);
+        var sessionTitle = (baseTitle.Length == 0 ? "未命名创作" : baseTitle) + "（副本）";
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
             command.CommandText = "INSERT INTO creative_sessions(id,title,created_at,updated_at) VALUES($id,$title,$now,$now);";
             command.Parameters.AddWithValue("$id", sessionId.ToString());
-            command.Parameters.AddWithValue("$title", title);
+            command.Parameters.AddWithValue("$title", sessionTitle);
             command.Parameters.AddWithValue("$now", Text(now));
             command.ExecuteNonQuery();
         }
-        var content = source.Content with { Title = title };
+        // 推文没有标题字段，复制时不把「（副本）」写进推文正文或备注标题。
+        var content = source.PlatformId == PlatformIds.Twitter
+            ? source.Content
+            : source.Content with { Title = sessionTitle };
         var creationId = Guid.NewGuid();
         var newDraftId = Guid.NewGuid();
-        InsertCreationAndDraft(connection, transaction, creationId, newDraftId, sessionId, content, now);
+        InsertCreationAndDraft(connection, transaction, creationId, newDraftId, sessionId, content, now, source.PlatformId);
         ReplaceAssets(connection, transaction, newDraftId, content.AssetIds);
         InsertRevision(connection, transaction, newDraftId, 0, 1, DraftChangeKind.Copied, "复制已提交或历史创作", DraftContent.Empty, content, now);
         transaction.Commit();
@@ -664,7 +669,10 @@ public sealed class SqliteMokoStore : IMokoStore
             target, Enum.Parse<PublishConfirmationStatus>(reader.GetString(7), true), Date(reader, 8), reader.IsDBNull(9) ? null : Date(reader, 9));
     }
 
-    private static void InsertCreationAndDraft(SqliteConnection connection, SqliteTransaction transaction, Guid creationId, Guid draftId, Guid sessionId, DraftContent content, DateTimeOffset now)
+    private static string SessionTitleFor(DraftContent content) =>
+        content.Title.Length > 0 ? content.Title : DraftText.SessionTitle(content.Body);
+
+    private static void InsertCreationAndDraft(SqliteConnection connection, SqliteTransaction transaction, Guid creationId, Guid draftId, Guid sessionId, DraftContent content, DateTimeOffset now, string platformId)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -672,11 +680,12 @@ public sealed class SqliteMokoStore : IMokoStore
             INSERT INTO creations(id,session_id,title,body,topics_json,revision,created_at,updated_at)
             VALUES($creation,$session,$title,$body,$topics,1,$now,$now);
             INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at)
-            VALUES($draft,$creation,'xiaohongshu',$title,$body,$topics,1,'draft',$now,$now);
+            VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now);
             """;
         command.Parameters.AddWithValue("$creation", creationId.ToString());
         command.Parameters.AddWithValue("$session", sessionId.ToString());
         command.Parameters.AddWithValue("$draft", draftId.ToString());
+        command.Parameters.AddWithValue("$platform", platformId);
         command.Parameters.AddWithValue("$title", content.Title);
         command.Parameters.AddWithValue("$body", content.Body);
         command.Parameters.AddWithValue("$topics", Json(content.Topics));

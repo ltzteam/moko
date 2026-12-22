@@ -10,6 +10,16 @@ public interface IPlatformAdapter
     AdapterDecision Next(AdapterState state, Observation observation);
 }
 
+/// <summary>支持发布前只读核对登录账号的平台适配器。</summary>
+public interface IPlatformTargetReader
+{
+    string TargetEntryUrl { get; }
+    string PlatformLabel { get; }
+    PlatformAccount? ReadAccount(Observation observation);
+}
+
+public sealed record PlatformAccount(string AccountId, string DisplayName);
+
 public sealed class ExecutorException(string message, bool requiresHuman = false) : Exception(message)
 {
     public bool RequiresHuman { get; } = requiresHuman;

@@ -39,7 +39,7 @@
             </ComboBox>
           </StackPanel>
           <Separator />
-          <StackPanel Spacing="7">
+          <StackPanel Spacing="7" IsVisible="{Binding SelectedFlow.ShowTitle}">
             <TextBlock Text="测试标题" Classes="h3" />
             <TextBox Text="{Binding Title}" />
           </StackPanel>
@@ -103,7 +103,7 @@
           <TextBlock Text="3  先运行正常发布，再按需验证异常场景" TextWrapping="Wrap" />
         </StackPanel>
         <Separator />
-        <TextBlock Text="诊断使用与真实发布相同的适配器和 Runner，但目标始终是本地页面。真实 Chrome 权限与真实小红书账号仍需单独验收。" Classes="secondary" TextWrapping="Wrap" />
+        <TextBlock Text="诊断使用与真实发布相同的适配器和 Runner，但目标始终是本地页面。真实 Chrome 权限与真实小红书 / Twitter 账号仍需单独验收。" Classes="secondary" TextWrapping="Wrap" />
       </StackPanel>
     </Border>
   </Grid>

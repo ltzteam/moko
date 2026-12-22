@@ -9,6 +9,7 @@ using Moko.Domain;
 using Moko.Infrastructure;
 using Moko.MacOS;
 using Moko.Publishing;
+using Moko.Publishing.Twitter;
 using Moko.Publishing.Xiaohongshu;
 
 namespace Moko.Desktop;
@@ -59,6 +60,7 @@ public partial class App : Avalonia.Application
             var adapters = new Dictionary<string, IPlatformAdapter>
             {
                 [PlatformIds.Xiaohongshu] = new XiaohongshuAdapter(),
+                [PlatformIds.Twitter] = new TwitterAdapter(),
                 [PlatformIds.LocalFixture] = new LocalFixtureAdapter(),
             };
             var taskRunner = new PublishTaskRunner(store, runner, executor, adapters);

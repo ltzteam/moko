@@ -1,0 +1,427 @@
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Moko.Publishing.Twitter;
+
+/// <summary>Twitter（X）文本/图文发布的纯状态机。所有浏览器与 OS 副作用都由 Runner/Executor 执行。</summary>
+public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetReader
+{
+    public const string EditorUrl = "https://x.com/compose/post";
+    public const string AccountHomeUrl = "https://x.com/home";
+    public const int MaxImages = 4;
+    public const long MaxImageBytes = 5L * 1024 * 1024;
+
+    private static readonly Lazy<IReadOnlyList<SelectorQuery>> SelectorSet = new(LoadSelectors);
+
+    public PlatformDescriptor Descriptor { get; } = new(
+        "twitter",
+        "Twitter",
+        "1.0.0-dotnet",
+        NativeFrames.ProtocolVersion,
+        ["text", "media", "readback", "hit_test", "human_takeover"]);
+
+    string IPlatformTargetReader.TargetEntryUrl => AccountHomeUrl;
+    string IPlatformTargetReader.PlatformLabel => "Twitter";
+
+    public PlatformAccount? ReadAccount(Observation observation) => ReadAccountHandle(observation) is { } handle
+        ? new PlatformAccount(handle, $"@{handle}")
+        : null;
+
+    public IReadOnlyList<ValidationIssue> Validate(PublishDraft draft)
+    {
+        var issues = new List<ValidationIssue>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in draft.Tags)
+        {
+            var tag = TwitterText.CleanTag(raw);
+            if (tag.Length == 0 || tag.Any(char.IsWhiteSpace) || !seen.Add(tag))
+            {
+                issues.Add(Issue("topic_invalid", "Twitter 话题不能为空、重复或包含空白字符", "tags"));
+            }
+        }
+
+        var text = TwitterText.BuildText(draft.Body, draft.Tags);
+        if (text.Length == 0 && draft.AssetIds.Count == 0)
+        {
+            issues.Add(Issue("content_required", "推文正文和图片不能同时为空", "body"));
+        }
+        var weighted = TwitterText.WeightedLength(text);
+        if (weighted > TwitterText.MaxWeightedLength)
+        {
+            issues.Add(Issue("content_too_long", $"正文及话题合计不能超过 280 个 Twitter 字符（当前 {weighted}）", "body"));
+        }
+        if (draft.AssetIds.Count > MaxImages)
+        {
+            issues.Add(Issue("image_count_invalid", "Twitter 配图最多 4 张，也可以纯文字发布", "asset_ids"));
+        }
+        foreach (var path in draft.AssetIds)
+        {
+            var extension = Path.GetExtension(path).ToLowerInvariant();
+            var validExtension = extension is ".jpg" or ".jpeg" or ".png" or ".webp";
+            if (!Path.IsPathFullyQualified(path) || !File.Exists(path) || !validExtension)
+            {
+                issues.Add(Issue("image_invalid", "图片必须是可读的本地 JPEG/PNG/WebP", "asset_ids"));
+            }
+            else if (new FileInfo(path).Length > MaxImageBytes)
+            {
+                issues.Add(Issue("image_too_large", "单张图片不能超过 5 MiB", "asset_ids"));
+            }
+        }
+        return issues;
+    }
+
+    public AdapterState InitialState(PublishDraft draft)
+    {
+        var text = TwitterText.BuildText(draft.Body, draft.Tags);
+        var data = new JsonObject
+        {
+            ["body"] = draft.Body,
+            ["text"] = text,
+            ["assets"] = new JsonArray(draft.AssetIds.Select(path => (JsonNode)path).ToArray()),
+            ["upload_index"] = 0,
+            ["attempts"] = 0,
+            ["editor_url"] = draft.Config["editor_url"]?.GetValue<string>() ?? EditorUrl,
+        };
+        if (draft.Config["account_id"]?.GetValue<string>() is { Length: > 0 } accountId)
+        {
+            data["account_handle"] = NormalizeHandle(accountId);
+        }
+        if (draft.Config["resume_state"]?.DeepClone() is { } resumeState) data["resume_state"] = resumeState;
+        if (draft.Config["resume_step"]?.GetValue<string>() is { } resumeStep) data["resume_step"] = resumeStep;
+        if (draft.Config["resume_required"]?.GetValue<bool>() == true) data["resume_required"] = true;
+        return new AdapterState("start", data);
+    }
+
+    public string? EntryUrl(AdapterState state) => Text(state, "editor_url");
+
+    public ObservationQuery ObservationQuery(AdapterState state) => new()
+    {
+        TabId = NumberNullable(state, "tab_id"),
+        Selectors = SelectorSet.Value,
+    };
+
+    public AdapterDecision Next(AdapterState previous, Observation observation)
+    {
+        var state = BindObservation(previous, observation);
+        if (GuardPresent(observation)) return Human(state, "页面需要登录、安全验证或出现异常提示，已停止");
+        var expected = Text(state, "account_handle");
+        var actual = ReadAccountHandle(observation);
+        if (expected.Length > 0 && actual is not null && !expected.Equals(actual, StringComparison.OrdinalIgnoreCase))
+        {
+            return Human(state, "发布账号已变化，已停止");
+        }
+
+        switch (state.Step)
+        {
+            case "start":
+                return OnEditor(state, observation)
+                    ? Act(state, "await_editor", Wait(0))
+                    : Act(state, "await_editor", new BrowserAction { Kind = ActionType.Navigate, Url = Text(state, "editor_url") });
+            case "await_editor":
+                if (OnEditor(state, observation) && Unique(observation, "twitter.body", true) is not null && actual is not null)
+                {
+                    if (observation.TabId is { } tabId) state.Data["tab_id"] = tabId;
+                    return Act(state, "preflight", Wait(0));
+                }
+                return WaitOr(state, "await_editor", 750, 80, "等待 Twitter 编辑器或登录账号信息超时");
+            case "preflight": return Preflight(state, observation, actual);
+            case "upload": return UploadDecision(state, observation);
+            case "upload_settle": return UploadSettle(state, observation);
+            case "body": return BodyDecision(state, observation);
+            case "body_verify":
+                return Normalize(Field(observation, "twitter.body")?.Value) == Normalize(TargetText(state))
+                    ? Act(state, "review", Wait(0))
+                    : WaitOr(state, "body_verify", 250, 20, "正文写入后未回读到预期内容");
+            case "review": return Review(state, observation);
+            case "confirm":
+                {
+                    var currentHandle = ReadAccountHandle(observation);
+                    if (currentHandle is null || !currentHandle.Equals(Text(state, "account_handle"), StringComparison.OrdinalIgnoreCase))
+                    {
+                        return Human(state, "提交后发布账号无法确认或已变化");
+                    }
+                    var successText = SafeNodes(observation, "twitter.toast", false)
+                        .Select(node => node.Text).FirstOrDefault(IsSuccessText);
+                    var pageSuccess = observation.PageState.GetValueOrDefault("submission_succeeded")?.GetValue<bool>() == true;
+                    return successText is not null || pageSuccess
+                        ? AdapterDecision.Succeeded(state, "Twitter 已明确确认发布")
+                        : WaitOr(state, "confirm", 1000, 60, "提交后未看到 Twitter 明确的成功提示，请人工核对是否已发布");
+                }
+            default: throw new InvalidDataException($"未知 Twitter 步骤：{state.Step}");
+        }
+    }
+
+    private static AdapterDecision Preflight(AdapterState state, Observation observation, string? actualHandle)
+    {
+        if (actualHandle is null) return Human(state, "无法确认当前 Twitter 登录账号");
+        if (Text(state, "account_handle") is { Length: > 0 } expected && !expected.Equals(actualHandle, StringComparison.OrdinalIgnoreCase))
+        {
+            return Human(state, "发布账号与确认目标不一致");
+        }
+        state.Data["account_handle"] = actualHandle;
+
+        var resume = state.Data["resume_state"] as JsonObject;
+        var resumeRequired = state.Data["resume_required"]?.GetValue<bool>() == true;
+        var resumeStep = Text(state, "resume_step");
+        if (resumeStep is "commit" or "confirm")
+        {
+            return Human(state, "上次发布已点击发帖按钮，请先在 Twitter 核对是否已发布，不要自动重试");
+        }
+
+        var uploadedCount = PreviewCount(observation);
+        var assets = Strings(state, "assets");
+        if (uploadedCount > assets.Count) return Human(state, "页面已有图片数量超过当前草稿");
+        if (uploadedCount > 0 && resumeRequired)
+        {
+            if (resume is null || NodeNumber(resume, "upload_index") != (ulong)uploadedCount ||
+                observation.TabId is null || NodeNumberNullable(resume, "tab_id") != observation.TabId)
+            {
+                return Human(state, "缺少同一任务、同一浏览器标签的可靠续跑依据");
+            }
+        }
+
+        var existing = Field(observation, "twitter.body")?.Value ?? "";
+        if (!string.IsNullOrWhiteSpace(existing) && Normalize(existing) != Normalize(TargetText(state)))
+        {
+            return Human(state, "发布页面已有其他内容，未覆盖");
+        }
+
+        state.Data["upload_index"] = uploadedCount;
+        state.Data["attempts"] = 0;
+        return Act(state, "upload", Wait(0));
+    }
+
+    private static AdapterDecision UploadDecision(AdapterState state, Observation observation)
+    {
+        var index = (int)Number(state, "upload_index");
+        if (PreviewCount(observation) != index) return Human(state, "图片预览数量与上传进度不符");
+        var assets = Strings(state, "assets");
+        if (index >= assets.Count) return Act(state, "body", Wait(0));
+
+        var files = SafeNodes(observation, "twitter.file", false)
+            .Where(node => node.Enabled && AcceptsImage(node.Attributes.GetValueOrDefault("accept"))).ToArray();
+        if (files.Length != 1) return Human(state, "图片上传控件不唯一");
+
+        var target = UploadTarget(observation, files[0]);
+        if (target is null) return Human(state, "隐藏上传控件缺少唯一可见的上传按钮");
+
+        state.Data["pending_count"] = index + 1;
+        state.Data["attempts"] = 0;
+        return Act(state, "upload_settle", new BrowserAction
+        {
+            Kind = ActionType.UploadFiles,
+            Target = target,
+            Paths = [assets[index]],
+            TimeoutMs = 120_000,
+        });
+    }
+
+    private static AdapterDecision UploadSettle(AdapterState state, Observation observation)
+    {
+        if (SafeNodes(observation, "twitter.upload_loading", true).Count > 0)
+        {
+            return WaitOr(state, "upload_settle", 500, 120, "图片上传处理超时");
+        }
+        var pending = (int)Number(state, "pending_count");
+        var actual = PreviewCount(observation);
+        if (actual == pending)
+        {
+            state.Data["upload_index"] = pending;
+            state.Data["attempts"] = 0;
+            return Act(state, "upload", Wait(250));
+        }
+        if (actual > pending) return Human(state, "图片数量意外增加");
+        return WaitOr(state, "upload_settle", 500, 120, "上传后图片预览数量未更新");
+    }
+
+    private static AdapterDecision BodyDecision(AdapterState state, Observation observation)
+    {
+        var field = RequiredField(observation, "twitter.body");
+        var expected = TargetText(state);
+        var current = field.Value ?? "";
+        if (Normalize(current) == Normalize(expected)) return Act(state, "review", Wait(0));
+        if (!string.IsNullOrWhiteSpace(current)) return Human(state, "正文已有其他内容，未覆盖");
+        return Act(state, "body_verify", new BrowserAction { Kind = ActionType.PasteText, Target = "twitter.body", Text = expected });
+    }
+
+    private static AdapterDecision Review(AdapterState state, Observation observation)
+    {
+        if (!OnEditor(state, observation)) return Human(state, "页面已离开 Twitter 发布编辑器");
+        var currentHandle = ReadAccountHandle(observation);
+        if (currentHandle is null || !currentHandle.Equals(Text(state, "account_handle"), StringComparison.OrdinalIgnoreCase))
+        {
+            return Human(state, "提交前发布账号无法确认或已变化");
+        }
+        if (Uploading(state, observation)) return WaitOr(state, "review", 500, 60, "图片仍在处理，暂不能提交");
+
+        var body = RequiredReadback(observation, "twitter.body").Value ?? "";
+        if (Normalize(body) != Normalize(TargetText(state))) return Human(state, "提交前正文与填写结果不符");
+        if (TwitterText.WeightedLength(body) > TwitterText.MaxWeightedLength) return Human(state, "提交前正文超过 280 字符限制");
+        if (PreviewCount(observation) != Strings(state, "assets").Count) return Human(state, "提交前图片数量不符");
+
+        var post = Unique(observation, "twitter.post", true);
+        if (post is null)
+        {
+            return WaitOr(state, "review", 500, 30, "Twitter 发帖按钮当前不可用或数量不唯一");
+        }
+        if (post.Role != "button" || string.IsNullOrWhiteSpace(post.Text))
+        {
+            return Human(state, "发帖按钮身份不明确，停止提交");
+        }
+        return Act(state, "confirm", new BrowserAction { Kind = ActionType.Click, Target = "twitter.post", Committing = true });
+    }
+
+    private static bool Uploading(AdapterState state, Observation observation) =>
+        SafeNodes(observation, "twitter.upload_loading", true).Count > 0;
+
+    private static string? ReadAccountHandle(Observation observation)
+    {
+        var link = UniqueOrNull(observation, "twitter.profile_link", true);
+        var href = link?.Attributes.GetValueOrDefault("href");
+        if (string.IsNullOrWhiteSpace(href)) return null;
+        var path = Uri.TryCreate(href, UriKind.Absolute, out var absolute)
+            ? absolute.AbsolutePath
+            : href.Split('?', '#')[0];
+        var firstSegment = path.Trim('/').Split('/')[0];
+        if (!HandlePattern().IsMatch(firstSegment)) return null;
+        var handle = firstSegment.ToLowerInvariant();
+        return ReservedPaths.Contains(handle) ? null : handle;
+    }
+
+    private static string NormalizeHandle(string handle) => handle.Trim().TrimStart('@').ToLowerInvariant();
+
+    private static readonly HashSet<string> ReservedPaths = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "home", "explore", "notifications", "messages", "i", "search", "compose", "settings", "login", "signup",
+    };
+
+    private static bool GuardPresent(Observation observation)
+    {
+        if (IsLoginUrl(observation.Url)) return true;
+        if (observation.PageState.GetValueOrDefault("challenge")?.GetValue<bool>() == true) return true;
+        var error = observation.PageState.GetValueOrDefault("error")?.GetValue<string>();
+        if (!string.IsNullOrWhiteSpace(error) && !IsSuccessText(error)) return true;
+        if (!string.IsNullOrWhiteSpace(observation.PageState.GetValueOrDefault("dialog_text")?.GetValue<string>())) return true;
+        return SafeNodes(observation, "twitter.guard_dialog", true).Count > 0 ||
+            SafeNodes(observation, "twitter.guard", true).Count > 0;
+    }
+
+    private static bool IsLoginUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        (uri.AbsolutePath.StartsWith("/login", StringComparison.OrdinalIgnoreCase) ||
+         uri.AbsolutePath.Contains("/flow/login", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsSuccessText(string? text) => !string.IsNullOrWhiteSpace(text) &&
+        (text.Contains("was sent", StringComparison.OrdinalIgnoreCase) ||
+         text.Contains("tweet sent", StringComparison.OrdinalIgnoreCase) ||
+         text.Contains("已发送", StringComparison.OrdinalIgnoreCase) ||
+         text.Contains("发布成功", StringComparison.OrdinalIgnoreCase));
+
+    private static bool OnEditor(AdapterState state, Observation observation)
+    {
+        var configured = Text(state, "editor_url");
+        if (!Uri.TryCreate(configured, UriKind.Absolute, out var editor) ||
+            !Uri.TryCreate(observation.Url, UriKind.Absolute, out var current)) return false;
+        if (!string.Equals(current.Scheme, editor.Scheme, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(current.Host, editor.Host, StringComparison.OrdinalIgnoreCase) ||
+            current.Port != editor.Port) return false;
+        return current.AbsolutePath.StartsWith(editor.AbsolutePath.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(current.AbsolutePath.TrimEnd('/'), editor.AbsolutePath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? UploadTarget(Observation observation, ElementSnapshot file)
+    {
+        if (file.Visible) return IndexedTarget(observation, "twitter.file", file);
+        var surfaces = SafeNodes(observation, "twitter.upload_surface", true);
+        if (file.Attributes.GetValueOrDefault("id") is { Length: > 0 } id)
+        {
+            var labels = surfaces.Where(surface => surface.Attributes.GetValueOrDefault("for") == id).ToArray();
+            if (labels.Length == 1) return IndexedTarget(observation, "twitter.upload_surface", labels[0]);
+        }
+        var buttons = surfaces.Where(surface => surface.Attributes.GetValueOrDefault("data-testid") == "toolBarAttachmentButton").ToArray();
+        if (buttons.Length == 1) return IndexedTarget(observation, "twitter.upload_surface", buttons[0]);
+        return surfaces.Count == 1 ? IndexedTarget(observation, "twitter.upload_surface", surfaces[0]) : null;
+    }
+
+    private static string? IndexedTarget(Observation observation, string key, ElementSnapshot target)
+    {
+        for (var index = 0; index < observation.Elements.Count; index++)
+        {
+            if (observation.Elements[index] == target) return $"{key}#{index}";
+        }
+        return null;
+    }
+
+    private static bool AcceptsImage(string? accept) => accept is not null && accept.Split(',').Any(part =>
+    {
+        var value = part.Trim().ToLowerInvariant();
+        return value.StartsWith("image/", StringComparison.Ordinal) || value is ".jpg" or ".jpeg" or ".png" or ".webp";
+    });
+
+    private static AdapterState BindObservation(AdapterState previous, Observation observation)
+    {
+        var state = previous.DeepCopy();
+        if (state.Step is not ("start" or "await_editor") && observation.TabId is { } tabId) state.Data["tab_id"] = tabId;
+        return state;
+    }
+
+    private static ElementSnapshot RequiredField(Observation observation, string key) => Field(observation, key) ?? throw new InvalidDataException($"缺少必需页面元素：{key}");
+    private static ElementSnapshot RequiredReadback(Observation observation, string key) => UniqueOrThrow(observation, key, false) ?? throw new InvalidDataException($"缺少必需页面元素：{key}");
+    private static ElementSnapshot? Field(Observation observation, string key) => UniqueOrNull(observation, key, true);
+    private static ElementSnapshot? UniqueOrNull(Observation observation, string key, bool visible)
+    {
+        var nodes = SafeNodes(observation, key, visible);
+        return nodes.Count > 1 ? throw new InvalidDataException($"页面元素不唯一：{key}") : nodes.FirstOrDefault();
+    }
+    private static ElementSnapshot? UniqueOrThrow(Observation observation, string key, bool visible) => UniqueOrNull(observation, key, visible);
+    private static ElementSnapshot? Unique(Observation observation, string key, bool visible) => UniqueOrNull(observation, key, visible);
+
+    private static IReadOnlyList<ElementSnapshot> SafeNodes(Observation observation, string key, bool visible) =>
+        observation.Elements.Where(node => node.Key == key && node.Safe && node.Enabled && (!visible || node.Visible)).ToArray();
+
+    // 上传进度按编辑器中的预览节点总数计算，滚出视口不代表图片消失。
+    private static int PreviewCount(Observation observation) => SafeNodes(observation, "twitter.preview", false).Count;
+
+    private static AdapterDecision WaitOr(AdapterState state, string step, ulong durationMs, ulong maxAttempts, string timeoutMessage)
+    {
+        var attempts = Number(state, "attempts");
+        if (attempts >= maxAttempts) return Human(state, timeoutMessage);
+        state.Data["attempts"] = attempts + 1;
+        return Act(state, step, Wait(durationMs));
+    }
+
+    private static AdapterDecision Act(AdapterState previous, string step, BrowserAction action)
+    {
+        var state = previous.DeepCopy();
+        if (state.Step != step)
+        {
+            state.Data["attempts"] = 0;
+            state = state with { Step = step };
+        }
+        return AdapterDecision.Act(state, action);
+    }
+
+    private static string TargetText(AdapterState state) => state.Data["text"]?.GetValue<string>() ?? Text(state, "body");
+    private static IReadOnlyList<string> Strings(AdapterState state, string key) => state.Data[key]?.AsArray().Select(node => node?.GetValue<string>() ?? "").ToArray() ?? [];
+    private static string Normalize(string? value) => (value ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace(' ', ' ').Trim();
+    private static AdapterDecision Human(AdapterState state, string reason) => AdapterDecision.NeedsHuman(state, reason);
+    private static BrowserAction Wait(ulong durationMs) => new() { Kind = ActionType.Wait, DurationMs = durationMs };
+    private static ulong Number(AdapterState state, string key) => ulong.TryParse(state.Data[key]?.ToJsonString(), out var value) ? value : 0;
+    private static ulong? NumberNullable(AdapterState state, string key) => ulong.TryParse(state.Data[key]?.ToJsonString(), out var value) ? value : null;
+    private static ulong NodeNumber(JsonObject data, string key) => ulong.TryParse(data[key]?.ToJsonString(), out var value) ? value : 0;
+    private static ulong? NodeNumberNullable(JsonObject data, string key) => ulong.TryParse(data[key]?.ToJsonString(), out var value) ? value : null;
+    private static string Text(AdapterState state, string key) => state.Data[key]?.GetValue<string>() ?? "";
+    private static ValidationIssue Issue(string code, string message, string field) => new(code, message, field);
+
+    private static IReadOnlyList<SelectorQuery> LoadSelectors()
+    {
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Moko.Publishing.Twitter.selectors.json")
+            ?? throw new InvalidDataException("缺少 Twitter selectors 资源");
+        return JsonSerializer.Deserialize<List<SelectorQuery>>(stream, MokoJson.Options) ?? [];
+    }
+
+    [GeneratedRegex(@"^[A-Za-z0-9_]{1,15}$")]
+    private static partial Regex HandlePattern();
+}

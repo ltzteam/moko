@@ -1,6 +1,6 @@
 # Moko
 
-Moko 是一个 local-first 的 AI 共创与可靠发布桌面应用。当前版本使用 **.NET 10 + Avalonia**，首版支持 macOS 和小红书图文。
+Moko 是一个 local-first 的 AI 共创与可靠发布桌面应用。当前版本使用 **.NET 10 + Avalonia**，支持 macOS 上的小红书图文与 Twitter（X）文本/图文发布。
 
 普通对话不会自动创建作品；只有助手通过结构化工具生成草稿，或用户明确新建空白创作时，工作台才在原地展开编辑页面。发布统一经过 PublishNode 核对，只有用户点击确认才能提交。
 
@@ -11,8 +11,9 @@ Moko 是一个 local-first 的 AI 共创与可靠发布桌面应用。当前版�
 - 本地图片选择、排序、封面、完整笔记与封面效果预览。
 - 真实 Chrome + 只读 MV3 扩展 + .NET Native Messaging + macOS 输入；不使用 CDP 或扩展 DOM 写入。
 - 小红书上传、readback、话题、提交前复核、明确成功证据和提交后人工核对状态。
+- Twitter（X）无标题推文（280 加权字符：中文按 2、链接按 23；0–4 张图片）、`#话题` 拼接回读、个人主页链接账号核对、账号一致性保护与明确 toast 成功证据。
 
-真实 Claude、真实 Chrome fixture、真实小红书账号以及签名/公证发布包需要各自的手动验收；自动化测试通过不代表这些外部验收已完成。
+真实 Claude、真实 Chrome fixture、真实小红书/Twitter 账号以及签名/公证发布包需要各自的手动验收；自动化测试通过不代表这些外部验收已完成（当前 Twitter selectors 基于 `data-testid` 契约与合成 fixture，标记 `synthetic_live_capture_pending`）。
 
 ## 开发
 
@@ -24,7 +25,9 @@ make fixture  # 在 8765 端口提供本地 Chrome 验收页面
 make release  # 生成未签名的 artifacts/macos/Moko.app
 ```
 
-“发布 → 诊断工具”同时提供基础 fixture 和高保真小红书创作者中心 Mock。后者位于 `fixtures/xiaohongshu-creator/`，可测试上传、话题、成功页及登录/验证/账号变化等异常场景，详见其 README。“发布记录”支持搜索、状态筛选、内容快照、执行时间线和受确认保护的重新发布入口。
+“发布 → 诊断工具”同时提供基础 fixture、高保真小红书创作者中心 Mock（`fixtures/xiaohongshu-creator/`）和 Twitter 本地 Mock（`fixtures/twitter/`），后者支持纯文字/配图发布及登录、验证、账号变化等异常场景。“发布记录”支持搜索、状态筛选、内容快照、执行时间线和受确认保护的重新发布入口。
+
+新建草稿时可选择“新建小红书草稿”或“新建 Twitter 草稿”（也可在对话中让 AI 直接创建对应平台草稿）；Twitter 草稿编辑器隐藏标题栏、实时显示含话题的 280 加权字符计数，并使用推文卡片预览。
 
 应用数据使用新的 `~/Library/Application Support/com.moko.app/avalonia` 目录，不读取旧 Tauri 数据库。Claude API Key 存在 macOS Keychain，只有主动发送的对话和附件会传给 Anthropic。
 

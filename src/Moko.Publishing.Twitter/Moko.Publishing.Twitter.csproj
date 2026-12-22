@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Moko.Publishing/Moko.Publishing.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="selectors.json" />
+    <EmbeddedResource Include="Fixtures/synthetic-editor.json" />
+    <None Include="manifest.json" />
+  </ItemGroup>
+</Project>

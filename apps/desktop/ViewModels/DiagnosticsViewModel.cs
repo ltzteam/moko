@@ -2,12 +2,18 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Moko.Domain;
 using Moko.Publishing;
+using Moko.Publishing.Twitter;
 using Moko.Publishing.Xiaohongshu;
 
 namespace Moko.Desktop.ViewModels;
 
-public sealed record DiagnosticFlow(bool IsMock, string Name, string Description);
+public sealed record DiagnosticFlow(string PlatformId, string Name, string Description)
+{
+    public bool IsMock => PlatformId != PlatformIds.LocalFixture;
+    public bool ShowTitle => PlatformId != PlatformIds.Twitter;
+}
 public sealed record DiagnosticScenario(string Id, string Name, string Description);
 
 public sealed partial class DiagnosticsViewModel : ViewModelBase
@@ -17,22 +23,7 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
     private readonly IUserInteractions _interactions;
     private CancellationTokenSource? _cancellation;
 
-    public DiagnosticsViewModel(SerialRunner runner, IEffectExecutor executor, IUserInteractions interactions)
-    {
-        _runner = runner;
-        _executor = executor;
-        _interactions = interactions;
-        _selectedFlow = Flows[0];
-        _selectedScenario = Scenarios[0];
-    }
-
-    public IReadOnlyList<DiagnosticFlow> Flows { get; } =
-    [
-        new(true, "小红书高保真 Mock", "使用正式发布状态机，在本地模拟上传、话题、提交与异常页面。"),
-        new(false, "基础本地 fixture", "验证基础页面填写、图片上传与提交，不模拟真实社区。"),
-    ];
-
-    public IReadOnlyList<DiagnosticScenario> Scenarios { get; } =
+    private static readonly IReadOnlyList<DiagnosticScenario> XhsScenarios =
     [
         new("normal", "正常发布", "逐图上传、readback、话题候选、提交前复核和成功页"),
         new("guide", "首次上传引导", "首次上传后出现图片编辑引导"),
@@ -47,7 +38,38 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
         new("length-error", "内容长度错误", "标题或正文超长，禁止提交"),
     ];
 
+    private static readonly IReadOnlyList<DiagnosticScenario> TwitterScenarios =
+    [
+        new("normal", "正常发布", "配图/正文填写、回读核验、点击发帖与成功提示"),
+        new("existing", "页面已有内容", "编辑器已有其他文字，自动化停止而不覆盖"),
+        new("login", "需要登录", "跳转到登录页并停止自动化"),
+        new("captcha", "安全验证", "出现安全验证对话框并停止"),
+        new("upload-mismatch", "图片数量异常", "上传后预览数量不符并停止"),
+        new("account-change", "账号发生变化", "提交后登录账号变化（即使出现成功提示也转人工）"),
+        new("no-success", "缺少成功证据", "点击后无成功提示，不能误报成功"),
+        new("error-dialog", "异常弹层", "提交后出现非编辑器弹层，转为人工核对"),
+        new("length-error", "内容超长错误", "页面出现超长错误提示时禁止提交"),
+    ];
+
+    public DiagnosticsViewModel(SerialRunner runner, IEffectExecutor executor, IUserInteractions interactions)
+    {
+        _runner = runner;
+        _executor = executor;
+        _interactions = interactions;
+        _selectedFlow = Flows[0];
+        _scenarios = XhsScenarios;
+        _selectedScenario = XhsScenarios[0];
+    }
+
+    public IReadOnlyList<DiagnosticFlow> Flows { get; } =
+    [
+        new(PlatformIds.Xiaohongshu, "小红书高保真 Mock", "使用正式小红书发布状态机，在本地模拟上传、话题、提交与异常页面。"),
+        new(PlatformIds.Twitter, "Twitter 本地 Mock", "使用正式 Twitter 发布状态机，在本地模拟图片、正文、发帖与异常页面。"),
+        new(PlatformIds.LocalFixture, "基础本地 fixture", "验证基础页面填写、图片上传与提交，不模拟真实社区。"),
+    ];
+
     [ObservableProperty] private DiagnosticFlow _selectedFlow;
+    [ObservableProperty] private IReadOnlyList<DiagnosticScenario> _scenarios;
     [ObservableProperty] private DiagnosticScenario _selectedScenario;
     [ObservableProperty] private string _title = "本地测试标题";
     [ObservableProperty] private string _body = "这是一篇只发布到本地测试页的正文。";
@@ -61,6 +83,13 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
     [ObservableProperty] private bool _resultIsError;
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private bool _showAdvanced;
+
+    partial void OnSelectedFlowChanged(DiagnosticFlow value)
+    {
+        Scenarios = value.PlatformId == PlatformIds.Twitter ? TwitterScenarios : XhsScenarios;
+        SelectedScenario = Scenarios[0];
+        MockScenario = SelectedScenario.Id;
+    }
 
     partial void OnSelectedScenarioChanged(DiagnosticScenario value) => MockScenario = value.Id;
 
@@ -84,7 +113,12 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private Task RunSelectedAsync() => SelectedFlow.IsMock ? RunXiaohongshuMockAsync() : RunFixtureAsync();
+    private Task RunSelectedAsync() => SelectedFlow.PlatformId switch
+    {
+        PlatformIds.Xiaohongshu => RunXiaohongshuMockAsync(),
+        PlatformIds.Twitter => RunTwitterMockAsync(),
+        _ => RunFixtureAsync(),
+    };
 
     [RelayCommand]
     private async Task RunFixtureAsync()
@@ -124,6 +158,24 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
             var topics = MockTopics.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries);
             var draft = new PublishDraft(Guid.NewGuid().ToString(), "xiaohongshu", 1, 1, Title, Body, AssetPaths(), topics, config);
             var result = await _runner.RunAsync(new XiaohongshuAdapter(), _executor, draft, _cancellation!.Token);
+            Complete(result);
+        }
+        catch (Exception error) { Fail(error); }
+        finally { EndRun(); }
+    }
+
+    [RelayCommand]
+    private async Task RunTwitterMockAsync()
+    {
+        if (Busy) return;
+        var scenarioName = Scenarios.FirstOrDefault(item => item.Id == MockScenario)?.Name ?? MockScenario;
+        BeginRun($"正在运行 Twitter Mock「{scenarioName}」场景…");
+        try
+        {
+            var config = new JsonObject { ["editor_url"] = MockUrl() };
+            var topics = MockTopics.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries);
+            var draft = new PublishDraft(Guid.NewGuid().ToString(), "twitter", 1, 1, "", Body, AssetPaths(), topics, config);
+            var result = await _runner.RunAsync(new TwitterAdapter(), _executor, draft, _cancellation!.Token);
             Complete(result);
         }
         catch (Exception error) { Fail(error); }
@@ -171,5 +223,9 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
 
     private string[] AssetPaths() => AssetPath.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    private string MockUrl() => $"http://localhost:8765/fixtures/xiaohongshu-creator/?scenario={Uri.EscapeDataString(MockScenario)}";
+    private string MockUrl()
+    {
+        var folder = SelectedFlow.PlatformId == PlatformIds.Twitter ? "twitter" : "xiaohongshu-creator";
+        return $"http://localhost:8765/fixtures/{folder}/?scenario={Uri.EscapeDataString(MockScenario)}";
+    }
 }
