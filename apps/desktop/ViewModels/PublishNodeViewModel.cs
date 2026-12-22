@@ -14,6 +14,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     private readonly IMokoStore _store;
     private readonly CreationDraft _draft;
     private PublishConfirmation _confirmation;
+    private CancellationTokenSource? _targetCheckCancellation;
 
     public PublishNodeViewModel(PublishService publish, IMokoStore store, CreationDraft draft, PublishConfirmation confirmation)
     {
@@ -21,38 +22,69 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         _store = store;
         _draft = draft;
         _confirmation = confirmation;
+        _targetName = confirmation.Target.DisplayName;
+        _targetConfirmed = confirmation.Target.IsConfirmed;
         Title = string.IsNullOrWhiteSpace(confirmation.Snapshot.Title) ? "未填写标题" : confirmation.Snapshot.Title;
         ImageCount = confirmation.Snapshot.AssetIds.Count;
         TopicsText = confirmation.Snapshot.Topics.Count == 0 ? "无话题" : string.Join(" · ", confirmation.Snapshot.Topics.Select(topic => "#" + topic));
-        TargetName = confirmation.Target.DisplayName;
         var assets = store.GetAssets(confirmation.Snapshot.AssetIds.Take(1));
         if (assets.Count > 0)
         {
             try { Cover = new Bitmap(assets[0].Path); } catch { }
         }
         ValidateContent();
-        if (Issues.Count > 0) Status = "请先修复以上问题后再确认发布。";
+        TargetStatusText = TargetStatusTextForCurrentState();
+        Status = Issues.Count > 0 ? "请先修复以上问题后再确认发布。" : TargetStatusText;
     }
 
     [ObservableProperty] private string _title = "";
     [ObservableProperty] private string _topicsText = "";
-    [ObservableProperty] private string _targetName;
+    [ObservableProperty] private string _targetName = "当前 Chrome";
+    [ObservableProperty] private string _targetStatusText = "";
     [ObservableProperty] private string _status = "确认后将使用当前 Chrome 中已登录的小红书账号发布。";
     [ObservableProperty] private string _error = "";
+    [ObservableProperty] private string _targetCheckError = "";
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private bool _submitted;
+    [ObservableProperty] private bool _checkingTarget;
+    [ObservableProperty] private bool _targetConfirmed;
     [ObservableProperty] private Bitmap? _cover;
     [ObservableProperty] private IReadOnlyList<string> _issues = [];
     [ObservableProperty] private bool _canConfirm;
 
     public bool CanClose => !Busy;
+    public bool CanCheckTarget => !Busy && !CheckingTarget && !Submitted;
     public bool HasIssues => Issues.Count > 0;
     public bool HasError => !string.IsNullOrWhiteSpace(Error);
-    public bool HasStandaloneError => HasError && !HasIssues;
+    public bool HasStandaloneError => HasError && !HasIssues && !Submitted;
+    public bool HasPreflightError => !string.IsNullOrWhiteSpace(TargetCheckError);
+    public string CheckTargetButtonText => CheckingTarget ? "正在核对…" : TargetConfirmed ? "重新核对账号" : "连接 Chrome 并核对账号";
+    public string TargetHintText => TargetConfirmed
+        ? "账号已与当前草稿快照绑定；如更换了浏览器账号，请重新核对。"
+        : "核对时会激活 Chrome 并打开小红书创作页，不会写入草稿内容。";
+
+    public int ImageCount { get; }
+    public Guid ConfirmationId => _confirmation.Id;
+    public event Action? Closed;
+    public event Action? SettingsRequested;
 
     partial void OnBusyChanged(bool value)
     {
         OnPropertyChanged(nameof(CanClose));
+        OnPropertyChanged(nameof(CanCheckTarget));
+        UpdateCanConfirm();
+    }
+    partial void OnCheckingTargetChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanCheckTarget));
+        OnPropertyChanged(nameof(CheckTargetButtonText));
+        UpdateCanConfirm();
+    }
+    partial void OnTargetConfirmedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(TargetStatusText));
+        OnPropertyChanged(nameof(TargetHintText));
+        OnPropertyChanged(nameof(CheckTargetButtonText));
         UpdateCanConfirm();
     }
     partial void OnIssuesChanged(IReadOnlyList<string> value)
@@ -65,10 +97,61 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasError));
         OnPropertyChanged(nameof(HasStandaloneError));
     }
+    partial void OnTargetCheckErrorChanged(string value) => OnPropertyChanged(nameof(HasPreflightError));
 
-    public int ImageCount { get; }
-    public Guid ConfirmationId => _confirmation.Id;
-    public event Action? Closed;
+
+    private string TargetStatusTextForCurrentState() => TargetConfirmed
+        ? $"已核对发布账号：{_confirmation.Target.DisplayName}"
+        : "尚未核对当前 Chrome 实际登录的小红书账号";
+
+    [RelayCommand]
+    private async Task CheckTargetAsync()
+    {
+        if (!CanCheckTarget) return;
+        _targetCheckCancellation?.Cancel();
+        _targetCheckCancellation?.Dispose();
+        _targetCheckCancellation = new CancellationTokenSource();
+        var token = _targetCheckCancellation.Token;
+        CheckingTarget = true;
+        TargetCheckError = "";
+        Status = "正在连接 Chrome 并读取已登录的小红书账号…";
+        try
+        {
+            var updated = await _publish.CheckTargetAsync(_confirmation.Id, token);
+            _confirmation = updated;
+            TargetName = updated.Target.DisplayName;
+            TargetConfirmed = updated.Target.IsConfirmed;
+            TargetStatusText = TargetStatusTextForCurrentState();
+            Status = TargetConfirmed
+                ? $"发布目标已锁定为账号 {updated.Target.DisplayName}，确认后将以此账号发布。"
+                : "预检返回了未确认的目标，请重试。";
+            if (!TargetConfirmed) TargetCheckError = "未能识别当前登录的小红书账号，请确认已在浏览器中登录后重新核对。";
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Closed while checking; do not overwrite modal state.
+        }
+        catch (Exception error)
+        {
+            _confirmation = _store.GetPublishConfirmation(_confirmation.Id) ?? _confirmation;
+            TargetConfirmed = false;
+            TargetName = _confirmation.Target.IsConfirmed ? _confirmation.Target.DisplayName : "当前 Chrome";
+            TargetCheckError = error.Message;
+            TargetStatusText = TargetStatusTextForCurrentState();
+            Status = "发布目标尚未核对成功。修复浏览器连接或登录状态后重新点击核对。";
+        }
+        finally
+        {
+            CheckingTarget = false;
+            UpdateCanConfirm();
+        }
+    }
+
+    [RelayCommand]
+    private void OpenSettings()
+    {
+        SettingsRequested?.Invoke();
+    }
 
     [RelayCommand]
     private async Task ConfirmAsync()
@@ -93,6 +176,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     private void Cancel()
     {
         if (!CanClose) return;
+        _targetCheckCancellation?.Cancel();
         _publish.Cancel(_confirmation.Id);
         Closed?.Invoke();
     }
@@ -110,11 +194,13 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
             PublishRunStatus.Cancelled => "本次发布已取消，可以继续编辑或重新发布。",
             _ => "发布未完成，可以检查原因后继续发布。",
         };
-        if (!string.IsNullOrWhiteSpace(task.Message)) Error = task.Message;
+        Error = task.Message ?? "";
         if (!Submitted)
         {
             _confirmation = _publish.Prepare(_draft.Id, _draft.Revision);
-            ValidateContent();
+            TargetConfirmed = _confirmation.Target.IsConfirmed;
+            TargetName = _confirmation.Target.DisplayName;
+            TargetStatusText = TargetStatusTextForCurrentState();
         }
         UpdateCanConfirm();
     }
@@ -131,7 +217,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
 
     private void UpdateCanConfirm()
     {
-        CanConfirm = !Busy && !Submitted && Issues.Count == 0;
-        OnPropertyChanged(nameof(CanClose));
+        CanConfirm = !Busy && !CheckingTarget && !Submitted && Issues.Count == 0 && TargetConfirmed;
+        OnPropertyChanged(nameof(CanCheckTarget));
     }
 }

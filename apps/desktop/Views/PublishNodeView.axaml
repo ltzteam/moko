@@ -30,13 +30,27 @@
             </Grid>
           </Border>
 
-          <Grid ColumnDefinitions="*,Auto" Margin="2,0">
-            <StackPanel Spacing="4">
-              <TextBlock Text="发布目标" Classes="h3" />
-              <TextBlock Text="以当前浏览器中已登录的账号为准" Classes="caption" />
+          <Border Classes="paper" Padding="14">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="3" VerticalAlignment="Center">
+                  <TextBlock Text="发布目标" Classes="h3" />
+                  <TextBlock Text="{Binding TargetStatusText}" Classes="caption" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="{Binding CheckTargetButtonText}" Classes="small" Command="{Binding CheckTargetCommand}" IsEnabled="{Binding CanCheckTarget}" />
+              </Grid>
+              <StackPanel Spacing="3">
+                <TextBlock Text="{Binding TargetName}" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding TargetHintText}" Classes="caption" TextWrapping="Wrap" />
+              </StackPanel>
+              <Border Classes="status warning" IsVisible="{Binding HasPreflightError}" Padding="12">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="{Binding TargetCheckError}" Classes="error" FontSize="13" />
+                  <Button Content="去设置检查浏览器组件" Classes="small" HorizontalAlignment="Left" Command="{Binding OpenSettingsCommand}" />
+                </StackPanel>
+              </Border>
             </StackPanel>
-            <TextBlock Grid.Column="1" Text="{Binding TargetName}" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
-          </Grid>
+          </Border>
 
           <ItemsControl ItemsSource="{Binding Issues}">
             <ItemsControl.ItemTemplate>
@@ -58,10 +72,13 @@
       </ScrollViewer>
 
       <Border Grid.Row="2" Padding="24,14,24,20" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,14,0,0">
-        <WrapPanel HorizontalAlignment="Right">
-          <Button Content="返回编辑" Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" Margin="0,0,8,0" />
-          <Button Content="确认发布" Classes="primary" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirm}" MinWidth="112" />
-        </WrapPanel>
+        <StackPanel Spacing="8">
+          <TextBlock Text="核对真实发布账号并解决所有内容问题后才能确认。" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !CanConfirm}" />
+          <WrapPanel HorizontalAlignment="Right">
+            <Button Content="返回编辑" Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" Margin="0,0,8,0" />
+            <Button Content="确认发布" Classes="primary" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirm}" MinWidth="112" />
+          </WrapPanel>
+        </StackPanel>
       </Border>
     </Grid>
   </Border>

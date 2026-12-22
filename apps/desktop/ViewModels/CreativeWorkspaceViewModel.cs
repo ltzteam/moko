@@ -44,6 +44,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         RefreshSessions();
     }
 
+    public event Action? SettingsRequested;
+
     public ObservableCollection<SessionItemViewModel> Sessions { get; } = [];
     public ObservableCollection<MessageItemViewModel> Messages { get; } = [];
     public ObservableCollection<AssetItemViewModel> Assets { get; } = [];
@@ -364,15 +366,34 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         if (_draft is null) return;
         PublishNode?.Closed -= OnPublishNodeClosed;
         PublishNode = new PublishNodeViewModel(_publish, _store, _draft, confirmation);
+        PublishNode.SettingsRequested += OpenBrowserSettingsFromPublish;
         HasPublishNode = true;
         PublishNode.Closed += OnPublishNodeClosed;
         ManualPublishOpen = manual;
     }
 
-    private void OnPublishNodeClosed() => ClearPublishNode();
+    private void OpenBrowserSettingsFromPublish()
+    {
+        PublishNode?.CancelCommand.Execute(null);
+        SettingsRequested?.Invoke();
+    }
+
+    private void OnPublishNodeClosed()
+    {
+        if (PublishNode is not null)
+        {
+            PublishNode.SettingsRequested -= OpenBrowserSettingsFromPublish;
+            PublishNode.Closed -= OnPublishNodeClosed;
+        }
+        ClearPublishNode();
+    }
     private void ClearPublishNode()
     {
-        if (PublishNode is not null) PublishNode.Closed -= OnPublishNodeClosed;
+        if (PublishNode is not null)
+        {
+            PublishNode.SettingsRequested -= OpenBrowserSettingsFromPublish;
+            PublishNode.Closed -= OnPublishNodeClosed;
+        }
         PublishNode = null;
         HasPublishNode = false;
         ManualPublishOpen = false;

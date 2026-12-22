@@ -39,7 +39,7 @@ public sealed class UiAndViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task Publish_node_starts_from_explicit_confirmation_without_browser_precheck()
+    public async Task Publish_node_opens_without_auto_precheck_and_requires_target_check_before_confirm()
     {
         using var fixture = new TestStore();
         var image = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".png");
@@ -56,12 +56,23 @@ public sealed class UiAndViewModelTests
             var node = new PublishNodeViewModel(publish, fixture.Store, draft, confirmation);
             var window = new Window { Content = new PublishNodeView { DataContext = node }, Width = 520, Height = 500 };
             window.Show();
+            Assert.False(node.CanConfirm);
+            Assert.False(node.TargetConfirmed);
+            Assert.Equal(0, preflight.Calls);
+            Assert.True(node.CanCheckTarget);
+
+            await node.CheckTargetCommand.ExecuteAsync(null);
+
+            Assert.Equal(1, preflight.Calls);
+            Assert.True(node.TargetConfirmed);
+            Assert.Equal("创作者一号", node.TargetName);
             Assert.True(node.CanConfirm);
+
             await node.ConfirmCommand.ExecuteAsync(null);
             for (var attempt = 0; attempt < 50 && fixture.Store.ListPublishTasks(1).FirstOrDefault()?.Status != PublishRunStatus.Submitted; attempt++) await Task.Delay(20);
             Assert.Equal(PublishRunStatus.Submitted, fixture.Store.ListPublishTasks(1).Single().Status);
             Assert.Equal(DraftStatus.Submitted, fixture.Store.GetDraft(draft.Id)!.Status);
-            Assert.Equal(0, preflight.Calls);
+            Assert.Equal(1, preflight.Calls);
             window.Close();
         }
         finally { File.Delete(image); }
@@ -80,16 +91,23 @@ public sealed class UiAndViewModelTests
             var draft = fixture.Creations.Create(session.Id, TestData.Content() with { AssetIds = [asset.Id] });
             var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
             var publish = new PublishService(fixture.Store, new FailedPublishRunner());
+            var preflight = new FakePreflight();
+            publish.SetPreflight(preflight);
             var node = new PublishNodeViewModel(publish, fixture.Store, draft, confirmation);
             publish.PublishCompleted += node.OnPublishCompleted;
             var firstConfirmation = node.ConfirmationId;
 
-            await node.ConfirmCommand.ExecuteAsync(null);
-            for (var attempt = 0; attempt < 50 && !node.CanConfirm; attempt++) await Task.Delay(20);
-
+            await node.CheckTargetCommand.ExecuteAsync(null);
             Assert.True(node.CanConfirm);
+            await node.ConfirmCommand.ExecuteAsync(null);
+            for (var attempt = 0; attempt < 50 && node.Busy; attempt++) await Task.Delay(20);
+
+            Assert.False(node.Busy);
+            Assert.False(node.CanConfirm, "A newly prepared confirmation requires target check again");
             Assert.NotEqual(firstConfirmation, node.ConfirmationId);
             Assert.Equal(DraftStatus.Draft, fixture.Store.GetDraft(draft.Id)!.Status);
+            await node.CheckTargetCommand.ExecuteAsync(null);
+            Assert.True(node.CanConfirm);
             await node.ConfirmCommand.ExecuteAsync(null);
             for (var attempt = 0; attempt < 50 && fixture.Store.ListPublishTasks(2).Count < 2; attempt++) await Task.Delay(20);
             Assert.Equal(2, fixture.Store.ListPublishTasks(2).Count);
