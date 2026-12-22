@@ -8,6 +8,7 @@ namespace Moko.Publishing.Twitter;
 /// <summary>Twitter（X）文本/图文发布的纯状态机。所有浏览器与 OS 副作用都由 Runner/Executor 执行。</summary>
 public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetReader
 {
+    public const string HomeUrl = "https://x.com/home";
     public const string EditorUrl = "https://x.com/compose/post";
     public const string AccountHomeUrl = "https://x.com/home";
     public const int MaxImages = 4;
@@ -83,7 +84,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
             ["assets"] = new JsonArray(draft.AssetIds.Select(path => (JsonNode)path).ToArray()),
             ["upload_index"] = 0,
             ["attempts"] = 0,
-            ["editor_url"] = draft.Config["editor_url"]?.GetValue<string>() ?? EditorUrl,
+            ["editor_url"] = draft.Config["editor_url"]?.GetValue<string>() ?? HomeUrl,
         };
         if (draft.Config["account_id"]?.GetValue<string>() is { Length: > 0 } accountId)
         {
@@ -106,7 +107,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
     public AdapterDecision Next(AdapterState previous, Observation observation)
     {
         var state = BindObservation(previous, observation);
-        if (GuardPresent(observation)) return Human(state, "页面需要登录、安全验证或出现异常提示，已停止");
+        if (GuardReason(observation) is { } guardMessage) return Human(state, guardMessage);
         var expected = Text(state, "account_handle");
         var actual = ReadAccountHandle(observation);
         if (expected.Length > 0 && actual is not null && !expected.Equals(actual, StringComparison.OrdinalIgnoreCase))
@@ -117,9 +118,18 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         switch (state.Step)
         {
             case "start":
-                return OnEditor(state, observation)
-                    ? Act(state, "await_editor", Wait(0))
-                    : Act(state, "await_editor", new BrowserAction { Kind = ActionType.Navigate, Url = Text(state, "editor_url") });
+                if (OnEditor(state, observation)) return Act(state, "await_editor", Wait(0));
+                if (SameOrigin(observation.Url, Text(state, "editor_url"))) return Act(state, "open_composer", Wait(0));
+                return Act(state, "open_composer", new BrowserAction { Kind = ActionType.Navigate, Url = Text(state, "editor_url") });
+            case "open_composer":
+                if (Field(observation, "twitter.body") is not null) return Act(state, "await_editor", Wait(0));
+                if (actual is null) return WaitOr(state, "open_composer", 1000, 180, "等待左侧导航与登录账号信息加载超时（最长约 3 分钟）");
+                if (Unique(observation, "twitter.open_composer", true) is { Enabled: true } openButton)
+                {
+                    if (openButton.Role is not ("button" or "link")) return Human(state, "左侧发帖入口按钮身份不明确，停止点击");
+                    return Act(state, "await_editor", new BrowserAction { Kind = ActionType.Click, Target = "twitter.open_composer", TimeoutMs = 60_000 });
+                }
+                return WaitOr(state, "open_composer", 1000, 180, "左侧发帖入口按钮加载超时（最长约 3 分钟）");
             case "await_editor":
                 if (OnEditor(state, observation) && Unique(observation, "twitter.body", true) is { Enabled: true } editorField &&
                     editorField.Bounds.Width >= 100 && editorField.Bounds.Height >= 24 && actual is not null)
@@ -265,7 +275,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
 
     private static AdapterDecision Review(AdapterState state, Observation observation)
     {
-        if (!OnEditor(state, observation)) return Human(state, "页面已离开 Twitter 发布编辑器");
+        if (!OnEditor(state, observation)) return Human(state, "撰写弹窗已关闭或离开编辑器，未提交");
         var currentHandle = ReadAccountHandle(observation);
         if (currentHandle is null || !currentHandle.Equals(Text(state, "account_handle"), StringComparison.OrdinalIgnoreCase))
         {
@@ -319,15 +329,37 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         "home", "explore", "notifications", "messages", "i", "search", "compose", "settings", "login", "signup",
     };
 
-    private static bool GuardPresent(Observation observation)
+    private static string? GuardReason(Observation observation)
     {
-        if (IsLoginUrl(observation.Url)) return true;
-        if (observation.PageState.GetValueOrDefault("challenge")?.GetValue<bool>() == true) return true;
+        if (IsLoginUrl(observation.Url)) return $"页面跳转到登录页（{Snippet(observation.Url)}），请在 Chrome 登录 Twitter 后重试";
+        if (observation.PageState.GetValueOrDefault("challenge")?.GetValue<bool>() == true)
+        {
+            return "页面出现安全验证或验证码挑战，已停止自动化，请人工完成验证后重试";
+        }
         var error = observation.PageState.GetValueOrDefault("error")?.GetValue<string>();
-        if (!string.IsNullOrWhiteSpace(error) && !IsSuccessText(error)) return true;
-        if (!string.IsNullOrWhiteSpace(observation.PageState.GetValueOrDefault("dialog_text")?.GetValue<string>())) return true;
-        return SafeNodes(observation, "twitter.guard_dialog", true).Count > 0 ||
-            SafeNodes(observation, "twitter.guard", true).Count > 0;
+        if (!string.IsNullOrWhiteSpace(error) && !IsSuccessText(error))
+        {
+            return $"页面出现可见错误提示：{Snippet(error)}，已停止";
+        }
+        if (observation.PageState.GetValueOrDefault("dialog_text")?.GetValue<string>() is { Length: > 0 } dialogText)
+        {
+            return $"页面出现非撰写弹窗的对话框：{Snippet(dialogText)}，已停止";
+        }
+        if (SafeNodes(observation, "twitter.guard_dialog", true) is { Count: > 0 } guardDialogs)
+        {
+            return $"页面出现非撰写弹窗的对话框：{Snippet(guardDialogs[0].Text)}，已停止";
+        }
+        if (SafeNodes(observation, "twitter.guard", true) is { Count: > 0 } guards)
+        {
+            return $"页面出现登录或验证入口元素：{Snippet(guards[0].Text)}，已停止";
+        }
+        return null;
+    }
+
+    private static string Snippet(string? value)
+    {
+        var singleLine = string.Join(' ', (value ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return singleLine.Length <= 80 ? singleLine : singleLine[..80] + "…";
     }
 
     private static bool IsLoginUrl(string url) =>
@@ -343,19 +375,17 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
 
     private static bool OnEditor(AdapterState state, Observation observation)
     {
-        var configured = Text(state, "editor_url");
-        if (!Uri.TryCreate(configured, UriKind.Absolute, out var editor) ||
-            !Uri.TryCreate(observation.Url, UriKind.Absolute, out var current)) return false;
-        if (!string.Equals(current.Scheme, editor.Scheme, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(current.Host, editor.Host, StringComparison.OrdinalIgnoreCase) ||
-            current.Port != editor.Port) return false;
-        var editorPath = editor.AbsolutePath.TrimEnd('/');
-        var currentPath = current.AbsolutePath.TrimEnd('/');
-        if (string.Equals(currentPath, editorPath, StringComparison.OrdinalIgnoreCase) ||
-            (editorPath.Length > 0 && currentPath.StartsWith(editorPath + "/", StringComparison.OrdinalIgnoreCase))) return true;
+        // 撰写框选择器 scoped 在 [role="dialog"] 内：同源且弹窗内撰写框可见即代表撰写弹窗已打开（无论 URL 是 /home 还是 /compose/post）。
+        return SameOrigin(observation.Url, Text(state, "editor_url")) && Unique(observation, "twitter.body", true) is not null;
+    }
 
-        // 撰写弹窗（popup）可能叠在 /home 等路由上，URL 不一定变成 /compose/post：同源且弹窗内撰写框可见即视为在编辑器中。
-        return Unique(observation, "twitter.body", true) is not null;
+    private static bool SameOrigin(string url, string entryUrl)
+    {
+        if (!Uri.TryCreate(entryUrl, UriKind.Absolute, out var editor) ||
+            !Uri.TryCreate(url, UriKind.Absolute, out var current)) return false;
+        return string.Equals(current.Scheme, editor.Scheme, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(current.Host, editor.Host, StringComparison.OrdinalIgnoreCase) &&
+            current.Port == editor.Port;
     }
 
     private static string? UploadTarget(Observation observation, ElementSnapshot file)

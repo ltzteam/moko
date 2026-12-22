@@ -217,15 +217,18 @@ function observe(requestId, query) {
     .filter(isVisibleDialog)
     .filter((dialog) => !isComposerDialog(dialog))
     .map((dialog) => dialog.innerText.trim()).filter(Boolean).join('\n').slice(0, 2000);
-  const alertText = Array.from(document.querySelectorAll('[role="alert"]'))
-    .filter((element) => typeof element.closest !== 'function' || !element.closest('[data-testid="toast"]'))
-    .map((element) => (element.innerText || '').trim()).filter(Boolean).join('\n').slice(0, 500);
   const isVisibleNotice = (element) => {
     if (typeof element.getBoundingClientRect !== 'function') return true;
     const bounds = element.getBoundingClientRect();
     const style = window.getComputedStyle(element);
-    return style.display !== 'none' && style.visibility !== 'hidden' && bounds.width > 0 && bounds.height > 0;
+    return style.display !== 'none' && style.visibility !== 'hidden' &&
+      bounds.width > 2 && bounds.height > 2 && bounds.bottom > 0 && bounds.right > 0 &&
+      bounds.top < window.innerHeight && bounds.left < window.innerWidth;
   };
+  const alertText = Array.from(document.querySelectorAll('[role="alert"]'))
+    .filter(isVisibleNotice)
+    .filter((element) => typeof element.closest !== 'function' || !element.closest('[data-testid="toast"]'))
+    .map((element) => (element.innerText || '').trim()).filter(Boolean).join('\n').slice(0, 500);
   const toastText = Array.from(document.querySelectorAll('[data-testid="toast"]'))
     .filter(isVisibleNotice)
     .map((element) => (element.innerText || '').trim()).filter(Boolean).join('\n');

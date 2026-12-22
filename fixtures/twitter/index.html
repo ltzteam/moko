@@ -43,6 +43,7 @@
     <div class="brand">Twitter · 本地 Mock</div>
     <a class="nav-item" href="#home">主页</a>
     <a class="nav-item" href="#explore">探索</a>
+    <button type="button" id="sideNavPostButton" data-testid="SideNav_NewTweet_Button" class="post" style="width:100%;font-size:16px;padding:14px;">发帖 / Post</button>
     <a id="profileLink" data-testid="AppTabBar_Profile_Link" class="profile-link" href="/moko_local">
       <span class="avatar">M</span>
       <span><strong>Moko 本地账号</strong><br />@moko_local</span>
@@ -52,7 +53,7 @@
   <main>
     <div class="banner">LOCAL ONLY · 本页完全离线运行，不会连接 Twitter 或发送任何网络请求。</div>
     <div id="slowLoadBanner" class="scenario-note" hidden>正在加载 Twitter 撰写弹窗（模拟慢网络，约 4 秒后弹窗出现）…</div>
-    <section id="composerDialog" role="dialog" aria-label="撰写帖子" class="composer-dialog">
+    <section id="composerDialog" role="dialog" aria-label="撰写帖子" class="composer-dialog" hidden>
       <div class="composer-head">
         <h1>撰写帖子</h1>
         <span>本地状态机测试页</span>
@@ -124,6 +125,7 @@
         updateCounter();
       }
 
+      document.getElementById('sideNavPostButton').addEventListener('click', () => { composerDialog.hidden = false; });
       document.getElementById('uploadButton').addEventListener('click', () => fileInput.click());
       fileInput.addEventListener('change', () => {
         const selected = Array.from(fileInput.files || []);
@@ -189,17 +191,22 @@
         const box = document.createElement('div');
         box.className = 'login-box';
         box.innerHTML = '<h1>登录 Twitter</h1><p>本地模拟未登录状态。</p><div data-testid="loginButton">登录</div>';
+        sideNavButton.hidden = true;
         document.querySelector('main').appendChild(box);
       }
       if (scenario === 'captcha') {
         showOverlay('安全验证：请完成人机验证（captcha）。');
       }
+      const sideNavButton = document.getElementById('sideNavPostButton');
       if (scenario === 'slow-load') {
         composerDialog.hidden = true;
-        document.getElementById('slowLoadBanner').hidden = false;
+        sideNavButton.hidden = true;
+        const banner = document.getElementById('slowLoadBanner');
+        banner.textContent = '正在加载 Twitter 首页与左侧发帖入口（模拟慢网络，约 4 秒后出现发帖按钮）…';
+        banner.hidden = false;
         setTimeout(() => {
-          document.getElementById('slowLoadBanner').hidden = true;
-          composerDialog.hidden = false;
+          banner.hidden = true;
+          sideNavButton.hidden = false;
         }, 4000);
       }
       if (scenario === 'text-only') {
@@ -215,6 +222,7 @@
         const p = document.createElement('p');
         p.textContent = '页面已有的草稿内容，不应被自动化覆盖。';
         bodyEditor.appendChild(p);
+        composerDialog.hidden = false;
         updateCounter();
       }
     })();

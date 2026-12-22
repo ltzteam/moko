@@ -17,7 +17,7 @@ make fixture
 | `scenario` | 用途 |
 | --- | --- |
 | `normal` | 图片上传（先显示 450ms `role="progressbar"` 模拟处理进度，再显示预览）、正文与话题拼接 readback、复核、点击发帖与成功 toast |
-| `slow-load` | 模拟 x.com 慢加载与弹窗延迟渲染：撰写弹窗隐藏约 4 秒后才出现，验证适配器耐心等待与连续两次稳定检查 |
+| `slow-load` | 模拟 x.com 慢加载：左侧发帖按钮隐藏约 4 秒后才出现，适配器先等按钮加载再点击打开弹窗，并等待弹窗连续两次稳定就绪后才写入 |
 | `text-only` | 页面显示纯文字提示横幅，无需选图；诊断工具选中后自动填入无手写话题的纯文本示例与 `MockTopics` |
 | `existing` | 编辑器已有其他文字，禁止覆盖并转人工 |
 | `login` | URL 路径切到 `/login` 并显示登录入口，进入人工登录 |
@@ -32,6 +32,7 @@ make fixture
 
 - 正文编辑器：`[role="dialog"] [data-testid="tweetTextarea_0"]`（`contenteditable="true"`，`role="textbox"`），位于 `<section role="dialog">` 撰写弹窗内。
 - **弹窗作用域隔离**：`twitter.body`、`twitter.file`、`twitter.upload_surface`、`twitter.preview`、`twitter.upload_loading`、`twitter.post` 的选择器全部 scoped 到 `[role="dialog"]` 内，因此页面下方 `#backgroundInlineSection` 故意放置了背景页内联 `tweetTextarea_0` / `tweetButtonInline` / file input 诱饵（模拟 X 弹窗背后的主页内联撰写区），适配器不会匹配或误操作它们；URL 停在 `/home` 等路由而弹窗打开时，适配器也按同源可见弹窗识别编辑器，不重复导航弹新标签。
+- 打开发帖弹窗入口：左侧栏 `[data-testid="SideNav_NewTweet_Button"]`（兼容 X 的 `role="link"` 或 `button`），弹窗已打开时不会重复点击。
 - 账号标识：`a[data-testid="AppTabBar_Profile_Link"]`，通过 `href`（如 `/moko_local`）提取 handle。
 - 上传：`input[data-testid="fileInput"]`（隐藏 file input）与可见按钮 `button[data-testid="toolBarAttachmentButton"]`（点击触发原生文件选择对话框）。
 - 预览与进度：`div[data-testid="attachments"] img`、`div[data-testid="attachments"] [role="progressbar"]`（上传时先插入 `role="progressbar"`，450ms 后移除并追加预览图；渲染预览只替换 `img` 节点，不影响其他批次进度条）。

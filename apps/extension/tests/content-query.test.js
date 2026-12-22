@@ -311,3 +311,46 @@ test('Twitter toast provides success evidence without being reported as an error
   assert.equal(response.observation.page_state.error, '');
   assert.equal(response.observation.page_state.dialog_text, '');
 });
+
+test('screen-reader-only tiny alerts are ignored while visible on-screen error alerts are reported', () => {
+  const hiddenAlert = {
+    innerText: 'Something went wrong',
+    style: { display: 'block', visibility: 'visible' },
+    getBoundingClientRect() { return { width: 1, height: 1, top: 0, bottom: 1, left: -10000, right: -9999 }; },
+    closest() { return null; },
+  };
+  const visibleAlert = {
+    innerText: 'Visible error banner',
+    style: { display: 'block', visibility: 'visible' },
+    getBoundingClientRect() { return { width: 420, height: 50, top: 10, bottom: 60, left: 40, right: 460 }; },
+    closest() { return null; },
+  };
+  let alerts = [hiddenAlert];
+  let listener;
+  const document = {
+    activeElement: null,
+    body: { dataset: {} },
+    querySelectorAll(selector) { return selector === '[role="alert"]' ? alerts : []; },
+    querySelector() { return null; },
+  };
+  const context = {
+    chrome: { runtime: { onMessage: { addListener(callback) { listener = callback; } } } },
+    document,
+    location: { href: 'https://x.com/home' },
+    localStorage: { getItem() { return ''; } },
+    window: {
+      innerWidth: 1200, innerHeight: 800,
+      getComputedStyle(element) { return element.style; },
+      getSelection() { return { rangeCount: 0 }; },
+    },
+  };
+  vm.runInNewContext(source, context);
+  let response;
+  listener({ type: 'moko.observe', request_id: 'sr', query: {} }, null, value => { response = value; });
+  assert.equal(response.observation.page_state.error, '');
+  assert.equal(response.observation.page_state.submission_succeeded, false);
+
+  alerts = [hiddenAlert, visibleAlert];
+  listener({ type: 'moko.observe', request_id: 'vis', query: {} }, null, value => { response = value; });
+  assert.equal(response.observation.page_state.error, 'Visible error banner');
+});
