@@ -53,6 +53,18 @@ public static class BrowserGeometry
         return ViewportToScreen(new ScreenPoint(x, y), window);
     }
 
+    /// <summary>全屏浮层背景板的左侧纯空白边带（避开中央弹窗与下拉菜单，确保点外部关闭不会误触控件）。</summary>
+    public static Rect DropdownBackdropBlankBounds(Rect backdrop)
+    {
+        if (!new[] { backdrop.X, backdrop.Y, backdrop.Width, backdrop.Height }.All(double.IsFinite) || backdrop.Width < 120 || backdrop.Height < 120)
+        {
+            throw new ExecutorException("浮层背景板几何信息无效", true);
+        }
+        var x = backdrop.X + Math.Min(16, backdrop.Width * 0.02);
+        var width = Math.Clamp(backdrop.Width * 0.12, 40, 170);
+        return new Rect(x, backdrop.Y + backdrop.Height * 0.2, width, backdrop.Height * 0.25);
+    }
+
     public static Rect ClosedShadowPublishButtonBounds(Rect host)
     {
         const double buttonWidth = 120;
@@ -349,6 +361,12 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
     {
         var (element, _) = TargetElement(observation, key);
         var window = observation.Window ?? throw new ExecutorException("页面观察缺少窗口信息");
+        if (key.Split('#')[0] == "twitter.dropdown_backdrop")
+        {
+            var projected = element.DeepCopy();
+            projected.Bounds = BrowserGeometry.DropdownBackdropBlankBounds(element.Bounds);
+            return (element, BrowserGeometry.RandomElementPointOnScreen(projected, window, _random));
+        }
         if (key.Split('#')[0] == "xhs.publish_host")
         {
             var projected = element.DeepCopy();
