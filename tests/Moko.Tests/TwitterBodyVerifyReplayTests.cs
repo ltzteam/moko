@@ -125,6 +125,7 @@ public sealed class TwitterBodyVerifyReplayTests
         {
             Actions.Add(action);
             if (action.Kind == ActionType.PasteText) _body = action.Text ?? "";
+            if (action.Kind == ActionType.InsertText) _body += action.Text ?? "";
             if (action.Kind == ActionType.UploadFiles) _previews += action.Paths!.Count;
             if (action.Committing) _posted = true;
             return Task.CompletedTask;

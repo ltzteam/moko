@@ -188,7 +188,7 @@ public sealed class TwitterDiagnosticsTests
             }
             var elements = new List<ElementSnapshot>
             {
-                new() { Key = "twitter.body", Role = "textbox", Value = _body, Bounds = new Rect(100, 100, 500, 150), Visible = true, Enabled = true },
+                new() { Key = "twitter.body", Role = "textbox", Value = _body, Bounds = new Rect(100, 100, 500, 150), Visible = true, Enabled = true, Focused = true, CaretAtEnd = true },
                 new() { Key = "twitter.file", Role = "file", Visible = false, Enabled = true, Multiple = true, Bounds = new Rect(0, 0, 0, 0), Attributes = new Dictionary<string, string> { ["accept"] = "image/png", ["id"] = "file" } },
                 new() { Key = "twitter.upload_surface", Role = "button", Text = "图片", Visible = true, Enabled = true, Bounds = new Rect(100, 300, 80, 32), Attributes = new Dictionary<string, string> { ["data-testid"] = "toolBarAttachmentButton" } },
                 new() { Key = "twitter.post", Role = "button", Text = "Post", Visible = true, Enabled = true, Bounds = new Rect(500, 400, 90, 36) },
@@ -221,6 +221,9 @@ public sealed class TwitterDiagnosticsTests
                     break;
                 case ActionType.PasteText:
                     _body = action.Text ?? "";
+                    break;
+                case ActionType.InsertText:
+                    _body += action.Text ?? "";
                     break;
                 case ActionType.Click when action.Committing:
                     if (PostChangesAccount) _account = "other_account";

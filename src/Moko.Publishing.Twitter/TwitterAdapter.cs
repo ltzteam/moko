@@ -79,7 +79,10 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         var data = new JsonObject
         {
             ["draft_id"] = draft.Id,
-            ["body"] = draft.Body,
+            ["body"] = text_body(draft.Body),
+            ["tags"] = new JsonArray(draft.Tags.Select(tag => (JsonNode)TwitterText.CleanTag(tag)).ToArray()),
+            ["tag_index"] = 0,
+            ["filled_body"] = text_body(draft.Body),
             ["text"] = text,
             ["assets"] = new JsonArray(draft.AssetIds.Select(path => (JsonNode)path).ToArray()),
             ["upload_index"] = 0,
@@ -153,9 +156,18 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
             case "upload_settle": return UploadSettle(state, observation);
             case "body": return BodyDecision(state, observation);
             case "body_verify":
-                return SameBodyText(Field(observation, "twitter.body")?.Value, TargetText(state))
-                    ? Act(state, "review", Wait(0))
-                    : WaitOr(state, "body_verify", 500, 60, "正文粘贴后 30 秒内未回读到预期内容");
+                if (SameBodyText(Field(observation, "twitter.body")?.Value, Text(state, "body")))
+                {
+                    state.Data["filled_body"] = Text(state, "body");
+                    state.Data["tag_index"] = 0UL;
+                    return ContinueAfterBody(state);
+                }
+                return WaitOr(state, "body_verify", 500, 60, "正文粘贴后 30 秒内未回读到预期内容");
+            case "topic_start": return TopicStart(state, observation);
+            case "topic_chars": return TopicChars(state, observation);
+            case "topic_wait_candidates": return TopicWaitCandidates(state, observation);
+            case "topic_verify": return TopicVerify(state, observation);
+            case "topic_plain_verify": return TopicPlainVerify(state, observation);
             case "review": return Review(state, observation);
             case "confirm":
                 {
@@ -214,14 +226,36 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         }
 
         var existing = Field(observation, "twitter.body")?.Value ?? "";
-        if (!string.IsNullOrWhiteSpace(existing) && !SameBodyText(existing, TargetText(state)))
-        {
-            return Human(state, "发布页面已有其他内容，未覆盖");
-        }
-
+        var bodyOnly = Text(state, "body");
+        var tags = Strings(state, "tags");
         state.Data["upload_index"] = uploadedCount;
         state.Data["attempts"] = 0;
-        return Act(state, "upload", Wait(0));
+
+        var resumeStep = Text(state, "resume_step");
+        var resumeFilled = resume?["filled_body"]?.GetValue<string>();
+        var resumeTagIndex = resume is null ? -1L : (long)NodeNumber(resume, "tag_index");
+        if (IsTopicStep(resumeStep) && resumeFilled is { Length: > 0 } &&
+            resumeTagIndex >= 0 && resumeTagIndex <= tags.Count && SameBodyText(existing, resumeFilled))
+        {
+            state.Data["filled_body"] = resumeFilled;
+            state.Data["tag_index"] = (ulong)resumeTagIndex;
+            return Act(state, "upload", Wait(0));
+        }
+
+        if (string.IsNullOrWhiteSpace(existing) || SameBodyText(existing, bodyOnly))
+        {
+            state.Data["tag_index"] = 0UL;
+            state.Data["filled_body"] = bodyOnly;
+            return Act(state, "upload", Wait(0));
+        }
+        if (SameBodyText(existing, TwitterText.BuildText(bodyOnly, tags)))
+        {
+            // 页面已有完整正文和所有话题文本时，不重复添加话题。
+            state.Data["tag_index"] = (ulong)tags.Count;
+            state.Data["filled_body"] = existing;
+            return Act(state, "upload", Wait(0));
+        }
+        return Human(state, "发布页面已有其他内容，未覆盖");
     }
 
     private static AdapterDecision UploadDecision(AdapterState state, Observation observation)
@@ -270,11 +304,160 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
     private static AdapterDecision BodyDecision(AdapterState state, Observation observation)
     {
         var field = RequiredField(observation, "twitter.body");
-        var expected = TargetText(state);
+        var bodyOnly = Text(state, "body");
         var current = field.Value ?? "";
-        if (SameBodyText(current, expected)) return Act(state, "review", Wait(0));
+        var filled = state.Data["filled_body"]?.GetValue<string>() ?? bodyOnly;
+        if (SameBodyText(current, filled)) return ContinueAfterBody(state);
+        if (SameBodyText(current, bodyOnly))
+        {
+            state.Data["filled_body"] = bodyOnly;
+            return ContinueAfterBody(state);
+        }
         if (!string.IsNullOrWhiteSpace(current)) return Human(state, "正文已有其他内容，未覆盖");
-        return Act(state, "body_verify", new BrowserAction { Kind = ActionType.PasteText, Target = "twitter.body", Text = expected });
+        return Act(state, "body_verify", new BrowserAction { Kind = ActionType.PasteText, Target = "twitter.body", Text = bodyOnly });
+    }
+
+    private static AdapterDecision ContinueAfterBody(AdapterState state)
+    {
+        var tags = Strings(state, "tags");
+        return Number(state, "tag_index") >= (ulong)tags.Count
+            ? Act(state, "review", Wait(250))
+            : Act(state, "topic_start", Wait(250));
+    }
+
+    private static AdapterDecision TopicStart(AdapterState state, Observation observation)
+    {
+        var tags = Strings(state, "tags");
+        if (Number(state, "tag_index") >= (ulong)tags.Count) return Act(state, "review", Wait(300));
+        var editor = RequiredField(observation, "twitter.body");
+        if (!editor.Focused || !editor.CaretAtEnd)
+        {
+            if (Number(state, "end_click_count") == 0)
+            {
+                state.Data["end_click_count"] = 1UL;
+                return Act(state, "topic_start", new BrowserAction { Kind = ActionType.Click, Target = "twitter.body" });
+            }
+            if (Number(state, "end_key_count") == 0)
+            {
+                state.Data["end_key_count"] = 1UL;
+                return Act(state, "topic_start", new BrowserAction { Kind = ActionType.KeyPress, Key = "MoveToEnd" });
+            }
+            return Human(state, "无法确认正文末尾光标位置，停止添加话题");
+        }
+        var current = editor.Value ?? "";
+        if (current.Length > 0 && !char.IsWhiteSpace(current[^1]))
+        {
+            if (Number(state, "sep_count") >= 2) return Human(state, "话题之间的空格分隔未写入");
+            state.Data["sep_count"] = Number(state, "sep_count") + 1;
+            return Act(state, "topic_start", new BrowserAction { Kind = ActionType.InsertText, Text = " " });
+        }
+        var tag = TwitterText.CleanTag(tags[(int)Number(state, "tag_index")]);
+        var runes = tag.EnumerateRunes().Select(r => (JsonNode)r.ToString()).ToArray();
+        state.Data["topic_input_base"] = current;
+        state.Data["topic_runes"] = new JsonArray(runes);
+        state.Data["char_index"] = 0UL;
+        // 先单独输入 #，进入 topic_chars 后再逐字符输入话题名称。
+        return Act(state, "topic_chars", new BrowserAction { Kind = ActionType.InsertText, Text = "#" });
+    }
+
+    private static AdapterDecision TopicChars(AdapterState state, Observation observation)
+    {
+        var runes = Strings(state, "topic_runes");
+        var charIndex = (int)Number(state, "char_index");
+        var editor = RequiredField(observation, "twitter.body");
+        if (charIndex >= runes.Count) return Act(state, "topic_wait_candidates", Wait(300));
+
+        var expectedSoFar = Text(state, "topic_input_base") + "#" + string.Concat(runes.Take(charIndex));
+        if (!editor.Focused || !editor.CaretAtEnd ||
+            !string.Equals(CollapseSpaces(editor.Value), CollapseSpaces(expectedSoFar), StringComparison.Ordinal))
+        {
+            return Human(state, "话题输入过程中正文或光标发生变化，已停止");
+        }
+        state.Data["char_index"] = (ulong)(charIndex + 1);
+        return Act(state, "topic_chars", new BrowserAction { Kind = ActionType.InsertText, Text = runes[charIndex] });
+    }
+
+    private static AdapterDecision TopicWaitCandidates(AdapterState state, Observation observation)
+    {
+        var editor = RequiredField(observation, "twitter.body");
+        var candidates = SafeNodes(observation, "twitter.topic_candidate", true)
+            .Where(node => !string.IsNullOrWhiteSpace(node.Text))
+            .OrderBy(node => node.Bounds.Y).ThenBy(node => node.Bounds.X).ToArray();
+        var tag = TwitterText.CleanTag(Strings(state, "tags")[(int)Number(state, "tag_index")]);
+        var expectedFull = Text(state, "topic_input_base") + "#" + tag;
+
+        if (candidates.Length > 0)
+        {
+            if (!string.Equals(CollapseSpaces(editor.Value), CollapseSpaces(expectedFull), StringComparison.Ordinal))
+            {
+                return Human(state, "点选候选前话题输入已变化，停止点选");
+            }
+            var first = candidates[0];
+            var target = IndexedTarget(observation, "twitter.topic_candidate", first);
+            if (target is null) return Human(state, "首个话题候选缺少可操作目标索引");
+            var label = FirstToken(first.Text ?? "").TrimEnd(',', '.', '，', '。', ')', '）');
+            state.Data["selected_tag_token"] = label.Length > 0 ? (label.StartsWith('#') ? label : "#" + label) : "";
+            return Act(state, "topic_verify", new BrowserAction { Kind = ActionType.Click, Target = target, TimeoutMs = 60_000 });
+        }
+
+        var attempts = Number(state, "attempts");
+        if (attempts >= 25)
+        {
+            // 约 10 秒仍无候选（如全新冷门话题）：只在文本仍是原样 #tag 时补一个空格收尾，绝不删除或重试。
+            if (!string.Equals(CollapseSpaces(editor.Value), CollapseSpaces(expectedFull), StringComparison.Ordinal))
+            {
+                return Human(state, "话题候选超时且当前输入已变化，未执行任何删除或覆盖操作");
+            }
+            return Act(state, "topic_plain_verify", new BrowserAction { Kind = ActionType.InsertText, Text = " " });
+        }
+        state.Data["attempts"] = attempts + 1;
+        return Act(state, "topic_wait_candidates", Wait(400));
+    }
+
+    private static AdapterDecision TopicVerify(AdapterState state, Observation observation)
+    {
+        var editor = RequiredField(observation, "twitter.body");
+        var normCurrent = CollapseSpaces(editor.Value);
+        var normBase = CollapseSpaces(Text(state, "topic_input_base"));
+        if (!normCurrent.StartsWith(normBase, StringComparison.Ordinal))
+        {
+            return Human(state, "点选话题候选后原正文前缀发生变化，停止操作");
+        }
+        var remainder = normCurrent[normBase.Length..].TrimStart();
+        var token = FirstToken(remainder);
+        var expectedToken = Text(state, "selected_tag_token");
+        var popupOpen = SafeNodes(observation, "twitter.topic_candidate", true).Count > 0;
+        var tokenMatchesLabel = expectedToken.Length == 0 || token.Equals(expectedToken, StringComparison.OrdinalIgnoreCase);
+        if (token.StartsWith('#') && token.Length >= 2 && tokenMatchesLabel && !popupOpen)
+        {
+            return AdvanceTopic(state, editor.Value ?? "");
+        }
+        return WaitOr(state, "topic_verify", 400, 20, "点选话题候选后未能确认标签写入且候选弹窗未关闭");
+    }
+
+    private static AdapterDecision TopicPlainVerify(AdapterState state, Observation observation)
+    {
+        var editor = RequiredField(observation, "twitter.body");
+        var normCurrent = CollapseSpaces(editor.Value);
+        var tag = TwitterText.CleanTag(Strings(state, "tags")[(int)Number(state, "tag_index")]);
+        var normExpected = CollapseSpaces(Text(state, "topic_input_base") + "#" + tag);
+        var popupOpen = SafeNodes(observation, "twitter.topic_candidate", true).Count > 0;
+        if (normCurrent.Equals(normExpected, StringComparison.Ordinal) && !popupOpen)
+        {
+            return AdvanceTopic(state, editor.Value ?? "");
+        }
+        return WaitOr(state, "topic_plain_verify", 400, 15, "补空格收尾后未回读到预期话题文本");
+    }
+
+    private static AdapterDecision AdvanceTopic(AdapterState state, string currentValue)
+    {
+        state.Data["filled_body"] = currentValue;
+        state.Data["tag_index"] = Number(state, "tag_index") + 1;
+        state.Data["end_click_count"] = 0UL;
+        state.Data["end_key_count"] = 0UL;
+        state.Data["sep_count"] = 0UL;
+        state.Data["attempts"] = 0UL;
+        return ContinueAfterBody(state);
     }
 
     private static AdapterDecision Review(AdapterState state, Observation observation)
@@ -293,8 +476,13 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         if (Uploading(state, observation)) return WaitOr(state, "review", 500, 120, "图片处理超过 60 秒仍未完成，暂不能提交");
 
         var body = RequiredReadback(observation, "twitter.body").Value ?? "";
-        if (!SameBodyText(body, TargetText(state))) return Human(state, "提交前正文与填写结果不符");
-        if (TwitterText.WeightedLength(TargetText(state)) > TwitterText.MaxWeightedLength) return Human(state, "提交前正文超过 280 字符限制");
+        var expectedBody = state.Data["filled_body"]?.GetValue<string>() ?? Text(state, "body");
+        if (!SameBodyText(body, expectedBody)) return Human(state, "提交前正文与填写结果不符");
+        if (TwitterText.WeightedLength(expectedBody) > TwitterText.MaxWeightedLength) return Human(state, "提交前正文超过 280 字符限制");
+        if (SafeNodes(observation, "twitter.topic_candidate", true).Count > 0)
+        {
+            return WaitOr(state, "review", 500, 20, "话题候选弹窗未关闭，暂不提交");
+        }
         if (PreviewCount(observation) != Strings(state, "assets").Count) return Human(state, "提交前图片数量不符");
 
         var post = Unique(observation, "twitter.post", true);
@@ -497,7 +685,25 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         return AdapterDecision.Act(state, action);
     }
 
-    private static string TargetText(AdapterState state) => state.Data["text"]?.GetValue<string>() ?? Text(state, "body");
+    private static string text_body(string? body) => (body ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Trim();
+    private static bool IsTopicStep(string step) => step.StartsWith("topic_", StringComparison.Ordinal);
+    private static string FirstToken(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+
+    private static string CollapseSpaces(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        var sb = new System.Text.StringBuilder(value.Length);
+        var inWs = false;
+        foreach (var ch in value)
+        {
+            if (char.IsWhiteSpace(ch) || ch is '\u00A0' or '\uFEFF')
+            {
+                if (!inWs && sb.Length > 0) { sb.Append(' '); inWs = true; }
+            }
+            else { sb.Append(ch); inWs = false; }
+        }
+        return sb.ToString().TrimEnd();
+    }
     private static IReadOnlyList<string> Strings(AdapterState state, string key) => state.Data[key]?.AsArray().Select(node => node?.GetValue<string>() ?? "").ToArray() ?? [];
     private static bool SameBodyText(string? actual, string? expected) =>
         NormalizeBodyWhitespace(actual) == NormalizeBodyWhitespace(expected);
