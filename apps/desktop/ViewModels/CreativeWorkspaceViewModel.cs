@@ -45,6 +45,37 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     }
 
     public event Action? SettingsRequested;
+    public event Action? FocusComposerRequested;
+
+    public void RequestComposerFocus() => FocusComposerRequested?.Invoke();
+
+    public bool HasPendingAttachments => PendingAttachmentText.Length > 0;
+    public bool HasStatusMessage => !string.IsNullOrWhiteSpace(StatusMessage);
+    public bool IsStatusBannerVisible => HasStatusMessage && StatusKind != "info";
+    public bool IsStatusInfoVisible => HasStatusMessage && StatusKind == "info";
+    public bool IsStatusError => StatusKind == "error";
+    public bool IsStatusWarning => StatusKind == "warning";
+
+    partial void OnStatusMessageChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasStatusMessage));
+        OnPropertyChanged(nameof(IsStatusBannerVisible));
+        OnPropertyChanged(nameof(IsStatusInfoVisible));
+    }
+
+    partial void OnStatusKindChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsStatusBannerVisible));
+        OnPropertyChanged(nameof(IsStatusInfoVisible));
+        OnPropertyChanged(nameof(IsStatusError));
+        OnPropertyChanged(nameof(IsStatusWarning));
+    }
+
+    private void SetStatus(string text, string kind = "info")
+    {
+        StatusKind = kind;
+        StatusMessage = text;
+    }
 
     public ObservableCollection<SessionItemViewModel> Sessions { get; } = [];
     public ObservableCollection<MessageItemViewModel> Messages { get; } = [];
@@ -59,7 +90,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [ObservableProperty] private bool _previewIsCover;
     [ObservableProperty] private bool _historyCollapsed;
     [ObservableProperty] private string _composer = "";
-    [ObservableProperty] private string _statusMessage = "可以讨论选题，也可以直接让助手写一篇笔记。";
+    [ObservableProperty] private string _statusMessage = "";
+    [ObservableProperty] private string _statusKind = "info";
     [ObservableProperty] private string _saveStatus = "";
     [ObservableProperty] private string _editorTitle = "";
     [ObservableProperty] private string _editorBody = "";
@@ -107,6 +139,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         if (!await CanLeaveAsync("新建对话")) return;
         ClearWorkspace();
         RefreshSessions();
+        SetStatus("");
+        RequestComposerFocus();
     }
 
     [RelayCommand]
@@ -123,9 +157,10 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         var session = _store.GetSession(sessionId);
         CurrentTitle = session?.Title ?? "未命名对话";
         Messages.Clear();
-        foreach (var message in _store.ListMessages(sessionId)) Messages.Add(ToItem(message));
+        await LoadMessagesAsync(sessionId);
         ApplyDraft(_store.GetDraftBySession(sessionId), true);
-        StatusMessage = "已恢复本地创作。";
+        SetStatus("");
+        RequestComposerFocus();
     }
 
     [RelayCommand]
@@ -136,7 +171,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         var text = Composer;
         var request = new AgentRequest(CurrentSessionId, text, _references.ToArray(), _pendingAssets.Select(asset => asset.Id).ToArray());
         Busy = true;
-        StatusMessage = "助手正在思考…";
+        SetStatus("");
         Composer = "";
         _turnCancellation = new CancellationTokenSource();
         try
@@ -145,12 +180,12 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             _references.Clear();
             _pendingAssets.Clear();
             UpdatePendingAttachments();
-            StatusMessage = "创作与对话已保存在本机。";
+            SetStatus("创作与对话已保存在本机。");
         }
         catch (Exception error)
         {
             if (string.IsNullOrWhiteSpace(Composer)) Composer = text;
-            StatusMessage = error.Message;
+            SetStatus(error.Message, "error");
         }
         finally
         {
@@ -158,6 +193,34 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             _turnCancellation?.Dispose();
             _turnCancellation = null;
             if (CurrentSessionId is { } id) await LoadMessagesAsync(id);
+            RefreshSessions();
+        }
+    }
+
+    private async Task RetryMessageAsync()
+    {
+        if (Busy || CurrentSessionId is not { } sessionId) return;
+        if (!await SaveNowAsync()) return;
+        Busy = true;
+        SetStatus("");
+        _turnCancellation = new CancellationTokenSource();
+        try
+        {
+            await _agent.RetryAsync(sessionId, OnAgentEventAsync, _turnCancellation.Token);
+            _references.Clear();
+            _pendingAssets.Clear();
+            UpdatePendingAttachments();
+        }
+        catch (Exception error)
+        {
+            SetStatus(error.Message, "error");
+        }
+        finally
+        {
+            Busy = false;
+            _turnCancellation?.Dispose();
+            _turnCancellation = null;
+            await LoadMessagesAsync(sessionId);
             RefreshSessions();
         }
     }
@@ -198,7 +261,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
                     _pendingAssets.Add(await _assetStorage.ImportAsync(path, CancellationToken.None));
                 }
             }
-            catch (Exception error) { StatusMessage = error.Message; }
+            catch (Exception error) { SetStatus(error.Message, "error"); }
         }
         UpdatePendingAttachments();
     }
@@ -216,7 +279,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
                 if (_references.Sum(item => item.Text.Length) + text.Length > 24 * 1024) throw new InvalidOperationException("参考文档合计不能超过 24 KB");
                 _references.Add(new ReferenceAttachment(Path.GetFileName(path), text));
             }
-            catch (Exception error) { StatusMessage = $"无法读取 {Path.GetFileName(path)}：{error.Message}"; }
+            catch (Exception error) { SetStatus($"无法读取 {Path.GetFileName(path)}：{error.Message}", "error"); }
         }
         UpdatePendingAttachments();
     }
@@ -521,7 +584,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     {
         if (Busy)
         {
-            StatusMessage = "请等待当前创作完成，或先停止。";
+            SetStatus("请等待当前创作完成，或先按 Esc / 点击停止。", "warning");
             return false;
         }
         if (!await SaveNowAsync()) return false;
@@ -547,7 +610,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         _references.Clear();
         _pendingAssets.Clear();
         UpdatePendingAttachments();
-        StatusMessage = "可以讨论选题，也可以直接让助手写一篇笔记。";
+        SetStatus("");
     }
 
     private void RefreshSessions()
@@ -558,26 +621,51 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
 
     private Task LoadMessagesAsync(Guid sessionId)
     {
-        Messages.Clear();
-        foreach (var message in _store.ListMessages(sessionId)) Messages.Add(ToItem(message));
+        var items = _store.ListMessages(sessionId).Where(m => m.Role != ChatRole.Tool).Select(ToItem).ToList();
+        for (var index = 0; index < items.Count; index++)
+        {
+            var next = items[index];
+            if (index < Messages.Count)
+            {
+                var current = Messages[index];
+                current.Content = next.Content;
+                current.Status = next.Status;
+            }
+            else
+            {
+                Messages.Add(next);
+            }
+        }
+        while (Messages.Count > items.Count) Messages.RemoveAt(Messages.Count - 1);
         return Task.CompletedTask;
     }
 
     private void UpsertStreamingMessage(string text)
     {
         var last = Messages.LastOrDefault();
-        if (last is null || last.IsUser) Messages.Add(new MessageItemViewModel(Guid.Empty, text, false, "助手", "生成中"));
-        else Messages[^1] = last with { Content = text, Status = "生成中" };
+        if (last is null || last.IsUser)
+        {
+            Messages.Add(new MessageItemViewModel(Guid.Empty, text, false, "Moko", "生成中", RetryMessageAsync));
+        }
+        else
+        {
+            last.Content = text;
+            last.Status = "生成中";
+        }
     }
 
-    private static MessageItemViewModel ToItem(ChatMessage message) => new(
-        message.Id, message.Content, message.Role == ChatRole.User, message.Role == ChatRole.User ? "你" : "助手",
-        message.Status switch { MessageStatus.Failed => "失败", MessageStatus.Stopped => "已停止", MessageStatus.Streaming => "生成中", _ => "" });
+    private MessageItemViewModel ToItem(ChatMessage message)
+    {
+        var status = message.Status switch { MessageStatus.Failed => "失败", MessageStatus.Stopped => "已停止", MessageStatus.Streaming => "生成中", _ => "" };
+        var canRetry = message.Role == ChatRole.Assistant && message.Status is MessageStatus.Failed or MessageStatus.Stopped;
+        return new MessageItemViewModel(message.Id, message.Content, message.Role == ChatRole.User, message.Role == ChatRole.User ? "你" : "Moko", status, canRetry ? RetryMessageAsync : null);
+    }
 
     private void UpdatePendingAttachments()
     {
         var parts = _references.Select(item => item.FileName).Concat(_pendingAssets.Select(item => item.OriginalName)).ToArray();
         PendingAttachmentText = parts.Length == 0 ? "" : "待发送：" + string.Join(" · ", parts);
+        OnPropertyChanged(nameof(HasPendingAttachments));
     }
 
     public void Dispose()

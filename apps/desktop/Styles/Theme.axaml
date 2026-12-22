@@ -227,6 +227,15 @@
   <Style Selector="Border.status.neutral">
     <Setter Property="Background" Value="{StaticResource PaperBrush}" />
   </Style>
+  <Style Selector="Border.status.error TextBlock.status-text">
+    <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+  </Style>
+  <Style Selector="Border.status.warning TextBlock.status-text">
+    <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+  </Style>
+  <Style Selector="Border.message-user">
+    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
+  </Style>
   <Style Selector="Border.status.success">
     <Setter Property="Background" Value="{StaticResource SuccessBackgroundBrush}" />
   </Style>

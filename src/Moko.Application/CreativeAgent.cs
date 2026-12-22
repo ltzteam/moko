@@ -19,20 +19,58 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
         if (isNew) await onEvent(new AgentEvent(AgentEventType.SessionCreated, session.Id)).ConfigureAwait(false);
 
         var userText = BuildUserText(request);
-        store.AppendMessage(session.Id, ChatRole.User, request.Text, JsonSerializer.Serialize(new { references = request.References.Select(item => item.FileName).ToArray(), model_text = userText }), MessageStatus.Complete);
+        store.AppendMessage(session.Id, ChatRole.User, request.Text, JsonSerializer.Serialize(new
+        {
+            references = request.References.Select(item => item.FileName).ToArray(),
+            model_text = userText,
+            asset_ids = request.AllowedAssetIds,
+        }), MessageStatus.Complete);
         var assistant = store.AppendMessage(session.Id, ChatRole.Assistant, "", "{}", MessageStatus.Streaming);
-        var messages = store.ListMessages(session.Id)
-            .Where(message => message.Id != assistant.Id && message.Role != ChatRole.Tool && message.Status == MessageStatus.Complete)
-            .Select(message => new ModelMessage(message.Role == ChatRole.User ? "user" : "assistant", ModelText(message)))
-            .ToList();
-        var tools = new CreativeTools(store, creations, session.Id, request.AllowedAssetIds.Concat(store.GetDraftBySession(session.Id)?.Content.AssetIds ?? []).ToHashSet());
+        var history = BuildModelMessages(session.Id, assistant.Id);
+        var toolAssets = request.AllowedAssetIds.Concat(store.GetDraftBySession(session.Id)?.Content.AssetIds ?? []).ToHashSet();
+        return await RunLoopAsync(session, assistant, history, toolAssets, onEvent, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<AgentTurnResult> RetryAsync(Guid sessionId, Func<AgentEvent, Task> onEvent, CancellationToken cancellationToken)
+    {
+        var session = store.GetSession(sessionId) ?? throw new InvalidOperationException("对话不存在");
+        var all = store.ListMessages(sessionId);
+        var failed = all.LastOrDefault(m => m.Role == ChatRole.Assistant && m.Status is MessageStatus.Failed or MessageStatus.Stopped)
+            ?? throw new InvalidOperationException("没有可重试的失败回复");
+        if (!ReferenceEquals(all[^1], failed) && all[^1].Id != failed.Id)
+            throw new InvalidOperationException("只能重试最近一条未成功的回复");
+
+        var failedIndex = all.ToList().FindIndex(m => m.Id == failed.Id);
+        var priorUser = all.Take(failedIndex).LastOrDefault(m => m.Role == ChatRole.User)
+            ?? throw new InvalidOperationException("找不到这条回复对应的用户消息");
+
+        var toolAssets = ReadAssetIds(priorUser.ContentJson);
+        foreach (var id in store.GetDraftBySession(sessionId)?.Content.AssetIds ?? []) toolAssets.Add(id);
+
+        var assistant = store.UpdateMessage(failed.Id, "", "{}", MessageStatus.Streaming);
+        await onEvent(new AgentEvent(AgentEventType.AssistantUpdated, session.Id, "")).ConfigureAwait(false);
+        var history = BuildModelMessages(sessionId, assistant.Id);
+        return await RunLoopAsync(session, assistant, history, toolAssets, onEvent, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<AgentTurnResult> RunLoopAsync(
+        CreativeSession session,
+        ChatMessage assistant,
+        List<ModelMessage> messages,
+        HashSet<Guid> toolAssetIds,
+        Func<AgentEvent, Task> onEvent,
+        CancellationToken cancellationToken)
+    {
+        var tools = new CreativeTools(store, creations, session.Id, toolAssetIds);
         var response = new StringBuilder();
+        var pendingRound = new StringBuilder();
 
         try
         {
             for (var round = 0; round < MaxToolRounds; round++)
             {
-                var roundText = new StringBuilder();
+                var roundText = pendingRound;
+                roundText.Clear();
                 var calls = new List<ModelToolCall>();
                 var modelRequest = new ChatModelRequest("claude-opus-5-5", BuildSystemPrompt(session.Id), messages, CreativeTools.Definitions);
                 await foreach (var item in model.StreamAsync(modelRequest, cancellationToken).ConfigureAwait(false))
@@ -62,11 +100,11 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
                 }
 
                 messages.Add(new ModelMessage("assistant", roundText.ToString(), calls));
+                roundText.Clear();
                 foreach (var call in calls)
                 {
                     var result = await tools.ExecuteAsync(call, cancellationToken).ConfigureAwait(false);
-                    messages.Add(new ModelMessage("user", "", ToolCallId: call.Id, ToolName: call.Name));
-                    messages[^1] = messages[^1] with { Text = result };
+                    messages.Add(new ModelMessage("user", result, ToolCallId: call.Id, ToolName: call.Name));
                     if (call.Name is "create_draft" or "update_draft" or "set_draft_assets")
                     {
                         var draft = store.GetDraftBySession(session.Id);
@@ -90,11 +128,33 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
             await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content)).ConfigureAwait(false);
             return new AgentTurnResult(session.Id, assistant);
         }
-        catch
+        catch (Exception error)
         {
-            store.UpdateMessage(assistant.Id, response.ToString(), "{}", MessageStatus.Failed);
+            var partial = response.ToString() + pendingRound;
+            var failureText = string.IsNullOrWhiteSpace(partial)
+                ? $"生成失败：{error.Message}"
+                : $"{partial}\n\n生成失败：{error.Message}";
+            assistant = store.UpdateMessage(assistant.Id, failureText, "{}", MessageStatus.Failed);
+            await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content)).ConfigureAwait(false);
             throw;
         }
+    }
+
+    private List<ModelMessage> BuildModelMessages(Guid sessionId, Guid excludeMessageId) => store.ListMessages(sessionId)
+        .Where(message => message.Id != excludeMessageId && message.Role != ChatRole.Tool && message.Status == MessageStatus.Complete)
+        .Select(message => new ModelMessage(message.Role == ChatRole.User ? "user" : "assistant", ModelText(message)))
+        .ToList();
+
+    private static HashSet<Guid> ReadAssetIds(string contentJson)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(contentJson);
+            if (document.RootElement.TryGetProperty("asset_ids", out var array) && array.ValueKind == JsonValueKind.Array)
+                return array.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => Guid.Parse(item.GetString()!)).ToHashSet();
+        }
+        catch (Exception) { }
+        return [];
     }
 
     private string BuildSystemPrompt(Guid sessionId)

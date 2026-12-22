@@ -28,7 +28,41 @@ public sealed partial class AssetItemViewModel : ViewModelBase
     public AsyncRelayCommand RemoveCommand { get; }
 }
 
-public sealed record MessageItemViewModel(Guid Id, string Content, bool IsUser, string RoleLabel, string Status);
+public sealed partial class MessageItemViewModel : ViewModelBase
+{
+    private readonly Func<Task>? _retry;
+
+    public MessageItemViewModel(Guid id, string content, bool isUser, string roleLabel, string status, Func<Task>? retry = null)
+    {
+        Id = id;
+        _content = content;
+        IsUser = isUser;
+        RoleLabel = roleLabel;
+        _status = status;
+        _retry = retry;
+        RetryCommand = new AsyncRelayCommand(async () => { if (_retry is not null) await _retry(); }, () => CanRetry);
+    }
+
+    public Guid Id { get; }
+    public bool IsUser { get; }
+    public string RoleLabel { get; }
+    [ObservableProperty] private string _content;
+    [ObservableProperty] private string _status;
+
+    public bool HasStatus => !string.IsNullOrWhiteSpace(Status);
+    public bool HasContent => Content.Length > 0;
+    public bool CanRetry => _retry is not null && Status is "失败" or "已停止";
+    public IAsyncRelayCommand RetryCommand { get; }
+
+    partial void OnContentChanged(string value) => OnPropertyChanged(nameof(HasContent));
+
+    partial void OnStatusChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasStatus));
+        OnPropertyChanged(nameof(CanRetry));
+        RetryCommand.NotifyCanExecuteChanged();
+    }
+}
 
 public sealed record SessionItemViewModel(CreativeSessionSummary Summary, AsyncRelayCommand OpenCommand)
 {

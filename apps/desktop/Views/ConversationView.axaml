@@ -2,41 +2,63 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:Moko.Desktop.Views"
              x:Class="Moko.Desktop.Views.ConversationView">
-  <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" Margin="24">
-    <StackPanel IsVisible="{Binding IsStarting}" HorizontalAlignment="Center" Margin="0,80,0,24" Spacing="16">
+  <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" Margin="24" MaxWidth="920" HorizontalAlignment="Center">
+    <StackPanel IsVisible="{Binding IsStarting}" HorizontalAlignment="Center" Margin="0,56,0,24" Spacing="16">
       <Border Width="58" Height="58" CornerRadius="19" Background="{StaticResource ForestBrush}" HorizontalAlignment="Center">
         <TextBlock Text="M" Foreground="{StaticResource BrightBrush}" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
       </Border>
       <TextBlock Text="今天想做点什么？" Classes="h1" HorizontalAlignment="Center" />
       <TextBlock Text="讨论选题、整理资料，或一起打磨一篇小红书笔记。" Classes="secondary" FontSize="14" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
     </StackPanel>
-    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
-      <StackPanel Spacing="16">
-        <ItemsControl ItemsSource="{Binding Messages}">
+
+    <Panel Grid.Row="1">
+      <ScrollViewer x:Name="MessagesScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
+        <ItemsControl x:Name="MessagesItems" ItemsSource="{Binding Messages}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <Border Classes="card" Classes.user="{Binding IsUser}" Padding="16" Margin="0,0,0,10" MaxWidth="680">
-                <StackPanel Spacing="8">
+              <Grid Margin="0,0,0,16">
+                <Border Classes="message-user" IsVisible="{Binding IsUser}" HorizontalAlignment="Right" MaxWidth="540" Padding="14,11" CornerRadius="14">
+                  <TextBlock Text="{Binding Content}" FontSize="14" LineHeight="23" TextWrapping="Wrap" />
+                </Border>
+
+                <StackPanel IsVisible="{Binding !IsUser}" HorizontalAlignment="Left" Spacing="8" MaxWidth="820">
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Border Width="24" Height="24" CornerRadius="8" Background="{StaticResource SelectedBrush}">
-                      <TextBlock Text="{Binding RoleLabel}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Border Width="22" Height="22" CornerRadius="6" Background="{StaticResource AccentBrush}">
+                      <TextBlock Text="M" FontSize="11" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <TextBlock Text="{Binding RoleLabel}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding Status}" Classes="secondary" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Status}" Classes="caption" VerticalAlignment="Center" IsVisible="{Binding HasStatus}" />
                   </StackPanel>
-                  <TextBlock Text="{Binding Content}" FontSize="15" LineHeight="26" TextWrapping="Wrap" />
+                  <views:MarkdownView Text="{Binding Content}" IsVisible="{Binding HasContent}" />
+                  <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding CanRetry}">
+                    <Button Content="重试这条回复" Classes="small" Command="{Binding RetryCommand}" />
+                    <TextBlock Text="基于最近的输入重新生成" Classes="caption" VerticalAlignment="Center" />
+                  </StackPanel>
                 </StackPanel>
-              </Border>
+              </Grid>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <views:PublishNodeView DataContext="{Binding PublishNode}" IsVisible="{Binding $parent[StackPanel].DataContext.HasInlinePublishNode}" />
-      </StackPanel>
-    </ScrollViewer>
-    <TextBlock Grid.Row="2" Text="{Binding PendingAttachmentText}" Classes="secondary" TextWrapping="Wrap" Margin="0,8,0,0" />
-    <Border Grid.Row="3" Classes="card composer" Padding="14" Margin="0,14,0,0">
-      <StackPanel Spacing="10">
-        <TextBox Text="{Binding Composer}" Watermark="输入想法、写作要求，或粘贴已有文案…" AcceptsReturn="True" MinHeight="76" MaxHeight="170" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" />
+      </ScrollViewer>
+
+      <Button x:Name="BackToBottomButton" Content="↓ 回到底部" Classes="small" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+              Margin="0,0,0,14" IsVisible="False" Click="BackToBottom_Click" />
+    </Panel>
+
+    <StackPanel Grid.Row="2" Spacing="6" Margin="0,6,0,0">
+      <TextBlock Text="{Binding PendingAttachmentText}" Classes="secondary" TextWrapping="Wrap" IsVisible="{Binding HasPendingAttachments}" />
+      <TextBlock Text="助手正在思考…" Classes="caption" IsVisible="{Binding Busy}" />
+      <Border Classes="status neutral error-status" Classes.error="{Binding IsStatusError}" Classes.warning="{Binding IsStatusWarning}" Padding="10,8" CornerRadius="8" IsVisible="{Binding IsStatusBannerVisible}">
+        <TextBlock Text="{Binding StatusMessage}" Classes="status-text" FontSize="12" TextWrapping="Wrap" />
+      </Border>
+      <TextBlock Text="{Binding StatusMessage}" Classes="caption" IsVisible="{Binding IsStatusInfoVisible}" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <Border Grid.Row="3" Classes="card composer" Padding="14,10" Margin="0,8,0,0">
+      <StackPanel Spacing="8">
+        <TextBox x:Name="ComposerBox" Text="{Binding Composer}" Watermark="输入想法、写作要求，或粘贴已有文案…（Enter 发送，Shift+Enter 换行）"
+                 AcceptsReturn="True" MinHeight="68" MaxHeight="170" TextWrapping="Wrap"
+                 BorderThickness="0" Background="Transparent" />
         <Grid ColumnDefinitions="*,Auto">
           <WrapPanel>
             <Button Content="图片" Classes="small" Command="{Binding AddImagesCommand}" Margin="0,0,6,4" />
@@ -50,6 +72,7 @@
         </Grid>
       </StackPanel>
     </Border>
-    <TextBlock Grid.Row="4" Text="{Binding StatusMessage}" Classes="secondary" TextWrapping="Wrap" Margin="0,9,0,0" />
+
+    <TextBlock Grid.Row="4" Text="Enter 发送 · Shift+Enter 换行 · ⌘L 聚焦 · ⌘N 新建对话 · Esc 停止" Classes="caption" Margin="2,6,0,0" />
   </Grid>
 </UserControl>

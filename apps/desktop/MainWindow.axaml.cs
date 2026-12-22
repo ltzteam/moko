@@ -11,16 +11,48 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         AvaloniaXamlLoader.Load(this);
+        Opened += (_, _) =>
+        {
+            if (DataContext is MainViewModel main) main.Creative.RequestComposerFocus();
+        };
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && DataContext is MainViewModel main && main.Creative.ManualPublishOpen)
+        if (DataContext is MainViewModel main)
         {
-            main.Creative.PublishNode?.CancelCommand.Execute(null);
-            e.Handled = true;
-            return;
+            if (e.Key == Key.Escape && main.Creative.ManualPublishOpen)
+            {
+                main.Creative.PublishNode?.CancelCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
+            var commandModifier = (e.KeyModifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0;
+            if (commandModifier && e.Key == Key.N)
+            {
+                if (!main.IsCreative) main.NavigateCommand.Execute(AppPage.Creative);
+                main.Creative.NewConversationCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
+            if (commandModifier && e.Key == Key.L)
+            {
+                if (!main.IsCreative) main.NavigateCommand.Execute(AppPage.Creative);
+                main.Creative.RequestComposerFocus();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.Escape && main.IsCreative && main.Creative.Busy)
+            {
+                main.Creative.StopCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
         }
+
         base.OnKeyDown(e);
     }
 }
