@@ -291,7 +291,7 @@ public sealed class UiAndViewModelTests
 
 internal sealed class FakeInteractions : IUserInteractions
 {
-    public IReadOnlyList<string> Images { get; init; } = [];
+    public IReadOnlyList<string> Images { get; set; } = [];
     public int ConfirmationCalls { get; private set; }
     public bool ConfirmationResult { get; set; } = true;
     public Task<bool> ConfirmAsync(string title, string message, string confirmLabel)

@@ -44,7 +44,7 @@
               <TextBlock Text="配图" Classes="h3" />
               <TextBlock Text="首图作为封面" Classes="secondary" />
             </StackPanel>
-            <Button Grid.Column="1" Content="添加图片" Classes="small" Command="{Binding AddImagesCommand}" IsVisible="{Binding IsEditorEditable}" />
+            <Button Grid.Column="1" Content="添加图片" Classes="small" Command="{Binding AddDraftImagesCommand}" IsVisible="{Binding IsEditorEditable}" />
           </Grid>
           <Border Classes="paper" Padding="16" IsVisible="{Binding !HasAssets}">
             <TextBlock Text="还没有配图。小红书图文发布需要 1–18 张图片。" Classes="secondary" TextWrapping="Wrap" />

@@ -3,6 +3,7 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Moko.Desktop.ViewModels;
@@ -20,6 +21,90 @@ public partial class ConversationView : UserControl
         InitializeComponent();
         MessagesScroller.ScrollChanged += OnMessagesScrollChanged;
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+        ComposerDropBorder.AddHandler(DragDrop.DragEnterEvent, OnComposerDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        ComposerDropBorder.AddHandler(DragDrop.DragOverEvent, OnComposerDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
+        ComposerDropBorder.AddHandler(DragDrop.DragLeaveEvent, OnComposerDragLeave, RoutingStrategies.Bubble, handledEventsToo: true);
+        ComposerDropBorder.AddHandler(DragDrop.DropEvent, OnComposerDrop, RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    private void OnComposerDragOver(object? sender, DragEventArgs e)
+    {
+        if (e.DataTransfer.Contains(DataFormat.File))
+        {
+            e.DragEffects = DragDropEffects.Copy;
+            e.Handled = true;
+            if (!ComposerDropBorder.Classes.Contains("drop-active")) ComposerDropBorder.Classes.Add("drop-active");
+        }
+        else
+        {
+            e.DragEffects = DragDropEffects.None;
+        }
+    }
+
+    private void OnComposerDragLeave(object? sender, DragEventArgs e)
+    {
+        ComposerDropBorder.Classes.Remove("drop-active");
+        e.Handled = true;
+    }
+
+    private async void OnComposerDrop(object? sender, DragEventArgs e)
+    {
+        ComposerDropBorder.Classes.Remove("drop-active");
+        e.Handled = true;
+        e.DragEffects = DragDropEffects.Copy;
+        if (_viewModel is null) return;
+        try
+        {
+            var files = e.DataTransfer.TryGetFiles();
+            var paths = files?.Select(item => item.Path.LocalPath).Where(path => path.Length > 0).ToArray() ?? [];
+            if (paths.Length > 0)
+            {
+                await _viewModel.AttachDroppedPathsAsync(paths);
+                return;
+            }
+            var bitmap = e.DataTransfer.TryGetBitmap();
+            if (bitmap is not null)
+            {
+                await _viewModel.AttachClipboardImageAsync(bitmap);
+                bitmap.Dispose();
+            }
+        }
+        catch (Exception error)
+        {
+            _viewModel.ReportInlineError("拖入附件失败：" + error.Message);
+        }
+    }
+
+    private async Task HandlePasteAsync()
+    {
+        if (_viewModel is null) return;
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is null) return;
+        try
+        {
+            var bitmap = await clipboard.TryGetBitmapAsync();
+            if (bitmap is not null)
+            {
+                await _viewModel.AttachClipboardImageAsync(bitmap);
+                bitmap.Dispose();
+                return;
+            }
+            var text = await clipboard.TryGetTextAsync();
+            if (!string.IsNullOrEmpty(text)) InsertTextIntoComposer(text);
+        }
+        catch (Exception error)
+        {
+            _viewModel.ReportInlineError("粘贴失败：" + error.Message);
+        }
+    }
+
+    private void InsertTextIntoComposer(string text)
+    {
+        var current = ComposerBox.Text ?? _viewModel?.Composer ?? "";
+        var caret = Math.Clamp(ComposerBox.CaretIndex, 0, current.Length);
+        if (_viewModel is not null) _viewModel.Composer = current.Insert(caret, text);
+        ComposerBox.CaretIndex = caret + text.Length;
+        ComposerBox.Focus();
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -123,6 +208,12 @@ public partial class ConversationView : UserControl
     private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
     {
         if (!ReferenceEquals(e.Source, ComposerBox)) return;
+        if (e.Key == Key.V && (e.KeyModifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0)
+        {
+            e.Handled = true;
+            _ = HandlePasteAsync();
+            return;
+        }
         if (e.Key == Key.Enter && (e.KeyModifiers & KeyModifiers.Shift) == 0)
         {
             e.Handled = true;

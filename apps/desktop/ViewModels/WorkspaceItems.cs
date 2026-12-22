@@ -150,3 +150,22 @@ public sealed partial class SessionItemViewModel : ViewModelBase
 
     partial void OnIsEditingChanged(bool value) => OnPropertyChanged(nameof(Subtitle));
 }
+
+public sealed class PendingAttachmentItemViewModel : ViewModelBase
+{
+    public PendingAttachmentItemViewModel(Guid key, string name, Bitmap? thumbnail, bool isImage, Action<PendingAttachmentItemViewModel> remove)
+    {
+        Key = key;
+        Name = name;
+        Thumbnail = thumbnail;
+        IsImage = isImage;
+        RemoveCommand = new RelayCommand(() => remove(this));
+    }
+
+    public Guid Key { get; }
+    public string Name { get; }
+    public Bitmap? Thumbnail { get; }
+    public bool IsImage { get; }
+    public bool IsDocument => !IsImage;
+    public IRelayCommand RemoveCommand { get; }
+}

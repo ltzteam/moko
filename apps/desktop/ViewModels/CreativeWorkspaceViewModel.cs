@@ -18,8 +18,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     private readonly CreativeAgent _agent;
     private readonly PublishService _publish;
     private readonly IUserInteractions _interactions;
-    private readonly List<ReferenceAttachment> _references = [];
-    private readonly List<LocalAsset> _pendingAssets = [];
+    private readonly Moko.Desktop.Services.IBitmapFileSaver _bitmapSaver;
+    private sealed record PendingChatEntry(Guid Key, ReferenceAttachment? Reference, LocalAsset? Asset, string? DisplayName = null);
+    private readonly List<PendingChatEntry> _pendingEntries = [];
     private readonly SemaphoreSlim _saveGate = new(1, 1);
     private CancellationTokenSource? _turnCancellation;
     private CreationDraft? _draft;
@@ -34,8 +35,10 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         IAssetStorage assetStorage,
         CreativeAgent agent,
         PublishService publish,
-        IUserInteractions interactions)
+        IUserInteractions interactions,
+        Moko.Desktop.Services.IBitmapFileSaver? bitmapSaver = null)
     {
+        _bitmapSaver = bitmapSaver ?? new Moko.Desktop.Services.SkiaBitmapFileSaver();
         _store = store;
         _creations = creations;
         _assetStorage = assetStorage;
@@ -57,7 +60,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
 
     public void RequestComposerFocus() => FocusComposerRequested?.Invoke();
 
-    public bool HasPendingAttachments => PendingAttachmentText.Length > 0;
+    public bool HasPendingAttachments => PendingAttachments.Count > 0;
     public bool HasStatusMessage => !string.IsNullOrWhiteSpace(StatusMessage);
     public bool IsStatusBannerVisible => HasStatusMessage && StatusKind != "info";
     public bool IsStatusInfoVisible => HasStatusMessage && StatusKind == "info";
@@ -79,6 +82,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(IsStatusWarning));
     }
 
+    public void ReportInlineError(string text) => SetStatus(text, "error");
+
     private void SetStatus(string text, string kind = "info")
     {
         StatusKind = kind;
@@ -89,6 +94,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public ObservableCollection<SessionItemViewModel> ArchivedSessions { get; } = [];
     public ObservableCollection<MessageItemViewModel> Messages { get; } = [];
     public ObservableCollection<AssetItemViewModel> Assets { get; } = [];
+    public ObservableCollection<PendingAttachmentItemViewModel> PendingAttachments { get; } = [];
 
     [ObservableProperty] private Guid? _currentSessionId;
     [ObservableProperty] private string _currentTitle = "新对话";
@@ -190,9 +196,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         CurrentSessionId = sessionId;
         IsStarting = false;
         Composer = "";
-        _references.Clear();
-        _pendingAssets.Clear();
-        UpdatePendingAttachments();
+        ClearPendingChatEntries();
         var session = _store.GetSession(sessionId);
         CurrentTitle = session?.Title ?? "未命名对话";
         Messages.Clear();
@@ -205,10 +209,12 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [RelayCommand]
     private async Task SendAsync()
     {
-        if (Busy || (string.IsNullOrWhiteSpace(Composer) && _references.Count == 0)) return;
+        if (Busy || (string.IsNullOrWhiteSpace(Composer) && _pendingEntries.Count == 0)) return;
         if (!await SaveNowAsync()) return;
         var text = Composer;
-        var request = new AgentRequest(CurrentSessionId, text, _references.ToArray(), _pendingAssets.Select(asset => asset.Id).ToArray());
+        var request = new AgentRequest(CurrentSessionId, text,
+            _pendingEntries.Where(item => item.Reference is not null).Select(item => item.Reference!).ToArray(),
+            _pendingEntries.Where(item => item.Asset is not null).Select(item => item.Asset!.Id).ToArray());
         Busy = true;
         SetStatus("");
         Composer = "";
@@ -216,9 +222,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         try
         {
             await _agent.SendAsync(request, OnAgentEventAsync, _turnCancellation.Token);
-            _references.Clear();
-            _pendingAssets.Clear();
-            UpdatePendingAttachments();
+            ClearPendingChatEntries();
             SetStatus("创作与对话已保存在本机。");
         }
         catch (Exception error)
@@ -246,9 +250,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         try
         {
             await _agent.RetryAsync(sessionId, OnAgentEventAsync, _turnCancellation.Token);
-            _references.Clear();
-            _pendingAssets.Clear();
-            UpdatePendingAttachments();
+            ClearPendingChatEntries();
         }
         catch (Exception error)
         {
@@ -282,45 +284,153 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     }
 
     [RelayCommand]
-    private async Task AddImagesAsync()
+    private async Task AddChatImagesAsync()
     {
-        if (!await SaveNowAsync()) return;
         var paths = await _interactions.PickImagesAsync();
+        await AttachImageFilesAsync(paths);
+    }
+
+    public async Task AttachImageFilesAsync(IEnumerable<string> paths)
+    {
+        var errors = new List<string>();
         foreach (var path in paths)
         {
             try
             {
-                if (_draft is not null)
-                {
-                    var result = await _creations.ImportAssetAsync(_draft.Id, path, CancellationToken.None);
-                    ApplyDraft(result.Draft, true);
-                }
-                else
-                {
-                    _pendingAssets.Add(await _assetStorage.ImportAsync(path, CancellationToken.None));
-                }
+                var asset = await _assetStorage.ImportAsync(path, CancellationToken.None);
+                _pendingEntries.Add(new PendingChatEntry(Guid.NewGuid(), null, asset));
             }
-            catch (Exception error) { SetStatus(error.Message, "error"); }
+            catch (Exception error) { errors.Add($"{Path.GetFileName(path)}：{error.Message}"); }
         }
-        UpdatePendingAttachments();
+        RebuildPendingChips();
+        if (errors.Count > 0) SetStatus("部分图片未能添加：" + string.Join("；", errors), "error");
+    }
+
+    [RelayCommand]
+    private async Task AddDraftImagesAsync()
+    {
+        if (_draft is null || !await SaveNowAsync()) return;
+        var paths = await _interactions.PickImagesAsync();
+        var errors = new List<string>();
+        foreach (var path in paths)
+        {
+            try
+            {
+                var result = await _creations.ImportAssetAsync(_draft.Id, path, CancellationToken.None);
+                ApplyDraft(result.Draft, true);
+            }
+            catch (Exception error) { errors.Add($"{Path.GetFileName(path)}：{error.Message}"); }
+        }
+        if (errors.Count > 0) SetStatus("笔记配图添加失败：" + string.Join("；", errors), "error");
     }
 
     [RelayCommand]
     private async Task AddReferencesAsync()
     {
         var paths = await _interactions.PickDocumentsAsync();
+        await AttachReferenceFilesAsync(paths);
+    }
+
+    public async Task AttachReferenceFilesAsync(IEnumerable<string> paths)
+    {
+        var errors = new List<string>();
         foreach (var path in paths)
         {
             try
             {
-                if (_references.Count >= 3) throw new InvalidOperationException("每条消息最多添加 3 份参考文档");
+                var currentReferences = _pendingEntries.Where(item => item.Reference is not null).Select(item => item.Reference!).ToList();
+                if (currentReferences.Count >= 3) throw new InvalidOperationException("每条消息最多添加 3 份参考文档");
                 var text = await File.ReadAllTextAsync(path, new UTF8Encoding(false, true));
-                if (_references.Sum(item => item.Text.Length) + text.Length > 24 * 1024) throw new InvalidOperationException("参考文档合计不能超过 24 KB");
-                _references.Add(new ReferenceAttachment(Path.GetFileName(path), text));
+                if (currentReferences.Sum(item => item.Text.Length) + text.Length > 24 * 1024) throw new InvalidOperationException("参考文档合计不能超过 24 KB");
+                _pendingEntries.Add(new PendingChatEntry(Guid.NewGuid(), new ReferenceAttachment(Path.GetFileName(path), text), null));
             }
-            catch (Exception error) { SetStatus($"无法读取 {Path.GetFileName(path)}：{error.Message}", "error"); }
+            catch (Exception error) { errors.Add($"{Path.GetFileName(path)}：{error.Message}"); }
         }
-        UpdatePendingAttachments();
+        RebuildPendingChips();
+        if (errors.Count > 0) SetStatus("参考文档添加失败：" + string.Join("；", errors), "error");
+    }
+
+    public async Task AttachDroppedPathsAsync(IEnumerable<string> paths)
+    {
+        var imagePaths = new List<string>();
+        var docPaths = new List<string>();
+        var errors = new List<string>();
+        foreach (var path in paths)
+        {
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            if (ext is ".jpg" or ".jpeg" or ".png" or ".webp") imagePaths.Add(path);
+            else if (ext is ".md" or ".txt") docPaths.Add(path);
+            else errors.Add($"{Path.GetFileName(path)}：仅支持图片或 md/txt 参考文档");
+        }
+        if (imagePaths.Count > 0) await AttachImageFilesAsync(imagePaths);
+        if (docPaths.Count > 0) await AttachReferenceFilesAsync(docPaths);
+        if (errors.Count > 0) SetStatus("部分拖入文件未添加：" + string.Join("；", errors), "error");
+    }
+
+    public async Task AttachClipboardImageAsync(Avalonia.Media.Imaging.Bitmap bitmap)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "moko-paste-" + Guid.NewGuid());
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "paste-image.png");
+        try
+        {
+            _bitmapSaver.Save(bitmap, path);
+            if (!File.Exists(path)) throw new InvalidOperationException("图片写入临时文件失败");
+            var asset = await _assetStorage.ImportAsync(path, CancellationToken.None);
+            _pendingEntries.Add(new PendingChatEntry(Guid.NewGuid(), null, asset, "粘贴的图片.png"));
+            RebuildPendingChips();
+        }
+        catch (Exception error)
+        {
+            SetStatus("粘贴图片失败：" + error.Message, "error");
+        }
+        finally
+        {
+            try { Directory.Delete(directory, true); } catch { }
+        }
+    }
+
+    private void ClearPendingChatEntries()
+    {
+        _pendingEntries.Clear();
+        RebuildPendingChips();
+    }
+
+    private void RemovePendingEntry(PendingAttachmentItemViewModel chip)
+    {
+        _pendingEntries.RemoveAll(entry => entry.Key == chip.Key);
+        RebuildPendingChips();
+    }
+
+    private void RebuildPendingChips()
+    {
+        var existing = PendingAttachments.ToDictionary(item => item.Key);
+        var target = _pendingEntries.Select(entry =>
+        {
+            if (existing.TryGetValue(entry.Key, out var chip)) return chip;
+            if (entry.Asset is not null)
+            {
+                Avalonia.Media.Imaging.Bitmap? thumbnail = null;
+                try { thumbnail = new Avalonia.Media.Imaging.Bitmap(entry.Asset.Path); } catch { }
+                return new PendingAttachmentItemViewModel(entry.Key, entry.DisplayName ?? entry.Asset.OriginalName, thumbnail, true, RemovePendingEntry);
+            }
+            return new PendingAttachmentItemViewModel(entry.Key, entry.Reference!.FileName, null, false, RemovePendingEntry);
+        }).ToList();
+
+        for (var i = PendingAttachments.Count - 1; i >= 0; i--)
+        {
+            if (!target.Contains(PendingAttachments[i])) PendingAttachments.RemoveAt(i);
+        }
+        for (var i = 0; i < target.Count; i++)
+        {
+            if (i < PendingAttachments.Count && ReferenceEquals(PendingAttachments[i], target[i])) continue;
+            var current = PendingAttachments.IndexOf(target[i]);
+            if (current >= 0) PendingAttachments.Move(current, i);
+            else PendingAttachments.Insert(i, target[i]);
+        }
+
+        OnPropertyChanged(nameof(HasPendingAttachments));
+        PendingAttachmentText = string.Join(" · ", target.Select(item => item.Name));
     }
 
     private async Task MoveAssetAsync(Guid assetId, int position)
@@ -627,7 +737,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             return false;
         }
         if (!await SaveNowAsync()) return false;
-        if (Composer.Length == 0 && _references.Count == 0 && _pendingAssets.Count == 0) return true;
+        if (Composer.Length == 0 && _pendingEntries.Count == 0) return true;
         return await _interactions.ConfirmAsync($"放弃当前输入并{action}？", "未发送的文字、参考文档和待使用图片会被清空；已保存的对话与创作不受影响。", $"放弃并{action}");
     }
 
@@ -646,9 +756,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         Messages.Clear();
         ApplyDraft(null, true);
         Composer = "";
-        _references.Clear();
-        _pendingAssets.Clear();
-        UpdatePendingAttachments();
+        ClearPendingChatEntries();
         SetStatus("");
     }
 
@@ -763,12 +871,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         return new MessageItemViewModel(message.Id, message.Content, message.Role == ChatRole.User, message.Role == ChatRole.User ? "你" : "Moko", status, canRetry ? RetryMessageAsync : null);
     }
 
-    private void UpdatePendingAttachments()
-    {
-        var parts = _references.Select(item => item.FileName).Concat(_pendingAssets.Select(item => item.OriginalName)).ToArray();
-        PendingAttachmentText = parts.Length == 0 ? "" : "待发送：" + string.Join(" · ", parts);
-        OnPropertyChanged(nameof(HasPendingAttachments));
-    }
 
     public void Dispose()
     {

@@ -11,14 +11,14 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
 
     public async Task<AgentTurnResult> SendAsync(AgentRequest request, Func<AgentEvent, Task> onEvent, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.Text) && request.References.Count == 0) throw new InvalidOperationException("请输入消息");
+        if (string.IsNullOrWhiteSpace(request.Text) && request.References.Count == 0 && request.AllowedAssetIds.Count == 0) throw new InvalidOperationException("请输入消息或添加附件");
         var isNew = request.SessionId is null;
         var session = request.SessionId is { } id
             ? store.GetSession(id) ?? throw new InvalidOperationException("对话不存在")
-            : store.CreateSession(DraftText.SessionTitle(request.Text));
+            : store.CreateSession(DraftText.SessionTitle(string.IsNullOrWhiteSpace(request.Text) ? "图片创作" : request.Text));
         if (isNew) await onEvent(new AgentEvent(AgentEventType.SessionCreated, session.Id)).ConfigureAwait(false);
 
-        var userText = BuildUserText(request);
+        var userText = BuildUserText(request, store.GetAssets(request.AllowedAssetIds));
         store.AppendMessage(session.Id, ChatRole.User, request.Text, JsonSerializer.Serialize(new
         {
             references = request.References.Select(item => item.FileName).ToArray(),
@@ -177,9 +177,9 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
         catch (JsonException) { return message.Content; }
     }
 
-    private static string BuildUserText(AgentRequest request)
+    private static string BuildUserText(AgentRequest request, IReadOnlyList<LocalAsset> attachedImages)
     {
-        if (request.References.Count == 0) return request.Text;
+        if (request.References.Count == 0 && attachedImages.Count == 0) return request.Text;
         var text = new StringBuilder(request.Text);
         foreach (var reference in request.References)
         {
@@ -188,6 +188,12 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
             text.Append("\">\n");
             text.Append(reference.Text);
             text.Append("\n</reference_document>");
+        }
+        if (attachedImages.Count > 0)
+        {
+            text.Append("\n\n<attached_images>\n以下图片已由用户作为本条消息附件提供，可在创作工具的 asset_ids 中引用这些 ID：\n");
+            foreach (var asset in attachedImages) text.Append("- ").Append(asset.Id).Append("：").Append(asset.OriginalName).Append('\n');
+            text.Append("</attached_images>");
         }
         return text.ToString();
     }

@@ -46,7 +46,6 @@
     </Panel>
 
     <StackPanel Grid.Row="2" Spacing="6" Margin="0,6,0,0">
-      <TextBlock Text="{Binding PendingAttachmentText}" Classes="secondary" TextWrapping="Wrap" IsVisible="{Binding HasPendingAttachments}" />
       <TextBlock Text="助手正在思考…" Classes="caption" IsVisible="{Binding Busy}" />
       <Border Classes="status neutral error-status" Classes.error="{Binding IsStatusError}" Classes.warning="{Binding IsStatusWarning}" Padding="10,8" CornerRadius="8" IsVisible="{Binding IsStatusBannerVisible}">
         <TextBlock Text="{Binding StatusMessage}" Classes="status-text" FontSize="12" TextWrapping="Wrap" />
@@ -54,14 +53,33 @@
       <TextBlock Text="{Binding StatusMessage}" Classes="caption" IsVisible="{Binding IsStatusInfoVisible}" TextWrapping="Wrap" />
     </StackPanel>
 
-    <Border Grid.Row="3" Classes="card composer" Padding="14,10" Margin="0,8,0,0">
+    <Border x:Name="ComposerDropBorder" Grid.Row="3" Classes="card composer" Padding="14,10" Margin="0,8,0,0" DragDrop.AllowDrop="True">
       <StackPanel Spacing="8">
-        <TextBox x:Name="ComposerBox" Text="{Binding Composer}" Watermark="输入想法、写作要求，或粘贴已有文案…（Enter 发送，Shift+Enter 换行）"
+        <ItemsControl ItemsSource="{Binding PendingAttachments}" IsVisible="{Binding HasPendingAttachments}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="chip" Padding="6,4" Margin="0,0,6,6">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Border Width="26" Height="26" CornerRadius="5" Background="{StaticResource MistBrush}" ClipToBounds="True" IsVisible="{Binding IsImage}">
+                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                  </Border>
+                  <Border Width="26" Height="26" CornerRadius="5" Background="{StaticResource SelectedBrush}" IsVisible="{Binding IsDocument}">
+                    <TextBlock Text="文" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <TextBlock Text="{Binding Name}" FontSize="12" MaxWidth="160" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <Button Content="×" Classes="chip-remove" Width="20" Height="20" MinHeight="20" Padding="0" Command="{Binding RemoveCommand}" ToolTip.Tip="移除附件" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBox x:Name="ComposerBox" Text="{Binding Composer}" Watermark="输入想法、要求，或拖入 / 粘贴图片和参考文档…"
                  AcceptsReturn="True" MinHeight="68" MaxHeight="170" TextWrapping="Wrap"
                  BorderThickness="0" Background="Transparent" />
         <Grid ColumnDefinitions="*,Auto">
           <WrapPanel>
-            <Button Content="图片" Classes="small" Command="{Binding AddImagesCommand}" Margin="0,0,6,4" />
+            <Button Content="图片" Classes="small" Command="{Binding AddChatImagesCommand}" Margin="0,0,6,4" ToolTip.Tip="作为本条消息的参考图片发给 AI" />
             <Button Content="参考文档" Classes="small" Command="{Binding AddReferencesCommand}" Margin="0,0,6,4" />
             <Button Content="新建空白创作" Classes="small" Command="{Binding CreateBlankCommand}" IsVisible="{Binding !HasDraft}" Margin="0,0,0,4" />
           </WrapPanel>
