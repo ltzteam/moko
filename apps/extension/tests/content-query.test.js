@@ -44,6 +44,139 @@ test('hidden dialogs do not trigger guards while visible verification still does
   assert.equal(response.observation.page_state.challenge, true);
 });
 
+test('contenteditable empty paragraphs preserve blank lines without extra readback newlines', () => {
+  const body = {
+    innerText: '第一段\n\n第二段',
+    children: [
+      { innerText: '第一段', textContent: '第一段' },
+      { innerText: '\n', textContent: '' },
+      { innerText: '第二段', textContent: '第二段' },
+    ],
+    disabled: false,
+    isConnected: true,
+    labels: [],
+    getAttribute(name) { return name === 'role' ? 'textbox' : null; },
+    matches(selector) { return selector === '[contenteditable="true"]'; },
+    closest() { return null; },
+    getBoundingClientRect() { return { x: 10, y: 10, width: 400, height: 200, top: 10, left: 10, right: 410, bottom: 210 }; },
+  };
+  let listener;
+  const document = {
+    activeElement: null,
+    body: { dataset: {} },
+    querySelectorAll(selector) { return selector === '.body' ? [body] : []; },
+    querySelector() { return null; },
+  };
+  vm.runInNewContext(source, {
+    chrome: { runtime: { onMessage: { addListener(callback) { listener = callback; } } } },
+    document,
+    location: { href: 'https://creator.xiaohongshu.com/publish/publish' },
+    localStorage: { getItem() { return ''; } },
+    window: {
+      innerWidth: 800,
+      innerHeight: 600,
+      getComputedStyle() { return { display: 'block', visibility: 'visible' }; },
+      getSelection() { return { rangeCount: 0 }; },
+    },
+  });
+  let response;
+  listener({
+    type: 'moko.observe',
+    request_id: 'request-body',
+    query: { selectors: [{ key: 'xhs.body', selector: '.body', read: 'paragraphs' }] },
+  }, null, (value) => { response = value; });
+
+  assert.equal(response.observation.elements[0].value, '第一段\n\n第二段');
+});
+
+test('selector exclusions include disabled shadow hosts', () => {
+  const host = { matches(selector) { return selector === '[submit-disabled="true"]'; } };
+  const root = { host };
+  const button = {
+    innerText: '发布', textContent: '发布', children: [], labels: [],
+    disabled: false, isConnected: true, parentElement: null,
+    getRootNode() { return root; },
+    getAttribute(name) { return name === 'role' ? 'button' : null; },
+    matches(selector) { return selector === 'button'; },
+    closest() { return null; },
+    getBoundingClientRect() { return { x: 10, y: 10, width: 100, height: 40, top: 10, left: 10, right: 110, bottom: 50 }; },
+  };
+  let listener;
+  const document = {
+    activeElement: null,
+    body: { dataset: {} },
+    querySelectorAll(selector) { return selector === '.publish' ? [button] : []; },
+    querySelector() { return null; },
+  };
+  vm.runInNewContext(source, {
+    chrome: { runtime: { onMessage: { addListener(callback) { listener = callback; } } } },
+    document,
+    location: { href: 'https://creator.xiaohongshu.com/publish/publish' },
+    localStorage: { getItem() { return ''; } },
+    window: {
+      innerWidth: 800, innerHeight: 600,
+      getComputedStyle() { return { display: 'block', visibility: 'visible' }; },
+      getSelection() { return { rangeCount: 0 }; },
+    },
+  });
+  let response;
+  listener({
+    type: 'moko.observe', request_id: 'disabled-host',
+    query: { selectors: [{ key: 'xhs.publish', selector: '.publish', read: 'text', exclude: '[submit-disabled="true"]' }] },
+  }, null, (value) => { response = value; });
+
+  assert.equal(response.observation.elements[0].safe, false);
+});
+
+test('contenteditable observation includes the actual caret bounds', () => {
+  const caret = { endContainer: null, endOffset: 1 };
+  const body = {
+    innerText: '正文', textContent: '正文', children: [], labels: [],
+    disabled: false, isConnected: true,
+    getAttribute(name) { return name === 'role' ? 'textbox' : null; },
+    matches(selector) { return selector === '[contenteditable="true"]'; },
+    closest() { return null; },
+    contains() { return true; },
+    getBoundingClientRect() { return { x: 253, y: 291.5, width: 632, height: 486, top: 291.5, left: 253, right: 885, bottom: 777.5 }; },
+  };
+  caret.endContainer = body;
+  let listener;
+  const document = {
+    activeElement: body,
+    body: { dataset: {} },
+    querySelectorAll(selector) { return selector === '.body' ? [body] : []; },
+    querySelector() { return null; },
+    createRange() {
+      return {
+        selectNodeContents() {}, setStart() {}, setEnd() {},
+        toString() { return ''; },
+        getBoundingClientRect() { return { x: 253, y: 762, width: 0, height: 21 }; },
+      };
+    },
+  };
+  vm.runInNewContext(source, {
+    chrome: { runtime: { onMessage: { addListener(callback) { listener = callback; } } } },
+    document,
+    location: { href: 'https://creator.xiaohongshu.com/publish/publish' },
+    localStorage: { getItem() { return ''; } },
+    window: {
+      innerWidth: 1200, innerHeight: 788,
+      getComputedStyle() { return { display: 'block', visibility: 'visible' }; },
+      getSelection() { return { rangeCount: 1, getRangeAt() { return caret; } }; },
+    },
+  });
+  let response;
+  listener({
+    type: 'moko.observe', request_id: 'caret-bounds',
+    query: { selectors: [{ key: 'xhs.body', selector: '.body', read: 'paragraphs' }] },
+  }, null, (value) => { response = value; });
+
+  const element = response.observation.elements[0];
+  assert.equal(element.caret_at_end, true);
+  assert.equal(element.caret_bounds.y, 762);
+  assert.equal(element.caret_bounds.height, 21);
+});
+
 test('declarative query reads only requested fields and storage keys', () => {
   const title = {
     value: '已填写标题',

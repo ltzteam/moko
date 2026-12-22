@@ -36,10 +36,9 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     [ObservableProperty] private string _title = "";
     [ObservableProperty] private string _topicsText = "";
     [ObservableProperty] private string _targetName;
-    [ObservableProperty] private string _status = "请检查当前 Chrome 和小红书登录账号。";
+    [ObservableProperty] private string _status = "确认后将使用当前 Chrome 中已登录的小红书账号发布。";
     [ObservableProperty] private string _error = "";
     [ObservableProperty] private bool _busy;
-    [ObservableProperty] private bool _targetConfirmed;
     [ObservableProperty] private bool _submitted;
     [ObservableProperty] private Bitmap? _cover;
     [ObservableProperty] private IReadOnlyList<string> _issues = [];
@@ -48,31 +47,6 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     public int ImageCount { get; }
     public Guid ConfirmationId => _confirmation.Id;
     public event Action? Closed;
-
-    [RelayCommand]
-    private async Task CheckTargetAsync()
-    {
-        if (Busy) return;
-        Busy = true;
-        Error = "";
-        try
-        {
-            _confirmation = await _publish.CheckTargetAsync(_confirmation.Id, CancellationToken.None);
-            TargetName = _confirmation.Target.DisplayName;
-            TargetConfirmed = _confirmation.Target.IsConfirmed;
-            Status = TargetConfirmed ? "目标已确认，发布后结果以小红书页面为准。" : "尚未确认发布目标";
-        }
-        catch (Exception error)
-        {
-            TargetConfirmed = false;
-            Error = error.Message;
-        }
-        finally
-        {
-            Busy = false;
-            UpdateCanConfirm();
-        }
-    }
 
     [RelayCommand]
     private async Task ConfirmAsync()
@@ -105,15 +79,17 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     {
         if (task.DraftId != _draft.Id) return;
         Busy = false;
-        Submitted = task.Status == PublishRunStatus.Submitted;
+        Submitted = task.Status is PublishRunStatus.Submitted or PublishRunStatus.RecordFailed;
         Status = task.Status switch
         {
             PublishRunStatus.Submitted => "已提交到小红书，审核结果以平台为准。",
-            PublishRunStatus.NeedsHuman => "需要人工核对：最终提交可能已发生，请勿直接重试。",
-            PublishRunStatus.Cancelled => "本次发布已取消。",
-            _ => "发布未完成，可以检查原因后重新发起。",
+            PublishRunStatus.RecordFailed => "平台已确认发布，但本地归档失败，请勿重复发布。",
+            PublishRunStatus.NeedsHuman => "本次发布未完成，可核对当前页面后继续发布。",
+            PublishRunStatus.Cancelled => "本次发布已取消，可以继续编辑或重新发布。",
+            _ => "发布未完成，可以检查原因后继续发布。",
         };
         if (!string.IsNullOrWhiteSpace(task.Message)) Error = task.Message;
+        if (!Submitted) _confirmation = _publish.Prepare(_draft.Id, _draft.Revision);
         UpdateCanConfirm();
     }
 
@@ -127,5 +103,5 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         UpdateCanConfirm();
     }
 
-    private void UpdateCanConfirm() => CanConfirm = TargetConfirmed && !Busy && !Submitted && Issues.Count == 0;
+    private void UpdateCanConfirm() => CanConfirm = !Busy && !Submitted && Issues.Count == 0;
 }

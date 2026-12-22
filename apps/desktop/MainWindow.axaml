@@ -95,13 +95,13 @@
           <TextBlock Text="本地基础 fixture 与小红书高保真 Mock，不连接真实社区。" Classes="secondary" />
           <TextBox Text="{Binding Title}" Watermark="标题" />
           <TextBox Text="{Binding Body}" AcceptsReturn="True" MinHeight="100" TextWrapping="Wrap" />
-          <TextBox Text="{Binding AssetPath}" Watermark="本地图片绝对路径" />
+          <TextBox Text="{Binding AssetPath}" Watermark="本地图片绝对路径（可多选，每行一张）" AcceptsReturn="True" MinHeight="54" TextWrapping="Wrap" />
           <Grid ColumnDefinitions="*,*" >
             <TextBox Text="{Binding MockScenario}" Watermark="Mock 场景：normal / guide / plain-topics / existing…" />
             <TextBox Grid.Column="1" Text="{Binding MockTopics}" Watermark="Mock 话题（逗号分隔）" Margin="8,0,0,0" />
           </Grid>
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Content="选择图片" Command="{Binding PickAssetCommand}" />
+            <Button Content="选择图片（可多选）" Command="{Binding PickAssetCommand}" />
             <Button Content="打开小红书 Mock" Command="{Binding OpenMockCommand}" />
             <Button Content="读取页面观察" Command="{Binding ObserveCommand}" />
             <Button Content="运行基础流程" Command="{Binding RunFixtureCommand}" IsEnabled="{Binding !Busy}" />

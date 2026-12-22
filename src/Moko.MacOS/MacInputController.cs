@@ -113,6 +113,11 @@ public sealed class MacInputController : IInputController
     public void KeyPress(string key)
     {
         EnsureChromeFrontmost();
+        if (key == "MoveToEnd")
+        {
+            KeyChord(125, Command);
+            return;
+        }
         ushort code = key switch
         {
             "ArrowDown" => (ushort)125,

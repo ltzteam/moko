@@ -32,6 +32,7 @@ public sealed partial class PublishHistoryViewModel(IMokoStore store) : ViewMode
         PublishRunStatus.Submitted => "已提交",
         PublishRunStatus.Failed => "失败",
         PublishRunStatus.Cancelled => "已取消",
+        PublishRunStatus.RecordFailed => "已提交 · 本地归档失败",
         _ => status.ToString(),
     };
 }

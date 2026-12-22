@@ -35,18 +35,16 @@ public sealed class StoreTests
     }
 
     [Fact]
-    public void Publish_confirmation_is_single_use_and_target_bound()
+    public void Publish_confirmation_is_single_use_without_browser_precheck()
     {
         using var fixture = new TestStore();
         var session = fixture.Store.CreateSession("创作");
         var draft = fixture.Creations.Create(session.Id, TestData.Content());
         var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
-        var target = new PublishTarget("default-chrome:user-1", "创作者一号", "user-1");
-        confirmation = fixture.Store.BindPublishTarget(confirmation.Id, target);
-        Assert.True(confirmation.Target.IsConfirmed);
-        var task = fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, target.Fingerprint);
+        Assert.False(confirmation.Target.IsConfirmed);
+        var task = fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, confirmation.Target.Fingerprint);
         Assert.Equal(PublishRunStatus.Queued, task.Status);
-        Assert.Throws<PublishConfirmationException>(() => fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, target.Fingerprint));
+        Assert.Throws<PublishConfirmationException>(() => fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, confirmation.Target.Fingerprint));
         Assert.Throws<DraftLockedException>(() => fixture.Creations.UpdateManually(draft.Id, draft.Revision, TestData.Content("新标题")));
         fixture.Store.CompletePublish(new PublishCompletion(task.Id, PublishRunStatus.Submitted, "{}", "已提交", true, []));
         Assert.Equal(DraftStatus.Submitted, fixture.Store.GetDraft(draft.Id)!.Status);
@@ -56,19 +54,34 @@ public sealed class StoreTests
     }
 
     [Fact]
-    public void Interrupted_tasks_require_human_after_restart()
+    public void Interrupted_tasks_remain_retryable_after_restart()
     {
         using var fixture = new TestStore();
         var session = fixture.Store.CreateSession("创作");
         var draft = fixture.Creations.Create(session.Id, TestData.Content());
         var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
-        var target = new PublishTarget("default-chrome:user-1", "创作者", "user-1");
-        fixture.Store.BindPublishTarget(confirmation.Id, target);
-        var task = fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, target.Fingerprint);
+        var task = fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, confirmation.Target.Fingerprint);
         fixture.Reopen().RecoverInterruptedPublishTasks();
         Assert.Equal(PublishRunStatus.NeedsHuman, fixture.Store.ListPublishTasks(1).Single().Status);
-        Assert.Equal(DraftStatus.NeedsHuman, fixture.Store.GetDraft(draft.Id)!.Status);
+        Assert.Equal(DraftStatus.Draft, fixture.Store.GetDraft(draft.Id)!.Status);
         Assert.Contains("人工核对", fixture.Store.ListPublishTasks(1).Single().Message, StringComparison.Ordinal);
+        Assert.NotNull(fixture.Store.PreparePublish(draft.Id, draft.Revision));
+    }
+
+    [Fact]
+    public void Failed_publish_remains_editable_and_retryable_even_after_commit_attempt()
+    {
+        using var fixture = new TestStore();
+        var session = fixture.Store.CreateSession("创作");
+        var draft = fixture.Creations.Create(session.Id, TestData.Content());
+        var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
+        var task = fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, confirmation.Target.Fingerprint);
+
+        fixture.Store.CompletePublish(new PublishCompletion(task.Id, PublishRunStatus.NeedsHuman, "{}", "提交结果未知", true, []));
+
+        Assert.Equal(DraftStatus.Draft, fixture.Store.GetDraft(draft.Id)!.Status);
+        var changed = fixture.Creations.UpdateManually(draft.Id, draft.Revision, TestData.Content("修改后继续发布"));
+        Assert.NotNull(fixture.Store.PreparePublish(changed.Id, changed.Revision));
     }
 
     [Fact]

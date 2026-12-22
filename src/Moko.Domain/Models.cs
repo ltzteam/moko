@@ -54,6 +54,7 @@ public enum PublishRunStatus
     Submitted,
     Failed,
     Cancelled,
+    RecordFailed,
 }
 
 public sealed record CreativeSession(
@@ -142,7 +143,7 @@ public sealed record PublishTarget(
 {
     public static PublishTarget Unconfirmed { get; } = new(
         "default-chrome:unconfirmed",
-        "当前 Chrome · 待检查",
+        "当前 Chrome",
         null);
 
     public bool IsConfirmed => AccountId is not null;

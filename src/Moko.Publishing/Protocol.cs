@@ -78,12 +78,14 @@ public sealed record ElementSnapshot
     public Dictionary<string, string> Attributes { get; set; } = [];
     public bool Focused { get; set; }
     public bool CaretAtEnd { get; set; }
+    public Rect? CaretBounds { get; set; }
     public bool? Multiple { get; set; }
     public bool Safe { get; set; } = true;
 
     public ElementSnapshot DeepCopy() => this with
     {
         Bounds = Bounds with { },
+        CaretBounds = CaretBounds is null ? null : CaretBounds with { },
         Attributes = new Dictionary<string, string>(Attributes),
     };
 }
@@ -149,6 +151,7 @@ public sealed record BrowserAction
     public string? Target { get; init; }
     public string? Text { get; init; }
     public string? Key { get; init; }
+    public int? Repeat { get; init; }
     public IReadOnlyList<string>? Paths { get; init; }
     public ulong? DurationMs { get; init; }
     public double? DeltaY { get; init; }

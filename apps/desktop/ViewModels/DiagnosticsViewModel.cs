@@ -22,7 +22,7 @@ public sealed partial class DiagnosticsViewModel(SerialRunner runner, IEffectExe
     private async Task PickAssetAsync()
     {
         var paths = await interactions.PickImagesAsync();
-        if (paths.Count > 0) AssetPath = paths[0];
+        if (paths.Count > 0) AssetPath = string.Join(Environment.NewLine, paths);
     }
 
     [RelayCommand]
@@ -40,7 +40,7 @@ public sealed partial class DiagnosticsViewModel(SerialRunner runner, IEffectExe
         _cancellation = new CancellationTokenSource();
         try
         {
-            var draft = new PublishDraft(Guid.NewGuid().ToString(), "local-fixture", 1, 1, Title, Body, [AssetPath], [], []);
+            var draft = new PublishDraft(Guid.NewGuid().ToString(), "local-fixture", 1, 1, Title, Body, AssetPaths(), [], []);
             var result = await runner.RunAsync(new LocalFixtureAdapter(), executor, draft, _cancellation.Token);
             Output = $"{result.Status} · {result.Message}\n\n{MokoJson.Serialize(result)}";
         }
@@ -70,7 +70,7 @@ public sealed partial class DiagnosticsViewModel(SerialRunner runner, IEffectExe
         {
             var config = new JsonObject { ["editor_url"] = MockUrl() };
             var topics = MockTopics.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries);
-            var draft = new PublishDraft(Guid.NewGuid().ToString(), "xiaohongshu", 1, 1, Title, Body, [AssetPath], topics, config);
+            var draft = new PublishDraft(Guid.NewGuid().ToString(), "xiaohongshu", 1, 1, Title, Body, AssetPaths(), topics, config);
             var result = await runner.RunAsync(new XiaohongshuAdapter(), executor, draft, _cancellation.Token);
             Output = $"{result.Status} · {result.Message}\n\n{MokoJson.Serialize(result)}";
         }
@@ -82,6 +82,8 @@ public sealed partial class DiagnosticsViewModel(SerialRunner runner, IEffectExe
             _cancellation = null;
         }
     }
+
+    private string[] AssetPaths() => AssetPath.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private string MockUrl() => $"http://localhost:8765/fixtures/xiaohongshu-creator/?scenario={Uri.EscapeDataString(MockScenario)}";
 

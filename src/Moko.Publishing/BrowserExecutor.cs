@@ -31,6 +31,57 @@ public static class BrowserGeometry
 {
     public static ScreenPoint ElementCenterOnScreen(ElementSnapshot element, BrowserWindowMetrics window)
     {
+        Validate(element, window);
+        return ViewportToScreen(new ScreenPoint(
+            element.Bounds.X + element.Bounds.Width / 2,
+            element.Bounds.Y + element.Bounds.Height / 2), window);
+    }
+
+    public static ScreenPoint VisibleElementCenterOnScreen(ElementSnapshot element, BrowserWindowMetrics window)
+    {
+        var visible = VisibleBounds(element, window);
+        return ViewportToScreen(new ScreenPoint(visible.X + visible.Width / 2, visible.Y + visible.Height / 2), window);
+    }
+
+    public static ScreenPoint RandomElementPointOnScreen(ElementSnapshot element, BrowserWindowMetrics window, Random random)
+    {
+        var visible = VisibleBounds(element, window);
+        var insetX = Math.Min(4, visible.Width * 0.1);
+        var insetY = Math.Min(4, visible.Height * 0.1);
+        var x = visible.X + insetX + random.NextDouble() * Math.Max(0, visible.Width - 2 * insetX);
+        var y = visible.Y + insetY + random.NextDouble() * Math.Max(0, visible.Height - 2 * insetY);
+        return ViewportToScreen(new ScreenPoint(x, y), window);
+    }
+
+    public static ScreenPoint ScreenToViewport(ScreenPoint point, BrowserWindowMetrics window)
+    {
+        var origin = ViewportOrigin(window);
+        return new ScreenPoint(point.X - origin.X, point.Y - origin.Y);
+    }
+
+    private static Rect VisibleBounds(ElementSnapshot element, BrowserWindowMetrics window)
+    {
+        Validate(element, window);
+        var left = Math.Max(0, element.Bounds.X);
+        var top = Math.Max(0, element.Bounds.Y);
+        var right = Math.Min(window.InnerWidth, element.Bounds.X + element.Bounds.Width);
+        var bottom = Math.Min(window.InnerHeight, element.Bounds.Y + element.Bounds.Height);
+        if (right <= left || bottom <= top) throw new ExecutorException("页面元素不在可视区域内", true);
+        return new Rect(left, top, right - left, bottom - top);
+    }
+
+    private static ScreenPoint ViewportToScreen(ScreenPoint point, BrowserWindowMetrics window)
+    {
+        var origin = ViewportOrigin(window);
+        return new ScreenPoint(point.X + origin.X, point.Y + origin.Y);
+    }
+
+    private static ScreenPoint ViewportOrigin(BrowserWindowMetrics window) => new(
+        window.ScreenX + (window.OuterWidth - window.InnerWidth) / 2,
+        window.ScreenY + window.OuterHeight - window.InnerHeight);
+
+    private static void Validate(ElementSnapshot element, BrowserWindowMetrics window)
+    {
         var values = new[]
         {
             element.Bounds.X, element.Bounds.Y, element.Bounds.Width, element.Bounds.Height,
@@ -43,13 +94,7 @@ public static class BrowserGeometry
         {
             throw new ExecutorException("浏览器窗口或元素几何信息无效");
         }
-
         // Chrome CSS 像素与 macOS CGEvent 都使用 screen points，不能再次乘 Retina 比例。
-        var viewportX = window.ScreenX + (window.OuterWidth - window.InnerWidth) / 2;
-        var viewportY = window.ScreenY + window.OuterHeight - window.InnerHeight;
-        return new ScreenPoint(
-            viewportX + element.Bounds.X + element.Bounds.Width / 2,
-            viewportY + element.Bounds.Y + element.Bounds.Height / 2);
     }
 }
 
@@ -60,20 +105,39 @@ public interface IObservationTransport
     Task<bool> VerifyTargetAsync(ObservationQuery query, string target, double x, double y, CancellationToken cancellationToken);
 }
 
-public sealed class BrowserExecutor(IObservationTransport transport, IInputController input) : IEffectExecutor
+public sealed class BrowserExecutor(IObservationTransport transport, IInputController input, Random? random = null) : IEffectExecutor
 {
+    private readonly Random _random = random ?? Random.Shared;
     public async Task BeforeTaskAsync(string? entryUrl, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        await Task.Run(input.ActivateChrome, CancellationToken.None).ConfigureAwait(false);
+        if (entryUrl is null) return;
+
+        var shouldOpen = true;
+        try
+        {
+            var current = await transport.ObserveAsync(new ObservationQuery(), cancellationToken).ConfigureAwait(false);
+            shouldOpen = !SameDocument(current.Url, entryUrl);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // 当前标签无法观察时保留原有打开入口的行为，后续正式观察会报告连接问题。
+        }
+        if (!shouldOpen) return;
         await Task.Run(() =>
         {
-            input.ActivateChrome();
-            if (entryUrl is not null)
-            {
-                input.OpenUrl(entryUrl);
-                Thread.Sleep(750);
-            }
+            input.OpenUrl(entryUrl);
+            Thread.Sleep(750);
         }, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private static bool SameDocument(string currentUrl, string entryUrl)
+    {
+        if (!Uri.TryCreate(currentUrl, UriKind.Absolute, out var current) || !Uri.TryCreate(entryUrl, UriKind.Absolute, out var entry)) return false;
+        return string.Equals(current.Scheme, entry.Scheme, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(current.Host, entry.Host, StringComparison.OrdinalIgnoreCase) &&
+            current.Port == entry.Port && string.Equals(current.AbsolutePath.TrimEnd('/'), entry.AbsolutePath.TrimEnd('/'), StringComparison.Ordinal);
     }
 
     public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken) =>
@@ -94,7 +158,9 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
 
         if (action.Kind is ActionType.PasteText or ActionType.TypeText)
         {
-            await VerifiedClickAsync(Require(action.Target), observation, cancellationToken).ConfigureAwait(false);
+            var target = Require(action.Target);
+            await VerifiedClickAsync(target, observation, cancellationToken).ConfigureAwait(false);
+            await VerifyTextTargetAsync(target, observation, cancellationToken).ConfigureAwait(false);
             await Task.Run(() =>
             {
                 input.SelectAll();
@@ -132,19 +198,29 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
     {
         EnsureTargetTab(observation);
         var current = await EnsureComfortablyVisibleAsync(observation, target, cancellationToken).ConfigureAwait(false);
-        var (element, point) = TargetElement(current, target);
-        await VerifyHitAsync(current, target, element, cancellationToken).ConfigureAwait(false);
+        var (element, point) = RandomTargetElement(current, target);
+        var center = BrowserGeometry.ElementCenterOnScreen(element, current.Window ?? throw new ExecutorException("页面观察缺少窗口信息"));
+        await VerifyHitAsync(current, target, point, cancellationToken).ConfigureAwait(false);
         await Task.Run(() => input.MoveTo(point), CancellationToken.None).ConfigureAwait(false);
 
         var fresh = await transport.ObserveAsync(current.Query, cancellationToken).ConfigureAwait(false);
-        var (freshElement, freshPoint) = TargetElement(fresh, target);
+        var (freshElement, freshCenter) = TargetElement(fresh, target);
         if (element.Text != freshElement.Text || element.Role != freshElement.Role ||
-            Math.Abs(point.X - freshPoint.X) > 1 || Math.Abs(point.Y - freshPoint.Y) > 1)
+            Math.Abs(center.X - freshCenter.X) > 1 || Math.Abs(center.Y - freshCenter.Y) > 1)
         {
             throw new ExecutorException("鼠标移动后发布目标已变化", true);
         }
-        await VerifyHitAsync(fresh, target, freshElement, cancellationToken).ConfigureAwait(false);
+        await VerifyHitAsync(fresh, target, point, cancellationToken).ConfigureAwait(false);
         await Task.Run(input.ClickCurrent, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task VerifyTextTargetAsync(string target, Observation observation, CancellationToken cancellationToken)
+    {
+        var expected = TargetElement(observation, target).Element;
+        var fresh = await transport.ObserveAsync(observation.Query, cancellationToken).ConfigureAwait(false);
+        var actual = TargetElement(fresh, target).Element;
+        if (!actual.Focused) throw new ExecutorException("点击后文本目标未获得焦点", true);
+        if (actual.Value != expected.Value) throw new ExecutorException("点击后文本目标的原内容已变化", true);
     }
 
     /// <summary>点击或输入前，把目标滚动到视口舒适区（15%–70% 高度），最多滚动 3 次。</summary>
@@ -156,7 +232,11 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
             var (element, point) = TargetElement(current, target);
             var window = current.Window ?? throw new ExecutorException("页面观察缺少窗口信息");
             var center = element.Bounds.Y + element.Bounds.Height / 2;
-            if (center >= window.InnerHeight * 0.15 && center <= window.InnerHeight * 0.7) return current;
+            var visibleTop = Math.Max(0, element.Bounds.Y);
+            var visibleBottom = Math.Min(window.InnerHeight, element.Bounds.Y + element.Bounds.Height);
+            var tallElementHasComfortableVisibleArea = element.Bounds.Height > window.InnerHeight * 0.5 &&
+                visibleBottom - visibleTop >= 24 && visibleTop <= window.InnerHeight * 0.7 && visibleBottom >= window.InnerHeight * 0.15;
+            if (tallElementHasComfortableVisibleArea || (center >= window.InnerHeight * 0.15 && center <= window.InnerHeight * 0.7)) return current;
             var delta = (int)Math.Round(center - window.InnerHeight / 2);
             if (delta == 0) return current;
             await Task.Run(() =>
@@ -174,13 +254,15 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
         return current;
     }
 
-    private async Task VerifyHitAsync(Observation observation, string target, ElementSnapshot element, CancellationToken cancellationToken)
+    private async Task VerifyHitAsync(Observation observation, string target, ScreenPoint point, CancellationToken cancellationToken)
     {
+        var window = observation.Window ?? throw new ExecutorException("页面观察缺少窗口信息");
+        var viewportPoint = BrowserGeometry.ScreenToViewport(point, window);
         var hit = await transport.VerifyTargetAsync(
             observation.Query,
             target,
-            element.Bounds.X + element.Bounds.Width / 2,
-            element.Bounds.Y + element.Bounds.Height / 2,
+            viewportPoint.X,
+            viewportPoint.Y,
             cancellationToken).ConfigureAwait(false);
         if (!hit) throw new ExecutorException("目标命中检查失败", true);
     }
@@ -215,14 +297,16 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
                 input.PasteText(action.Text ?? "");
                 break;
             case ActionType.KeyPress:
-                input.KeyPress(Require(action.Key));
+                var repeat = action.Repeat ?? 1;
+                if (repeat < 1 || repeat > 1000) throw new ExecutorException("按键重复次数无效");
+                for (var index = 0; index < repeat; index++) input.KeyPress(Require(action.Key));
                 break;
             case ActionType.Hover:
                 input.MoveTo(TargetPoint(observation, Require(action.Target)));
                 Thread.Sleep(TimeSpan.FromMilliseconds(action.DurationMs ?? 0));
                 break;
             case ActionType.Scroll:
-                if (action.Target is not null) input.MoveTo(TargetPoint(observation, action.Target));
+                if (action.Target is not null) input.MoveTo(VisibleTargetPoint(observation, action.Target));
                 var delta = action.DeltaY ?? throw new ExecutorException("滚动距离缺失");
                 if (!double.IsFinite(delta) || delta < int.MinValue || delta > int.MaxValue) throw new ExecutorException("滚动距离无效");
                 input.Scroll((int)Math.Round(delta));
@@ -238,6 +322,19 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
     }
 
     private static ScreenPoint TargetPoint(Observation observation, string key) => TargetElement(observation, key).Point;
+
+    private static ScreenPoint VisibleTargetPoint(Observation observation, string key)
+    {
+        var (element, _) = TargetElement(observation, key);
+        return BrowserGeometry.VisibleElementCenterOnScreen(element, observation.Window ?? throw new ExecutorException("页面观察缺少窗口信息"));
+    }
+
+    private (ElementSnapshot Element, ScreenPoint Point) RandomTargetElement(Observation observation, string key)
+    {
+        var (element, _) = TargetElement(observation, key);
+        var window = observation.Window ?? throw new ExecutorException("页面观察缺少窗口信息");
+        return (element, BrowserGeometry.RandomElementPointOnScreen(element, window, _random));
+    }
 
     private static (ElementSnapshot Element, ScreenPoint Point) TargetElement(Observation observation, string key)
     {

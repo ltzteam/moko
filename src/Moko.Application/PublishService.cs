@@ -39,16 +39,14 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
 
     public PublishConfirmation Cancel(Guid confirmationId) => store.CancelPublish(confirmationId);
 
-    public async Task<PublishTask> ConfirmAsync(Guid confirmationId)
+    public Task<PublishTask> ConfirmAsync(Guid confirmationId)
     {
         var confirmation = store.GetPublishConfirmation(confirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
-        var draft = store.GetDraft(confirmation.DraftId) ?? throw new InvalidOperationException("创作不存在");
-        var currentTarget = await runnerPreflight(draft, CancellationToken.None).ConfigureAwait(false);
-        var task = store.ConfirmPublish(confirmationId, confirmation.DraftRevision, currentTarget.Fingerprint);
+        var task = store.ConfirmPublish(confirmationId, confirmation.DraftRevision, confirmation.Target.Fingerprint);
         var cancellation = new CancellationTokenSource();
         lock (_runLock) _active[task.Id] = cancellation;
         _ = ExecuteAndComplete(task, cancellation);
-        return task;
+        return Task.FromResult(task);
     }
 
     public void CancelActiveRuns()
@@ -61,9 +59,11 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
 
     private async Task ExecuteAndComplete(PublishTask task, CancellationTokenSource cancellation)
     {
+        PublishTaskResult? result = null;
+        var committed = false;
         try
         {
-            var result = await runner.ExecuteAsync(task, cancellation.Token).ConfigureAwait(false);
+            result = await runner.ExecuteAsync(task, cancellation.Token).ConfigureAwait(false);
             var status = result.Status switch
             {
                 PublishTaskStatus.Succeeded => PublishRunStatus.Submitted,
@@ -71,14 +71,19 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
                 PublishTaskStatus.Cancelled => PublishRunStatus.Cancelled,
                 _ => PublishRunStatus.Failed,
             };
-            var committed = result.Events.Any(item => item.Kind == "action_started" && item.Detail["committing"]?.GetValue<bool>() == true);
+            committed = result.Events.Any(item => item.Kind == "action_started" && item.Detail["committing"]?.GetValue<bool>() == true);
             store.CompletePublish(new PublishCompletion(
                 task.Id, status, MokoJson.Serialize(result.State), result.Message, committed,
                 result.Events.Select(item => new AuditEventRecord(item.Sequence, item.Timestamp, item.Kind, item.Detail.ToJsonString())).ToArray()));
         }
         catch (Exception error)
         {
-            store.CompletePublish(new PublishCompletion(task.Id, PublishRunStatus.Failed, "{}", error.Message, false, []));
+            var platformSucceeded = result?.Status == PublishTaskStatus.Succeeded;
+            var status = platformSucceeded ? PublishRunStatus.RecordFailed : committed ? PublishRunStatus.NeedsHuman : PublishRunStatus.Failed;
+            var message = platformSucceeded ? $"平台已确认提交，但本地归档失败，请勿重复发布：{error.Message}" : error.Message;
+            var state = result is null ? "{}" : MokoJson.Serialize(result.State);
+            var events = result?.Events.Select(item => new AuditEventRecord(item.Sequence, item.Timestamp, item.Kind, item.Detail.ToJsonString())).ToArray() ?? [];
+            store.CompletePublish(new PublishCompletion(task.Id, status, state, message, committed || platformSucceeded, events));
         }
         finally
         {

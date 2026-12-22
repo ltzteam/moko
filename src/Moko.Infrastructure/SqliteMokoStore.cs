@@ -378,7 +378,6 @@ public sealed class SqliteMokoStore : IMokoStore
         using var transaction = connection.BeginTransaction();
         var confirmation = GetConfirmation(connection, transaction, confirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
         if (confirmation.Status != PublishConfirmationStatus.Pending) throw new PublishConfirmationException("这次发布确认已处理，请重新发起");
-        if (!confirmation.Target.IsConfirmed) throw new PublishConfirmationException("请先检查浏览器和小红书登录账号");
         var draft = GetDraft(connection, transaction, confirmation.DraftId) ?? throw new InvalidOperationException("创作不存在");
         if (draft.Revision != expectedRevision || confirmation.DraftRevision != expectedRevision || draft.Status != DraftStatus.Draft)
         {
@@ -443,7 +442,7 @@ public sealed class SqliteMokoStore : IMokoStore
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            UPDATE platform_drafts SET status='needshuman',updated_at=$now
+            UPDATE platform_drafts SET status='draft',updated_at=$now
             WHERE id IN (SELECT draft_id FROM publish_tasks WHERE status IN ('queued','running'));
             UPDATE publish_tasks SET status='needshuman',message='应用在上次执行期间退出，最终提交状态需要人工核对',updated_at=$now
             WHERE status IN ('queued','running');
@@ -471,10 +470,8 @@ public sealed class SqliteMokoStore : IMokoStore
         var draftStatus = completion.Status switch
         {
             PublishRunStatus.Submitted => DraftStatus.Submitted,
-            PublishRunStatus.NeedsHuman => DraftStatus.NeedsHuman,
-            PublishRunStatus.Failed or PublishRunStatus.Cancelled when !completion.CommitAttempted => DraftStatus.Draft,
-            PublishRunStatus.Failed or PublishRunStatus.Cancelled => DraftStatus.NeedsHuman,
-            _ => DraftStatus.Publishing,
+            PublishRunStatus.RecordFailed => DraftStatus.NeedsHuman,
+            _ => DraftStatus.Draft,
         };
         SetDraftStatus(connection, transaction, draftId, draftStatus);
         foreach (var item in completion.Events)

@@ -67,6 +67,9 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
             ["attempts"] = 0,
             ["editor_url"] = draft.Config["editor_url"]?.GetValue<string>() ?? EditorUrl,
         };
+        if (draft.Config["resume_state"]?.DeepClone() is { } resumeState) data["resume_state"] = resumeState;
+        if (draft.Config["resume_step"]?.GetValue<string>() is { } resumeStep) data["resume_step"] = resumeStep;
+        if (draft.Config["resume_required"]?.GetValue<bool>() == true) data["resume_required"] = true;
         if (draft.Config["account_id"]?.GetValue<string>() is { } accountId)
         {
             data["account"] = new JsonObject
@@ -113,9 +116,28 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
                 if (expected is null) return Human(state, "创作者账号信息未就绪");
                 var existingTitle = Field(observation, "xhs.title")?.Value ?? "";
                 var existingBody = Field(observation, "xhs.body")?.Value ?? "";
-                if (!string.IsNullOrWhiteSpace(existingTitle) || !string.IsNullOrWhiteSpace(existingBody) || Count(observation, "xhs.preview") != 0)
+                if (!string.IsNullOrWhiteSpace(existingTitle) && Normalize(existingTitle) != Normalize(Text(state, "title")))
                 {
-                    return Human(state, "发布页面已有草稿，未覆盖");
+                    return Human(state, "发布页面已有其他草稿，未覆盖");
+                }
+                var uploadedCount = PreviewCount(observation);
+                if (uploadedCount > Strings(state, "assets").Count) return Human(state, "页面已有图片数量超过当前草稿");
+                var resume = state.Data["resume_state"]?.AsObject();
+                if (uploadedCount > 0 && state.Data["resume_required"]?.GetValue<bool>() == true)
+                {
+                    if (resume is null || NodeNumber(resume, "upload_index") != (ulong)uploadedCount ||
+                        NodeNumberNullable(resume, "tab_id") != observation.TabId)
+                    {
+                        return Human(state, "缺少同一任务、同一浏览器标签的可靠续跑依据");
+                    }
+                }
+                state.Data["upload_index"] = uploadedCount;
+                if (ResumePendingTopic(state, observation, resume, existingBody) is { } resumed) return resumed;
+                if (ResumeTopicVerification(state, resume) is { } resumedVerification) return resumedVerification;
+                if (ResumeCompletedTopics(state, observation, resume, existingBody) is { } resumedTopics) return resumedTopics;
+                if (!string.IsNullOrWhiteSpace(existingBody) && Normalize(existingBody) != Normalize(Text(state, "body")))
+                {
+                    return Human(state, "发布页面已有其他草稿，未覆盖");
                 }
                 return UploadDecision(state, observation);
             case "upload": return UploadDecision(state, observation);
@@ -137,17 +159,24 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
             case "topic_input":
                 var editor = RequiredField(observation, "xhs.body");
                 if (!editor.Focused || !editor.CaretAtEnd) return Human(state, "话题输入焦点或光标不在正文末尾");
+                state.Data["topic_input_base"] = editor.Value ?? "";
                 return Act(state, "topic_candidates", new BrowserAction { Kind = ActionType.InsertText, Text = $"#{CurrentTag(state)}" });
             case "topic_candidates": return TopicCandidates(state, observation);
+            case "topic_retry_delete": return TopicRetryDelete(state, observation);
             case "topic_hover":
-                return TopicCandidate(observation, CurrentTag(state)) is not null
-                    ? Act(state, "topic_verify", new BrowserAction { Kind = ActionType.Click, Target = "xhs.topic_candidate" })
+                var candidate = TopicCandidate(observation, CurrentTag(state));
+                var candidateTarget = candidate is null ? null : IndexedTarget(observation, "xhs.topic_candidate", candidate);
+                return candidateTarget is not null
+                    ? Act(state, "topic_verify", new BrowserAction { Kind = ActionType.Click, Target = candidateTarget })
                     : Human(state, "话题候选已变化，停止选择");
             case "topic_verify": return TopicVerify(state, observation);
             case "topic_plain_verify": return TopicPlainVerify(state, observation);
             case "review": return Review(state, observation);
             case "confirm":
-                var successPath = observation.Url.Contains("/publish/success", StringComparison.Ordinal) || observation.Url.Contains("/publish/publish-success", StringComparison.Ordinal);
+                if (!SameOrigin(observation.Url, Text(state, "editor_url"))) return Human(state, "成功确认页面来源不符");
+                if (expected is null || actual != expected) return Human(state, "成功确认时发布账号无法确认或已变化");
+                var successPath = Uri.TryCreate(observation.Url, UriKind.Absolute, out var successUri) &&
+                    successUri.AbsolutePath.TrimEnd('/') is "/publish/success" or "/publish/publish-success";
                 var successText = Unique(observation, "xhs.success", true)?.Text ?? "";
                 return successPath || successText.Contains("发布成功", StringComparison.Ordinal) || successText.Contains("定时发布设置成功", StringComparison.Ordinal)
                     ? AdapterDecision.Succeeded(state, "小红书已明确确认提交")
@@ -161,10 +190,83 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
         ? new PublishTargetIdentity(account.UserId, account.RedId)
         : null;
 
+    private static AdapterDecision? ResumePendingTopic(AdapterState state, Observation observation, JsonObject? resume, string existingBody)
+    {
+        if (resume is null || Text(state, "resume_step") is not ("topic_candidates" or "topic_hover")) return null;
+        state.Data["tag_index"] = NodeNumber(resume, "tag_index");
+        state.Data["topic_count"] = NodeNumber(resume, "topic_count");
+        state.Data["topic_retry_count"] = NodeNumber(resume, "topic_retry_count");
+        state.Data["topic_input_base"] = resume["topic_input_base"]?.GetValue<string>() ?? "";
+        if (CurrentTag(state).Length == 0) return Human(state, "上次话题进度无效");
+        var editor = RequiredField(observation, "xhs.body");
+        var expectedBody = NormalizePrefix(Text(state, "topic_input_base")) + $"#{CurrentTag(state)}";
+        if (!editor.Focused || !editor.CaretAtEnd || NormalizePrefix(existingBody) != expectedBody ||
+            TopicNodes(observation).Count != (int)Number(state, "topic_count"))
+        {
+            return Human(state, "待续跑的话题输入已与上次记录不一致");
+        }
+        // 只恢复到候选观察，不直接重放 Hover/Click，更不允许恢复最终提交。
+        return Act(state, "topic_candidates", Wait(0));
+    }
+
+    private static AdapterDecision? ResumeTopicVerification(AdapterState state, JsonObject? resume)
+    {
+        var step = Text(state, "resume_step");
+        if (resume is null || step is not ("topic_verify" or "topic_plain_verify")) return null;
+        var tagIndex = NodeNumber(resume, "tag_index");
+        if (tagIndex >= (ulong)Strings(state, "tags").Count) return Human(state, "上次话题核验进度无效");
+        state.Data["tag_index"] = tagIndex;
+        state.Data["topic_count"] = NodeNumber(resume, "topic_count");
+        state.Data["topic_retry_count"] = NodeNumber(resume, "topic_retry_count");
+        state.Data["topic_input_base"] = resume["topic_input_base"]?.GetValue<string>() ?? "";
+        state.Data["filled_body"] = resume["filled_body"]?.GetValue<string>() ?? Text(state, "body");
+        // 核验步骤只读取页面；不会重放候选 Hover/Click。
+        return Act(state, step, Wait(0));
+    }
+
+    private static AdapterDecision? ResumeCompletedTopics(AdapterState state, Observation observation, JsonObject? resume, string existingBody)
+    {
+        if (resume is null || Text(state, "resume_step") is not ("topic_start" or "topic_input" or "review")) return null;
+        var tagIndex = NodeNumber(resume, "tag_index");
+        if (tagIndex == 0 && Text(state, "resume_step") != "review") return null;
+        var filledBody = resume["filled_body"]?.GetValue<string>() ?? "";
+        if (!NormalizePrefix(filledBody).StartsWith(NormalizePrefix(Text(state, "body")), StringComparison.Ordinal) ||
+            Normalize(existingBody) != Normalize(filledBody))
+        {
+            return Human(state, "已填写正文与上次续跑记录不一致");
+        }
+        var nodes = TopicNodes(observation);
+        if (nodes.Count != (int)NodeNumber(resume, "topic_count") || (ulong)nodes.Count != tagIndex)
+            return Human(state, "话题节点与上次续跑记录不一致");
+        var tags = Strings(state, "tags");
+        if (tagIndex > (ulong)tags.Count) return Human(state, "上次话题进度无效");
+        for (var index = 0; index < nodes.Count; index++)
+        {
+            if (!string.Equals(TopicNodeName(nodes[index]), tags[index].Trim().TrimStart('#').Trim(), StringComparison.OrdinalIgnoreCase))
+                return Human(state, "已完成话题与当前草稿不一致");
+        }
+        state.Data["tag_index"] = tagIndex;
+        state.Data["topic_count"] = nodes.Count;
+        state.Data["filled_body"] = existingBody;
+        state.Data["enter_count"] = NodeNumber(resume, "enter_count");
+        state.Data["end_scroll_count"] = 0;
+        state.Data["caret_scroll_count"] = 0;
+        state.Data["end_click_count"] = 0;
+        state.Data["end_key_count"] = 0;
+        return tagIndex >= (ulong)tags.Count ? Act(state, "review", Wait(0)) : Act(state, "topic_start", Wait(0));
+    }
+
+    private static string? TopicNodeName(ElementSnapshot node)
+    {
+        var data = node.Attributes.GetValueOrDefault("data-topic");
+        try { return data is null ? null : JsonNode.Parse(data)?["name"]?.GetValue<string>(); } catch { return null; }
+    }
+
     private static AdapterDecision UploadDecision(AdapterState state, Observation observation)
     {
+        if (UploadError(observation) is { } uploadError) return Human(state, $"图片上传失败：{uploadError}");
         var index = (int)Number(state, "upload_index");
-        if (Count(observation, "xhs.preview") != index) return Human(state, "图片预览数量与上传进度不符");
+        if (PreviewCount(observation) != index) return Human(state, "图片预览数量与上传进度不符");
         var assets = Strings(state, "assets");
         if (index >= assets.Count) return Act(state, "guide", Wait(0));
         var files = SafeNodes(observation, "xhs.file", false).Where(node => node.Enabled && AcceptsImage(node.Attributes.GetValueOrDefault("accept"))).ToArray();
@@ -181,7 +283,20 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
             else if (files.Length == 1) selected = files[0];
             else return Human(state, "追加图片上传控件不唯一");
         }
-        var target = UploadTarget(observation, selected);
+        string? target;
+        if (index > 0)
+        {
+            var appendControls = SafeNodes(observation, "xhs.append_upload", true)
+                .Where(node => (node.Text ?? "").Contains("上传", StringComparison.Ordinal)).ToArray();
+            if (appendControls.Length > 1) return Human(state, "追加图片上传按钮不唯一");
+            target = appendControls.Length == 1
+                ? IndexedTarget(observation, "xhs.append_upload", appendControls[0])
+                : UploadTarget(observation, selected);
+        }
+        else
+        {
+            target = UploadTarget(observation, selected);
+        }
         if (target is null) return Human(state, "隐藏上传控件缺少唯一可见上传区域");
         state.Data["pending_count"] = index + 1;
         state.Data["attempts"] = 0;
@@ -196,8 +311,10 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
 
     private static AdapterDecision UploadSettle(AdapterState state, Observation observation)
     {
+        if (UploadError(observation) is { } uploadError) return Human(state, $"图片上传失败：{uploadError}");
+        if (SafeNodes(observation, "xhs.upload_loading", true).Count > 0) return WaitOr(state, "upload_settle", 500, 120);
         var pending = (int)Number(state, "pending_count");
-        var actual = Count(observation, "xhs.preview");
+        var actual = PreviewCount(observation);
         if (actual == pending)
         {
             state.Data["upload_index"] = pending;
@@ -242,49 +359,129 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
     private static AdapterDecision AfterBody(AdapterState state, Observation observation)
     {
         if (Field(observation, "xhs.body") is { } field) state.Data["filled_body"] = field.Value ?? "";
-        state.Data["topic_count"] = Count(observation, "xhs.topic_node");
+        state.Data["topic_count"] = TopicNodes(observation).Count;
         if (Number(state, "tag_index") >= (ulong)Strings(state, "tags").Count) return Act(state, "review", Wait(0));
         state.Data["enter_count"] = 0;
+        state.Data["end_scroll_count"] = 0;
+        state.Data["caret_scroll_count"] = 0;
+        state.Data["end_click_count"] = 0;
+        state.Data["end_key_count"] = 0;
         return Act(state, "topic_start", Wait(0));
     }
 
     private static AdapterDecision TopicStart(AdapterState state, Observation observation)
     {
         var editor = RequiredField(observation, "xhs.body");
-        if (!editor.Focused) return Act(state, "topic_start", new BrowserAction { Kind = ActionType.Click, Target = "xhs.body" });
-        if (!editor.CaretAtEnd)
+        var window = observation.Window ?? throw new InvalidDataException("页面观察缺少窗口信息");
+        var bodyEnd = editor.Bounds.Y + editor.Bounds.Height;
+        // 只要正文末尾本身在视口内即可；靠近视口底部不需要再强行滚动到舒适区。
+        var endVisible = bodyEnd >= Math.Min(24, window.InnerHeight) && bodyEnd <= window.InnerHeight;
+        var scrollCount = Number(state, "end_scroll_count");
+        // 光标在末尾比元素矩形更可靠：换行、边框和亚像素布局可能让底边略微超出视口。
+        if (!editor.CaretAtEnd && (!endVisible || scrollCount == 0))
         {
-            if (Number(state, "arrow_count") >= 20) return Human(state, "无法确认正文末尾光标");
-            state.Data["arrow_count"] = Number(state, "arrow_count") + 1;
-            return Act(state, "topic_start", new BrowserAction { Kind = ActionType.KeyPress, Key = "ArrowDown" });
+            if (scrollCount >= 8) return Human(state, "无法把正文末尾滚动到可视区域");
+            state.Data["end_scroll_count"] = scrollCount + 1;
+            var delta = bodyEnd - window.InnerHeight * 0.55;
+            // 固定高度的正文编辑器可能只有内部滚动条；先向下滚动到底再点击末尾可见区域。
+            if (!editor.CaretAtEnd && Math.Abs(delta) < 300) delta = 300;
+            return Act(state, "topic_start", new BrowserAction { Kind = ActionType.Scroll, Target = "xhs.body", DeltaY = delta });
         }
-        if (Number(state, "enter_count") < 2)
+        if (!editor.Focused || !editor.CaretAtEnd)
         {
-            state.Data["enter_count"] = Number(state, "enter_count") + 1;
-            return Act(state, "topic_start", new BrowserAction { Kind = ActionType.KeyPress, Key = "Enter" });
+            if (Number(state, "end_click_count") == 0)
+            {
+                state.Data["end_click_count"] = 1;
+                return Act(state, "topic_start", new BrowserAction { Kind = ActionType.Click, Target = "xhs.body" });
+            }
+            if (Number(state, "end_key_count") == 0)
+            {
+                state.Data["end_key_count"] = 1;
+                return Act(state, "topic_start", new BrowserAction { Kind = ActionType.KeyPress, Key = "MoveToEnd" });
+            }
+            return Human(state, "无法确认正文末尾光标");
+        }
+        if (editor.CaretBounds is { } caret && double.IsFinite(caret.Y) && double.IsFinite(caret.Height))
+        {
+            var caretBottom = caret.Y + caret.Height;
+            var caretVisible = caretBottom > 0 && caret.Y < window.InnerHeight;
+            var caretScrollCount = Number(state, "caret_scroll_count");
+            if (!caretVisible && caretScrollCount > 0) return Human(state, "正文末尾光标仍不在可视区域");
+            if (caretScrollCount == 0 && (caret.Y < window.InnerHeight * 0.15 || caretBottom > window.InnerHeight * 0.6))
+            {
+                state.Data["caret_scroll_count"] = 1;
+                var delta = caretBottom - window.InnerHeight * 0.45;
+                return Act(state, "topic_start", new BrowserAction { Kind = ActionType.Scroll, Target = "xhs.body", DeltaY = delta });
+            }
+        }
+        var value = editor.Value ?? "";
+        var firstTopic = Number(state, "tag_index") == 0;
+        var separatorReady = firstTopic ? value.EndsWith('\n') : value.Length > 0 && char.IsWhiteSpace(value[^1]);
+        if (!separatorReady)
+        {
+            if (Number(state, "enter_count") > 0) return Human(state, firstTopic ? "正文与首个话题之间的换行未写入" : "话题之间的分隔空格未写入");
+            state.Data["enter_count"] = 1;
+            return Act(state, "topic_start", firstTopic
+                ? new BrowserAction { Kind = ActionType.KeyPress, Key = "Enter" }
+                : new BrowserAction { Kind = ActionType.InsertText, Text = " " });
         }
         return Act(state, "topic_input", Wait(0));
     }
 
     private static AdapterDecision TopicCandidates(AdapterState state, Observation observation)
     {
-        if (TopicCandidate(observation, CurrentTag(state)) is not null)
+        if (TopicCandidate(observation, CurrentTag(state)) is { } candidate)
         {
-            return Act(state, "topic_hover", new BrowserAction { Kind = ActionType.Hover, Target = "xhs.topic_candidate", DurationMs = 2500 });
+            var target = IndexedTarget(observation, "xhs.topic_candidate", candidate) ?? throw new InvalidDataException("话题候选索引缺失");
+            return Act(state, "topic_hover", new BrowserAction { Kind = ActionType.Hover, Target = target, DurationMs = 2500 });
         }
-        if (Number(state, "attempts") < 20) return WaitOr(state, "topic_candidates", 250, 20);
-        return Act(state, "topic_plain_verify", new BrowserAction { Kind = ActionType.InsertText, Text = " " });
+        if (Number(state, "attempts") < 20)
+        {
+            var offscreen = TopicCandidate(observation, CurrentTag(state), false);
+            var scrollCount = Number(state, "candidate_scroll_count");
+            if (offscreen is not null && offscreen.Bounds.Width > 0 && offscreen.Bounds.Height > 0 && scrollCount < 2 && observation.Window is { } window)
+            {
+                state.Data["candidate_scroll_count"] = scrollCount + 1;
+                var delta = offscreen.Bounds.Y + offscreen.Bounds.Height / 2 - window.InnerHeight * 0.5;
+                return Act(state, "topic_candidates", new BrowserAction { Kind = ActionType.Scroll, Target = "xhs.body", DeltaY = delta });
+            }
+            return WaitOr(state, "topic_candidates", 250, 20);
+        }
+        var editor = RequiredField(observation, "xhs.body");
+        var expectedInput = NormalizePrefix(Text(state, "topic_input_base")) + $"#{CurrentTag(state)}";
+        if (!editor.Focused || !editor.CaretAtEnd || NormalizePrefix(editor.Value) != expectedInput ||
+            TopicNodes(observation).Count != (int)Number(state, "topic_count"))
+        {
+            return Human(state, "话题候选超时且本次输入已变化，停止删除或重试");
+        }
+        var markerLength = new System.Globalization.StringInfo($"#{CurrentTag(state)}").LengthInTextElements;
+        return Act(state, "topic_retry_delete", new BrowserAction { Kind = ActionType.KeyPress, Key = "Backspace", Repeat = markerLength });
+    }
+
+    private static AdapterDecision TopicRetryDelete(AdapterState state, Observation observation)
+    {
+        var editor = RequiredField(observation, "xhs.body");
+        if (!editor.Focused || !editor.CaretAtEnd || NormalizePrefix(editor.Value) != NormalizePrefix(Text(state, "topic_input_base")) ||
+            TopicNodes(observation).Count != (int)Number(state, "topic_count"))
+        {
+            return Human(state, "话题输入未被完整安全删除");
+        }
+        var retries = Number(state, "topic_retry_count");
+        if (retries >= 3)
+        {
+            return Act(state, "topic_plain_verify", new BrowserAction { Kind = ActionType.InsertText, Text = $"#{CurrentTag(state)} " });
+        }
+        state.Data["topic_retry_count"] = retries + 1;
+        return Act(state, "topic_candidates", new BrowserAction { Kind = ActionType.InsertText, Text = $"#{CurrentTag(state)}" });
     }
 
     private static AdapterDecision TopicVerify(AdapterState state, Observation observation)
     {
         var previous = (int)Number(state, "topic_count");
-        var nodes = SafeNodes(observation, "xhs.topic_node", false);
+        var nodes = TopicNodes(observation);
         if (nodes.Count == previous + 1)
         {
-            var data = nodes[previous].Attributes.GetValueOrDefault("data-topic");
-            string? name = null;
-            try { name = data is null ? null : JsonNode.Parse(data)?["name"]?.GetValue<string>(); } catch { }
+            string? name = TopicNodeName(nodes[previous]);
             if (!string.Equals(name, CurrentTag(state), StringComparison.OrdinalIgnoreCase)) return Human(state, "插入的话题与请求不符");
             return AdvanceTopic(state, observation, nodes.Count);
         }
@@ -296,21 +493,32 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
     {
         var field = RequiredField(observation, "xhs.body");
         var expected = $"#{CurrentTag(state)} ";
-        if (!(field.Value ?? "").EndsWith(expected, StringComparison.Ordinal) || Count(observation, "xhs.topic_node") != (int)Number(state, "topic_count"))
+        if (!(field.Value ?? "").EndsWith(expected, StringComparison.Ordinal) || TopicNodes(observation).Count != (int)Number(state, "topic_count"))
         {
             return Human(state, "纯文本话题写入结果不符");
         }
-        return AdvanceTopic(state, observation, Count(observation, "xhs.topic_node"));
+        return AdvanceTopic(state, observation, TopicNodes(observation).Count);
     }
 
     private static AdapterDecision AdvanceTopic(AdapterState state, Observation observation, int topicCount)
     {
+        var field = RequiredField(observation, "xhs.body");
+        if (!NormalizePrefix(field.Value).StartsWith(NormalizePrefix(Text(state, "body")), StringComparison.Ordinal))
+        {
+            return Human(state, "话题插入后原正文前缀已变化");
+        }
         state.Data["tag_index"] = Number(state, "tag_index") + 1;
         state.Data["topic_count"] = topicCount;
         state.Data["enter_count"] = 0;
-        state.Data["arrow_count"] = 0;
+        state.Data["end_scroll_count"] = 0;
+        state.Data["caret_scroll_count"] = 0;
+        state.Data["end_click_count"] = 0;
+        state.Data["end_key_count"] = 0;
+        state.Data["topic_retry_count"] = 0;
+        state.Data["candidate_scroll_count"] = 0;
+        state.Data["topic_input_base"] = "";
         state.Data["attempts"] = 0;
-        if (Field(observation, "xhs.body") is { } field) state.Data["filled_body"] = field.Value ?? "";
+        state.Data["filled_body"] = field.Value ?? "";
         return Number(state, "tag_index") >= (ulong)Strings(state, "tags").Count
             ? Act(state, "review", Wait(0))
             : Act(state, "topic_start", Wait(0));
@@ -324,9 +532,10 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
         var title = RequiredField(observation, "xhs.title").Value ?? "";
         var body = RequiredField(observation, "xhs.body").Value ?? "";
         if (Normalize(title) != Normalize(Text(state, "title")) || Normalize(body) != Normalize(Text(state, "filled_body"))) return Human(state, "提交前标题或正文与填写结果不符");
-        if (Count(observation, "xhs.preview") != Strings(state, "assets").Count) return Human(state, "提交前图片数量不符");
+        if (PreviewCount(observation) != Strings(state, "assets").Count) return Human(state, "提交前图片数量不符");
         if (Unique(observation, "xhs.title_hint", true) is not null || Unique(observation, "xhs.content_hint", true) is not null) return Human(state, "页面显示标题或正文长度错误");
-        if (Unique(observation, "xhs.publish", true) is null)
+        var publish = Unique(observation, "xhs.publish", true);
+        if (publish is null)
         {
             if (Unique(observation, "xhs.publish", false) is not null && Number(state, "attempts") < 8)
             {
@@ -335,6 +544,8 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
             }
             return Human(state, "没有唯一可用的发布按钮");
         }
+        var publishText = publish.Text?.Trim() ?? "";
+        if (publish.Role != "button" || publishText is not ("发布" or "立即发布" or "定时发布")) return Human(state, "发布按钮身份不明确，停止提交");
         return Act(state, "confirm", new BrowserAction { Kind = ActionType.Click, Target = "xhs.publish", Committing = true });
     }
 
@@ -345,9 +556,11 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
         return state;
     }
 
-    private static ElementSnapshot? TopicCandidate(Observation observation, string tag)
+    private static IReadOnlyList<ElementSnapshot> TopicNodes(Observation observation) => SafeNodes(observation, "xhs.topic_node", false);
+
+    private static ElementSnapshot? TopicCandidate(Observation observation, string tag, bool visible = true)
     {
-        var candidates = SafeNodes(observation, "xhs.topic_candidate", true)
+        var candidates = SafeNodes(observation, "xhs.topic_candidate", visible)
             .Where(node => CandidateName(node.Text ?? "").Equals(tag, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (candidates.Length > 1) throw new InvalidDataException("同名话题候选不唯一");
         return candidates.FirstOrDefault();
@@ -365,6 +578,8 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
     private static IReadOnlyList<string> Strings(AdapterState state, string key) => state.Data[key]?.AsArray().Select(node => node?.GetValue<string>() ?? "").ToArray() ?? [];
 
     private static bool UploadReady(Observation observation) => SafeNodes(observation, "xhs.file", false).Count > 0;
+    private static string? UploadError(Observation observation) => SafeNodes(observation, "xhs.upload_error", true)
+        .Select(node => node.Text?.Trim()).FirstOrDefault(text => !string.IsNullOrEmpty(text));
     private static bool OnEditor(AdapterState state, Observation observation)
     {
         var configured = Text(state, "editor_url");
@@ -374,6 +589,13 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
             return observation.Url.StartsWith(prefix, StringComparison.Ordinal);
         }
         return observation.Url.StartsWith("https://creator.xiaohongshu.com/publish/publish", StringComparison.Ordinal);
+    }
+
+    private static bool SameOrigin(string url, string configuredEditor)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var actual) || !Uri.TryCreate(configuredEditor, UriKind.Absolute, out var expected)) return false;
+        return string.Equals(actual.Scheme, expected.Scheme, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(actual.Host, expected.Host, StringComparison.OrdinalIgnoreCase) && actual.Port == expected.Port;
     }
 
     private static Account? ReadStoredAccount(Observation observation)
@@ -464,10 +686,13 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
 
     private static int Count(Observation observation, string key) => SafeNodes(observation, key, true).Count;
 
+    // 上传进度按编辑器中的预览节点总数计算，滚出视口不代表图片消失。
+    private static int PreviewCount(Observation observation) => SafeNodes(observation, "xhs.preview", false).Count;
+
     private static AdapterDecision WaitOr(AdapterState state, string step, ulong durationMs, ulong maxAttempts)
     {
         var attempts = Number(state, "attempts");
-        if (attempts >= maxAttempts) return Human(state, "等待页面状态超时，需要人工核对");
+        if (attempts >= maxAttempts) return Human(state, $"等待页面状态超时（{state.Step}），需要人工核对");
         state.Data["attempts"] = attempts + 1;
         return Act(state, step, Wait(durationMs));
     }
@@ -485,10 +710,13 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
 
     private static AdapterDecision Human(AdapterState state, string reason) => AdapterDecision.NeedsHuman(state, reason);
     private static BrowserAction Wait(ulong durationMs) => new() { Kind = ActionType.Wait, DurationMs = durationMs };
+    private static ulong? NodeNumberNullable(JsonObject data, string key) => ulong.TryParse(data[key]?.ToJsonString(), out var value) ? value : null;
+    private static ulong NodeNumber(JsonObject data, string key) => NodeNumberNullable(data, key) ?? 0;
     private static string Text(AdapterState state, string key) => state.Data[key]?.GetValue<string>() ?? "";
     private static ulong Number(AdapterState state, string key) => ulong.TryParse(state.Data[key]?.ToJsonString(), out var value) ? value : 0;
     private static ulong? NumberNullable(AdapterState state, string key) => ulong.TryParse(state.Data[key]?.ToJsonString(), out var value) ? value : null;
-    private static string Normalize(string? value) => (value ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace(' ', ' ').Trim();
+    private static string NormalizePrefix(string? value) => (value ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Replace(' ', ' ');
+    private static string Normalize(string? value) => NormalizePrefix(value).Trim();
     private static ValidationIssue Issue(string code, string message, string field) => new(code, message, field);
 
     private static IReadOnlyList<SelectorQuery> LoadSelectors()

@@ -45,6 +45,19 @@ function caretAtEnd(element) {
   return remainder.toString().length === 0;
 }
 
+function caretBounds(element) {
+  if (!isFocused(element)) return null;
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return null;
+  const caret = selection.getRangeAt(0);
+  if (!element.contains(caret.endContainer)) return null;
+  const range = document.createRange();
+  range.setStart(caret.endContainer, caret.endOffset);
+  range.setEnd(caret.endContainer, caret.endOffset);
+  const rect = range.getBoundingClientRect();
+  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+}
+
 function readValue(element, rule) {
   if (rule === 'text') return element.innerText;
   if (rule === 'value' || (rule === 'auto' && element.matches('input,textarea'))) {
@@ -52,11 +65,22 @@ function readValue(element, rule) {
   }
   if (element.matches('[contenteditable="true"]')) {
     if (element.children.length > 0) {
-      return Array.from(element.children).map((child) => child.innerText).join('\n');
+      // ProseMirror 的空段落通过 <br> 撑高，innerText 会额外读出一个换行；
+      // 段落之间已经由 join('\n') 分隔，空段落本身不应再贡献换行。
+      return Array.from(element.children).map((child) => child.textContent === '' ? '' : child.innerText).join('\n');
     }
     return element.innerText;
   }
   return element.innerText || '';
+}
+
+function composedClosest(element, selector) {
+  for (let node = element; node;) {
+    if (node.matches?.(selector)) return node;
+    const root = node.getRootNode?.();
+    node = node.parentElement || root?.host || null;
+  }
+  return null;
 }
 
 function snapshot(element, index, query) {
@@ -94,8 +118,9 @@ function snapshot(element, index, query) {
       element.getAttribute('aria-disabled') !== 'true',
     focused: isFocused(element),
     caret_at_end: caretAtEnd(element),
+    caret_bounds: caretBounds(element),
     multiple: element.matches('input[type="file"]') ? element.multiple : null,
-    safe: element.isConnected && (!query?.exclude || !element.closest(query.exclude)),
+    safe: element.isConnected && (!query?.exclude || !composedClosest(element, query.exclude)),
     attributes,
   };
 }
@@ -156,9 +181,11 @@ function hitTest(message) {
   if (candidates.length !== 1) return false;
   const { element, query } = candidates[0];
   const item = snapshot(element, 0, query);
-  const x = item.bounds.x + item.bounds.width / 2;
-  const y = item.bounds.y + item.bounds.height / 2;
-  if (Math.abs(x - message.point.x) > 1 || Math.abs(y - message.point.y) > 1) return false;
+  const x = Number(message.point?.x);
+  const y = Number(message.point?.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y) ||
+      x < item.bounds.x || x > item.bounds.x + item.bounds.width ||
+      y < item.bounds.y || y > item.bounds.y + item.bounds.height) return false;
   const hit = deepElementFromPoint(x, y);
   return hit ? composedContains(element, hit) : false;
 }
