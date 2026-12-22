@@ -186,6 +186,10 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
             return Human(state, "发布账号与确认目标不一致");
         }
         state.Data["account_handle"] = actualHandle;
+        if (ReadComposerAvatarHandle(observation) is { } avatarHandle && !avatarHandle.Equals(actualHandle, StringComparison.OrdinalIgnoreCase))
+        {
+            return Human(state, $"撰写弹窗账号 @{avatarHandle} 与当前登录账号 @{actualHandle} 不一致");
+        }
 
         var resume = state.Data["resume_state"] as JsonObject;
         var resumeRequired = state.Data["resume_required"]?.GetValue<bool>() == true;
@@ -281,6 +285,11 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         {
             return Human(state, "提交前发布账号无法确认或已变化");
         }
+        if (ReadComposerAvatarHandle(observation) is { } avatarHandle &&
+            !avatarHandle.Equals(Text(state, "account_handle"), StringComparison.OrdinalIgnoreCase))
+        {
+            return Human(state, "撰写弹窗所属账号与发布目标不一致，已停止提交");
+        }
         if (Uploading(state, observation)) return WaitOr(state, "review", 500, 120, "图片处理超过 60 秒仍未完成，暂不能提交");
 
         var body = RequiredReadback(observation, "twitter.body").Value ?? "";
@@ -323,6 +332,20 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
     }
 
     private static string NormalizeHandle(string handle) => handle.Trim().TrimStart('@').ToLowerInvariant();
+
+    private static string? ReadComposerAvatarHandle(Observation observation)
+    {
+        const string prefix = "UserAvatar-Container-";
+        foreach (var node in SafeNodes(observation, "twitter.composer_avatar", false))
+        {
+            var raw = node.Attributes.GetValueOrDefault("data-testid");
+            if (raw is not null && raw.StartsWith(prefix, StringComparison.Ordinal) && HandlePattern().IsMatch(raw[prefix.Length..]))
+            {
+                return raw[prefix.Length..].ToLowerInvariant();
+            }
+        }
+        return null;
+    }
 
     private static readonly HashSet<string> ReservedPaths = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -390,16 +413,19 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
 
     private static string? UploadTarget(Observation observation, ElementSnapshot file)
     {
-        if (file.Visible) return IndexedTarget(observation, "twitter.file", file);
+        // 优先点击用户可见的上传按钮：X 的 fileInput 常是透明 1-2px 隐藏框，直接点会被 hit-test 拦下或行为异常。
         var surfaces = SafeNodes(observation, "twitter.upload_surface", true);
         if (file.Attributes.GetValueOrDefault("id") is { Length: > 0 } id)
         {
             var labels = surfaces.Where(surface => surface.Attributes.GetValueOrDefault("for") == id).ToArray();
             if (labels.Length == 1) return IndexedTarget(observation, "twitter.upload_surface", labels[0]);
         }
+        if (surfaces.Count == 1) return IndexedTarget(observation, "twitter.upload_surface", surfaces[0]);
         var buttons = surfaces.Where(surface => surface.Attributes.GetValueOrDefault("data-testid") == "toolBarAttachmentButton").ToArray();
         if (buttons.Length == 1) return IndexedTarget(observation, "twitter.upload_surface", buttons[0]);
-        return surfaces.Count == 1 ? IndexedTarget(observation, "twitter.upload_surface", surfaces[0]) : null;
+        if (surfaces.Count > 1) return null;
+        if (file.Visible && file.Bounds.Width >= 20 && file.Bounds.Height >= 20) return IndexedTarget(observation, "twitter.file", file);
+        return null;
     }
 
     private static string? IndexedTarget(Observation observation, string key, ElementSnapshot target)

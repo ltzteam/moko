@@ -65,6 +65,14 @@ function readValue(element, rule) {
     return element.value ?? '';
   }
   if (element.matches('[contenteditable="true"]')) {
+    // Twitter Draft.js 的 contenteditable 直接子节点只有一个 <div data-contents="true"> 包裹层，
+    // 真实段落块在 div[data-block="true"] 上；空块含 <br> 时 textContent 为空字符串，统一返回 '' 由段落间 \n 拼接。
+    const draftBlocks = element.querySelectorAll
+      ? Array.from(element.querySelectorAll('div[data-block="true"]'))
+      : [];
+    if (draftBlocks.length > 0) {
+      return draftBlocks.map((block) => block.textContent === '' ? '' : block.innerText).join('\n');
+    }
     if (element.children.length > 0) {
       // ProseMirror 的空段落通过 <br> 撑高，innerText 会额外读出一个换行；
       // 段落之间已经由 join('\n') 分隔，空段落本身不应再贡献换行。

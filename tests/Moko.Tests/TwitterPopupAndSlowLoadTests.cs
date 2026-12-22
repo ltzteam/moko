@@ -272,3 +272,86 @@ public sealed class TwitterSidebarEntryTests
         Window = new BrowserWindowMetrics(0, 0, 1000, 760, 1000, 760, 2),
     };
 }
+
+public sealed class TwitterRealDomContractTests
+{
+    [Fact]
+    public void Upload_surface_selector_covers_button_without_testid_and_upload_target_prefers_button_over_tiny_file_input()
+    {
+        var adapter = new TwitterAdapter();
+        var query = adapter.ObservationQuery(adapter.InitialState(new PublishDraft("d", "twitter", 1, 1, null, "正文", [], [], new JsonObject())));
+        var selectors = query.Selectors.ToDictionary(s => s.Key, s => s);
+        Assert.True(selectors.ContainsKey("twitter.upload_surface"));
+        var uploadSelector = selectors["twitter.upload_surface"].Selector;
+        Assert.True(uploadSelector.Contains("fileInput", StringComparison.Ordinal) || uploadSelector.Contains("Add photos or video", StringComparison.Ordinal));
+
+        // 模拟真实 X：fileInput 存在但很小（2×2 透明隐藏框），没有 id，按钮无 data-testid、只有 aria-label
+        var obs = ReadyObservationWithUpload();
+        obs.Elements.Add(new ElementSnapshot
+        {
+            Key = "twitter.file",
+            Role = "file",
+            Visible = true,
+            Enabled = true,
+            Multiple = true,
+            Bounds = new Rect(120, 500, 2, 2),
+            Attributes = new Dictionary<string, string> { ["accept"] = "image/jpeg,image/png", ["data-testid"] = "fileInput" },
+        });
+        var state = adapter.InitialState(new PublishDraft("d", "twitter", 1, 1, null, "正文", [Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".png")], [], new JsonObject { ["editor_url"] = "https://x.com/home" })) with { Step = "upload" };
+        state.Data["upload_index"] = 0;
+        // 临时让文件存在以专注测试控件选择（upload 步骤本身不查文件存在性，但保持一致）
+        File.WriteAllBytes(state.Data["assets"]!.AsArray()[0]!.GetValue<string>(), [1, 2, 3]);
+        try
+        {
+            var decision = adapter.Next(state, obs);
+            Assert.Equal(DecisionType.Act, decision.Type);
+            Assert.Equal(ActionType.UploadFiles, decision.Action!.Kind);
+            Assert.StartsWith("twitter.upload_surface#", decision.Action.Target, StringComparison.Ordinal);
+        }
+        finally
+        {
+            foreach (var path in state.Data["assets"]!.AsArray()) File.Delete(path!.GetValue<string>());
+        }
+    }
+
+    [Fact]
+    public void Composer_avatar_handle_matches_and_mismatches_release_or_stop_flow()
+    {
+        var adapter = new TwitterAdapter();
+        var obs = ReadyObservationWithUpload();
+        var avatar = new ElementSnapshot
+        {
+            Key = "twitter.composer_avatar",
+            Role = "presentation",
+            Visible = true,
+            Enabled = true,
+            Bounds = new Rect(140, 130, 40, 40),
+            Attributes = new Dictionary<string, string> { ["data-testid"] = "UserAvatar-Container-moko_local" },
+        };
+        obs.Elements.Add(avatar);
+
+        var preflight = adapter.InitialState(new PublishDraft("d", "twitter", 1, 1, null, "正文", [], [], new JsonObject { ["editor_url"] = "https://x.com/home" })) with { Step = "preflight" };
+        var ok = adapter.Next(preflight, obs);
+        Assert.Equal(DecisionType.Act, ok.Type);
+        Assert.Equal("preflight", preflight.Step); // 未改动传入 state
+
+        avatar.Attributes["data-testid"] = "UserAvatar-Container-someone_else";
+        var mismatch = adapter.Next(preflight, obs);
+        Assert.Equal(DecisionType.NeedsHuman, mismatch.Type);
+        Assert.Contains("账号", mismatch.Message, StringComparison.Ordinal);
+    }
+
+    private static Observation ReadyObservationWithUpload() => new()
+    {
+        Url = "https://x.com/home",
+        TabId = 5,
+        Elements =
+        [
+            new ElementSnapshot { Key = "twitter.body", Role = "textbox", Value = "", Bounds = new Rect(120, 120, 520, 160), Visible = true, Enabled = true },
+            new ElementSnapshot { Key = "twitter.upload_surface", Role = "button", Text = "Add photos or video", Bounds = new Rect(120, 490, 40, 40), Visible = true, Enabled = true, Attributes = new Dictionary<string, string> { ["aria-label"] = "Add photos or video" } },
+            new ElementSnapshot { Key = "twitter.post", Role = "button", Text = "Post", Bounds = new Rect(540, 490, 90, 36), Visible = false, Enabled = false },
+            new ElementSnapshot { Key = "twitter.profile_link", Role = "link", Bounds = new Rect(20, 420, 150, 40), Visible = true, Enabled = true, Attributes = new Dictionary<string, string> { ["href"] = "/moko_local" } },
+        ],
+        Window = new BrowserWindowMetrics(0, 0, 1000, 760, 1000, 760, 2),
+    };
+}

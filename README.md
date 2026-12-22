@@ -13,7 +13,7 @@ Moko 是一个 local-first 的 AI 共创与可靠发布桌面应用。当前版�
 - 小红书上传、readback、话题、提交前复核、明确成功证据和提交后人工核对状态。
 - Twitter（X）无标题推文（280 加权字符：中文按 2、链接按 23；0–4 张图片）、`#话题` 拼接回读、个人主页链接账号核对、账号一致性保护与明确 toast 成功证据。默认进入 `https://x.com/home` 后点击左侧栏 Post 按钮打开撰写弹窗（不直接导航撰写 URL，降低触发安全验证概率），所有撰写操作 scoped 在弹窗内。
 
-真实 Claude、真实 Chrome fixture、真实小红书/Twitter 账号以及签名/公证发布包需要各自的手动验收；自动化测试通过不代表这些外部验收已完成（当前 Twitter selectors 基于 `data-testid` 契约与合成 fixture，标记 `synthetic_live_capture_pending`）。
+真实 Claude、真实 Chrome fixture、真实小红书/Twitter 账号以及签名/公证发布包需要各自的手动验收；自动化测试通过不代表这些外部验收已完成（当前 Twitter selectors 已根据用户提供的真实撰写弹窗 DOM 校准结构，端到端真实发推仍标记 `synthetic_live_capture_pending` 待验收）。
 
 ## 开发
 

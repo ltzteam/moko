@@ -45,7 +45,7 @@
     <a class="nav-item" href="#explore">探索</a>
     <button type="button" id="sideNavPostButton" data-testid="SideNav_NewTweet_Button" class="post" style="width:100%;font-size:16px;padding:14px;">发帖 / Post</button>
     <a id="profileLink" data-testid="AppTabBar_Profile_Link" class="profile-link" href="/moko_local">
-      <span class="avatar">M</span>
+      <span class="avatar" data-testid="UserAvatar-Container-moko_local">M</span>
       <span><strong>Moko 本地账号</strong><br />@moko_local</span>
     </a>
   </nav>
@@ -53,9 +53,9 @@
   <main>
     <div class="banner">LOCAL ONLY · 本页完全离线运行，不会连接 Twitter 或发送任何网络请求。</div>
     <div id="slowLoadBanner" class="scenario-note" hidden>正在加载 Twitter 撰写弹窗（模拟慢网络，约 4 秒后弹窗出现）…</div>
-    <section id="composerDialog" role="dialog" aria-label="撰写帖子" class="composer-dialog" hidden>
+    <section id="composerDialog" role="dialog" aria-label="撰写帖子" aria-modal="true" aria-labelledby="modal-header" class="composer-dialog" hidden>
       <div class="composer-head">
-        <h1>撰写帖子</h1>
+        <h1 id="modal-header">撰写帖子</h1>
         <span>本地状态机测试页</span>
       </div>
       <div id="bodyEditor" data-testid="tweetTextarea_0" role="textbox" contenteditable="true" aria-label="帖子文本" aria-multiline="true"></div>
@@ -64,12 +64,11 @@
       <div id="attachments" data-testid="attachments" class="attachments"></div>
       <div class="toolbar">
         <div class="tools">
-          <button id="uploadButton" type="button" data-testid="toolBarAttachmentButton" aria-label="添加图片">添加图片</button>
+          <div><button id="uploadButton" type="button" data-testid="toolBarAttachmentButton" aria-label="Add photos or video">添加图片</button><input id="fileInput" data-testid="fileInput" type="file" multiple accept="image/jpeg,image/png,image/webp" style="display:none" /></div>
           <span class="counter" id="counter">0 / 280</span>
         </div>
         <button id="postButton" type="button" data-testid="tweetButton" class="post">发帖</button>
       </div>
-      <input id="fileInput" data-testid="fileInput" type="file" multiple accept="image/jpeg,image/png,image/webp" style="display:none" />
     </section>
     <section id="backgroundInlineSection" class="background-inline" aria-label="背景页内联撰写框" style="margin-top:32px;padding:16px;background:#fff;border:1px solid #eff3f4;border-radius:12px;">
       <div style="font-size:13px;color:#536471;margin-bottom:8px;">背景页内联撰写框（模拟 x.com 弹窗背后的主页内联输入区，自动化不应匹配这里）</div>
