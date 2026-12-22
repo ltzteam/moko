@@ -9,7 +9,7 @@
         <controls:IconView IconName="sparkle" Width="28" Height="28" IconBrush="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
       </Border>
       <TextBlock Text="今天想做点什么？" Classes="h1" HorizontalAlignment="Center" />
-      <TextBlock Text="讨论选题、整理资料，或一起打磨一篇小红书笔记。" Classes="secondary" FontSize="14" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
+      <TextBlock Text="讨论选题、整理资料，或一起打磨小红书笔记与 Twitter 推文。" Classes="secondary" FontSize="14" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
     </StackPanel>
 
     <Panel Grid.Row="1">
@@ -89,7 +89,8 @@
           <WrapPanel>
             <Button Content="图片" Classes="small" Command="{Binding AddChatImagesCommand}" Margin="0,0,6,4" ToolTip.Tip="作为本条消息的参考图片发给 AI" />
             <Button Content="参考文档" Classes="small" Command="{Binding AddReferencesCommand}" Margin="0,0,6,4" />
-            <Button Content="新建空白创作" Classes="small" Command="{Binding CreateBlankCommand}" IsVisible="{Binding !HasDraft}" Margin="0,0,0,4" />
+            <Button Content="新建小红书草稿" Classes="small" Command="{Binding CreateBlankCommand}" IsVisible="{Binding !HasDraft}" Margin="0,0,6,4" />
+            <Button Content="新建 Twitter 草稿" Classes="small" Command="{Binding CreateTwitterBlankCommand}" IsVisible="{Binding !HasDraft}" Margin="0,0,0,4" />
           </WrapPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
             <Button Content="停止" Classes="small" Command="{Binding StopCommand}" IsVisible="{Binding Busy}" />

@@ -21,34 +21,35 @@
     <WrapPanel Grid.Row="1" Margin="0,12,0,16">
       <Button Content="{Binding EditTabLabel}" MinHeight="30" Classes="tab" Classes.active="{Binding ShowEdit}" Command="{Binding ShowEditModeCommand}" Margin="0,0,4,4" />
       <Button Content="预览" MinHeight="30" Classes="tab" Classes.active="{Binding ShowPreview}" Command="{Binding ShowPreviewModeCommand}" Margin="0,0,4,4" />
-      <Button Content="完整笔记 / 封面效果" MinHeight="30" Classes="tab" Classes.active="{Binding PreviewIsCover}" Command="{Binding ToggleCoverPreviewCommand}" IsVisible="{Binding CanvasIsPreview}" Margin="0,0,4,4" />
+      <Button Content="完整笔记 / 封面效果" MinHeight="30" Classes="tab" Classes.active="{Binding PreviewIsCover}" Command="{Binding ToggleCoverPreviewCommand}" IsVisible="{Binding ShowCoverToggle}" Margin="0,0,4,4" />
     </WrapPanel>
 
     <ScrollViewer x:Name="EditScrollViewer" Grid.Row="2" IsVisible="{Binding ShowEdit}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" >
       <StackPanel Spacing="18" Margin="0,0,14,0" HorizontalAlignment="Stretch">
-        <StackPanel Spacing="8">
+        <StackPanel Spacing="8" IsVisible="{Binding ShowTitleField}">
           <TextBlock Text="标题" Classes="h3" />
           <TextBox x:Name="TitleEditor" Text="{Binding EditorTitle}" IsReadOnly="{Binding !IsEditorEditable}" FontSize="16" />
         </StackPanel>
         <StackPanel Spacing="8">
           <TextBlock Text="正文" Classes="h3" />
           <TextBox x:Name="BodyEditor" Text="{Binding EditorBody}" AcceptsReturn="True" MinHeight="120" ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" TextWrapping="Wrap" IsReadOnly="{Binding !IsEditorEditable}" LineHeight="25" />
+          <TextBlock Text="{Binding ContentLengthHint}" Classes="caption" IsVisible="{Binding IsTwitterDraft}" />
         </StackPanel>
         <StackPanel Spacing="8">
           <TextBlock Text="话题" Classes="h3" />
           <TextBox x:Name="TopicsEditor" Text="{Binding EditorTopics}" Watermark="用逗号分隔，不需要 #" IsReadOnly="{Binding !IsEditorEditable}" />
-          <TextBlock Text="发布时按结构化话题处理，并计入正文长度。" Classes="secondary" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding TopicsHintText}" Classes="secondary" TextWrapping="Wrap" />
         </StackPanel>
         <StackPanel Spacing="12">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
               <TextBlock Text="配图" Classes="h3" />
-              <TextBlock Text="首图作为封面" Classes="secondary" />
+              <TextBlock Text="{Binding AssetCoverHint}" Classes="secondary" />
             </StackPanel>
             <Button Grid.Column="1" Content="添加图片" Classes="small" Command="{Binding AddDraftImagesCommand}" IsVisible="{Binding IsEditorEditable}" />
           </Grid>
           <Border Classes="paper" Padding="16" IsVisible="{Binding !HasAssets}">
-            <TextBlock Text="还没有配图。小红书图文发布需要 1–18 张图片。" Classes="secondary" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding AssetHintText}" Classes="secondary" TextWrapping="Wrap" />
           </Border>
           <ItemsControl ItemsSource="{Binding Assets}">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -75,7 +76,7 @@
       </StackPanel>
     </ScrollViewer>
 
-    <Border Grid.Row="2" Classes="paper" Padding="30" IsVisible="{Binding ShowFullPreview}">
+    <Border Grid.Row="2" Classes="paper" Padding="30" IsVisible="{Binding ShowXhsFullPreview}">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel MaxWidth="680" Spacing="18">
           <ItemsControl ItemsSource="{Binding Assets}">
@@ -95,6 +96,40 @@
       </ScrollViewer>
     </Border>
 
+    <Border Grid.Row="2" Classes="paper" Padding="28" IsVisible="{Binding ShowTwitterPreview}">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="560" HorizontalAlignment="Left" Width="520" Spacing="14">
+          <TextBlock Text="Twitter 帖子预览" Classes="caption" FontWeight="SemiBold" />
+          <Border Classes="card" Padding="20" CornerRadius="14">
+            <StackPanel Spacing="14">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Border Width="38" Height="38" CornerRadius="19" Background="{DynamicResource AccentTintBrush}">
+                  <TextBlock Text="X" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="你的 Twitter 账号" FontWeight="SemiBold" FontSize="13" />
+                  <TextBlock Text="发布后公开可见（以实际账号为准）" Classes="caption" />
+                </StackPanel>
+              </StackPanel>
+              <TextBlock Text="{Binding EditorBody}" FontSize="16" LineHeight="25" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding PreviewTopicsText}" Foreground="{DynamicResource AccentBrush}" FontSize="14" TextWrapping="Wrap" />
+              <ItemsControl ItemsSource="{Binding Assets}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Width="240" Height="160" Margin="0,0,8,8" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource MistBrush}">
+                      <Image Source="{Binding Image}" Stretch="UniformToFill" />
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          <TextBlock Text="{Binding ContentLengthHint}" Classes="caption" />
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
     <Grid Grid.Row="2" IsVisible="{Binding ShowCoverPreview}">
       <Border Classes="card" Width="300" Padding="0" HorizontalAlignment="Center" VerticalAlignment="Top">
         <StackPanel>
@@ -102,7 +137,7 @@
             <Image Source="{Binding Assets[0].Image}" Stretch="Uniform" />
           </Border>
           <TextBlock Text="{Binding EditorTitle}" Margin="18" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <TextBlock Text="实际展示以小红书为准" Classes="secondary" Margin="18,0,18,18" />
+          <TextBlock Text="{Binding CoverPreviewFooter}" Classes="secondary" Margin="18,0,18,18" />
         </StackPanel>
       </Border>
     </Grid>

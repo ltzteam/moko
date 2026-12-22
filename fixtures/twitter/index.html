@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Twitter 本地 Mock</title>
+  <style>
+    :root { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f7f9f9; color: #0f1419; display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
+    nav { background: #fff; border-right: 1px solid #eff3f4; padding: 20px 16px; display: flex; flex-direction: column; gap: 16px; }
+    .brand { font-size: 22px; font-weight: 800; padding: 4px 8px; }
+    .nav-item { padding: 10px 12px; border-radius: 999px; color: #0f1419; text-decoration: none; font-weight: 600; }
+    .profile-link { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 999px; background: #eff3f4; text-decoration: none; color: #0f1419; font-size: 14px; }
+    .avatar { width: 32px; height: 32px; border-radius: 50%; background: #1d9bf0; color: #fff; display: grid; place-items: center; font-weight: 700; }
+    main { padding: 40px; }
+    .banner { background: #fff8e6; border: 1px solid #f5cf6b; color: #6b4b00; border-radius: 10px; padding: 10px 14px; margin-bottom: 20px; max-width: 680px; font-size: 13px; }
+    .composer-dialog { background: #fff; border-radius: 16px; box-shadow: 0 4px 24px rgba(0,0,0,.08); padding: 24px; max-width: 680px; }
+    .composer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .composer-head h1 { font-size: 20px; margin: 0; }
+    .composer-head span { color: #536471; font-size: 13px; }
+    [data-testid="tweetTextarea_0"] { min-height: 180px; padding: 16px; font-size: 18px; line-height: 26px; border: 1px solid #cfd9de; border-radius: 12px; outline: none; white-space: pre-wrap; }
+    [data-testid="tweetTextarea_0"]:focus { border-color: #1d9bf0; box-shadow: 0 0 0 2px rgba(29,155,240,.2); }
+    .attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .attachments img { width: 200px; height: 120px; object-fit: cover; border-radius: 12px; border: 1px solid #cfd9de; background: #e1e8ed; }
+    .toolbar { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
+    .tools { display: flex; align-items: center; gap: 12px; }
+    button { font: inherit; cursor: pointer; border-radius: 999px; border: 1px solid #cfd9de; background: #fff; padding: 8px 16px; }
+    button.post { background: #0f1419; color: #fff; border-color: #0f1419; font-weight: 700; min-width: 92px; }
+    .counter { color: #536471; font-size: 13px; margin-top: 10px; }
+    .toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: #1d9bf0; color: #fff; padding: 12px 20px; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,.18); font-weight: 600; z-index: 20; }
+    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: grid; place-items: center; z-index: 30; }
+    .overlay-card { background: #fff; border-radius: 16px; padding: 28px; min-width: 340px; max-width: 460px; font-size: 16px; font-weight: 600; }
+    .login-box { background: #fff; padding: 40px; border-radius: 16px; max-width: 420px; }
+    [role="alert"] { margin-top: 12px; padding: 10px 12px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 8px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <nav aria-label="主导航">
+    <div class="brand">Twitter · 本地 Mock</div>
+    <a class="nav-item" href="#home">主页</a>
+    <a class="nav-item" href="#explore">探索</a>
+    <a id="profileLink" data-testid="AppTabBar_Profile_Link" class="profile-link" href="/moko_local">
+      <span class="avatar">M</span>
+      <span><strong>Moko 本地账号</strong><br />@moko_local</span>
+    </a>
+  </nav>
+  <main>
+    <div class="banner">LOCAL ONLY · 本页完全离线运行，不会连接 Twitter 或发送任何网络请求。</div>
+    <section id="composerDialog" role="dialog" aria-label="撰写帖子" class="composer-dialog">
+      <div class="composer-head">
+        <h1>撰写帖子</h1>
+        <span>本地状态机测试页</span>
+      </div>
+      <div id="bodyEditor" data-testid="tweetTextarea_0" role="textbox" contenteditable="true" aria-label="帖子文本" aria-multiline="true"></div>
+      <div id="lengthErrorSlot"></div>
+      <div id="attachments" data-testid="attachments" class="attachments"></div>
+      <div class="toolbar">
+        <div class="tools">
+          <button id="uploadButton" type="button" data-testid="toolBarAttachmentButton" aria-label="添加图片">添加图片</button>
+          <span class="counter" id="counter">0 / 280</span>
+        </div>
+        <button id="postButton" type="button" data-testid="tweetButton" class="post">发帖</button>
+      </div>
+      <input id="fileInput" data-testid="fileInput" type="file" multiple accept="image/jpeg,image/png,image/webp" style="display:none" />
+    </section>
+    <div id="toastHost"></div>
+    <div id="modalHost"></div>
+  </main>
+
+  <script>
+    (() => {
+      const params = new URLSearchParams(location.search);
+      const scenario = params.get('scenario') || 'normal';
+      const profileLink = document.getElementById('profileLink');
+      const composerDialog = document.getElementById('composerDialog');
+      const bodyEditor = document.getElementById('bodyEditor');
+      const attachments = document.getElementById('attachments');
+      const fileInput = document.getElementById('fileInput');
+      const postButton = document.getElementById('postButton');
+      const counter = document.getElementById('counter');
+      const state = { files: [] };
+
+      function weightedLength(text) {
+        let weight = 0;
+        const urls = text.match(/(?:https?:\/\/[^\s]+|www\.[^\s]+)/gi) || [];
+        const stripped = text.replace(/(?:https?:\/\/[^\s]+|www\.[^\s]+)/gi, '');
+        weight += urls.length * 23;
+        for (const ch of stripped) {
+          const code = ch.codePointAt(0);
+          const single = code <= 0x10ff || (code >= 0x2000 && code <= 0x200d) || (code >= 0x2010 && code <= 0x201f) || (code >= 0x2032 && code <= 0x2037);
+          weight += single ? 1 : 2;
+        }
+        return weight;
+      }
+
+      function updateCounter() {
+        const value = (bodyEditor.innerText || '').replace(/\n\n/g, '\n');
+        counter.textContent = `${weightedLength(value)} / 280`;
+      }
+
+      function renderAttachments() {
+        attachments.innerHTML = '';
+        state.files.forEach((file) => {
+          const img = document.createElement('img');
+          img.alt = 'Image';
+          img.src = file.url;
+          attachments.appendChild(img);
+        });
+        updateCounter();
+      }
+
+      document.getElementById('uploadButton').addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', () => {
+        const selected = Array.from(fileInput.files || []);
+        for (const file of selected) {
+          state.files.push({ name: file.name, url: URL.createObjectURL(file) });
+        }
+        fileInput.value = '';
+        if (scenario === 'upload-mismatch' && selected.length > 0) {
+          state.files.push({ name: 'unexpected-extra.png', url: state.files[0].url });
+        }
+        renderAttachments();
+      });
+
+      bodyEditor.addEventListener('input', updateCounter);
+
+      function showOverlay(text) {
+        const host = document.getElementById('modalHost');
+        host.innerHTML = '';
+        const overlay = document.createElement('div');
+        overlay.className = 'overlay';
+        const card = document.createElement('div');
+        card.setAttribute('role', 'dialog');
+        card.className = 'overlay-card';
+        card.textContent = text;
+        overlay.appendChild(card);
+        host.appendChild(overlay);
+      }
+
+      function showToast(text) {
+        const toast = document.createElement('div');
+        toast.setAttribute('data-testid', 'toast');
+        toast.className = 'toast';
+        toast.textContent = text;
+        document.getElementById('toastHost').appendChild(toast);
+      }
+
+      postButton.addEventListener('click', () => {
+        if (scenario === 'no-success') return;
+        if (scenario === 'error-dialog') {
+          showOverlay('无法发送帖子，请稍后重试（本地模拟异常弹层）。');
+          return;
+        }
+        if (scenario === 'account-change') {
+          profileLink.setAttribute('href', '/another_account');
+          composerDialog.hidden = true;
+          showToast('Your post was sent. View');
+          return;
+        }
+        composerDialog.hidden = true;
+        showToast('Your post was sent. View');
+        document.body.dataset.mokoPublished = 'true';
+      });
+
+      if (scenario === 'login') {
+        history.replaceState({}, '', '/login?scenario=login');
+        composerDialog.hidden = true;
+        const box = document.createElement('div');
+        box.className = 'login-box';
+        box.innerHTML = '<h1>登录 Twitter</h1><p>本地模拟未登录状态。</p><div data-testid="loginButton">登录</div>';
+        document.querySelector('main').appendChild(box);
+      }
+      if (scenario === 'captcha') {
+        showOverlay('安全验证：请完成人机验证（captcha）。');
+      }
+      if (scenario === 'length-error') {
+        const alert = document.createElement('div');
+        alert.setAttribute('role', 'alert');
+        alert.textContent = '抱歉，你的帖子超过 280 字符长度限制。';
+        document.getElementById('lengthErrorSlot').appendChild(alert);
+      }
+      if (scenario === 'existing') {
+        const p = document.createElement('p');
+        p.textContent = '页面已有的草稿内容，不应被自动化覆盖。';
+        bodyEditor.appendChild(p);
+        updateCounter();
+      }
+    })();
+  </script>
+</body>
+</html>

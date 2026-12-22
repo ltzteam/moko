@@ -9,13 +9,15 @@ public interface IAssetStorage
 
 public sealed class CreationService(IMokoStore store, IAssetStorage assets)
 {
-    public CreationDraft CreateBlank(Guid sessionId) => store.GetDraftBySession(sessionId) ?? store.CreateDraft(sessionId, DraftContent.Empty);
+    public CreationDraft CreateBlank(Guid sessionId, string platformId = PlatformIds.Xiaohongshu) =>
+        store.GetDraftBySession(sessionId) ?? store.CreateDraft(sessionId, DraftContent.Empty, platformId);
 
-    public CreationDraft Create(Guid sessionId, DraftContent content)
+    public CreationDraft Create(Guid sessionId, DraftContent content, string platformId = PlatformIds.Xiaohongshu)
     {
+        if (!PlatformIds.IsAuthoringPlatform(platformId)) throw new InvalidOperationException($"不支持的平台：{platformId}");
         content = content.Normalize();
         if (string.IsNullOrWhiteSpace(content.Title) && string.IsNullOrWhiteSpace(content.Body)) throw new InvalidOperationException("标题和正文不能同时为空");
-        return store.CreateDraft(sessionId, content);
+        return store.CreateDraft(sessionId, content, platformId);
     }
 
     public CreationDraft UpdateManually(Guid draftId, long expectedRevision, DraftContent content) =>

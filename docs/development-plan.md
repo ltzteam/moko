@@ -5,7 +5,7 @@
 当前版本是 .NET 10 / Avalonia 桌面端，优先完成 macOS 小红书图文创作与可靠发布。
 
 - 普通对话和创作作品分离；真实 DraftCreated 事件才展开双栏创作页。
-- 一份 Creation 主内容与平台版本并存，首版只开放小红书。
+- 一份 Creation 对应一个目标平台的草稿（小红书或 Twitter），每个会话绑定一个平台。
 - 本地 SQLite、素材、版本和审计证据；无云账号和旧数据迁移。
 - 一个 Chrome 默认 Profile 和一个当前小红书账号，即时发布。
 - 浏览器扩展只读，Native Messaging 传输观察，macOS 执行输入；禁止 CDP、DOM 写入、验证码绕过和提交后盲重试。
@@ -16,7 +16,7 @@
 2. **Claude Agent**：流式 Messages API、内置创作 Skill、`create_draft` / `get_current_draft` / `update_draft` / `set_draft_assets` / `prepare_publish`。模型没有提交工具。
 3. **Avalonia 工作台**：历史、普通聊天、原地双栏、编辑/预览、封面效果、图片排序、设置、发布记录和诊断。
 4. **统一 PublishNode**：对话内联与手动核对层共用状态；无需浏览器预检，用户明确确认后执行，支持从同一任务的已上传图片和话题进度续跑，仅明确成功后锁定；平台已成功但本地归档失败时禁止重试。
-5. **发布运行时**：纯适配器、全局串行 Runner、fresh observation、hit-test、Native Messaging、macOS 输入和小红书完整状态机。
+5. **发布运行时**：纯适配器、全局串行 Runner、fresh observation、hit-test、Native Messaging、macOS 输入、小红书完整状态机和 Twitter（X）图文/纯文字状态机。
 6. **自动化测试**：Agent、SQLite、发布确认、Runner、小红书离线观察、Native frames、Avalonia ViewModel 与 Headless UI。
 
 ## Architectural invariants

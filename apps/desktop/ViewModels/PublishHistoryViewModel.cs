@@ -104,7 +104,7 @@ public sealed partial class PublishHistoryViewModel : ViewModelBase, IDisposable
         {
             if (task.CommitAttempted && !await _interactions.ConfirmAsync(
                     "先核对平台发布结果",
-                    "这次任务已经尝试过最终提交。请确认小红书没有发布相同内容；如果已经发布，请勿重复提交。",
+                    "这次任务已经尝试过最终提交。请确认对应平台没有发布相同内容；如果已经发布，请勿重复提交。",
                     "已核对，打开发布检查")) return;
             if (RetryPublishRequested is not null) await RetryPublishRequested(task.DraftId);
         }
@@ -216,9 +216,9 @@ public sealed class PublishTaskItem
     public PublishTask Task => Overview.Task;
     public Guid Id => Task.Id;
     public Guid DraftId => Task.DraftId;
-    public string Title => string.IsNullOrWhiteSpace(Overview.Confirmation.Snapshot.Title) ? "未命名创作" : Overview.Confirmation.Snapshot.Title;
+    public string Title => SnapshotTitle(Overview.Confirmation.Snapshot);
     public string Body => Overview.Confirmation.Snapshot.Body;
-    public string Platform => Task.PlatformId == PlatformIds.Xiaohongshu ? "小红书图文" : Task.PlatformId;
+    public string Platform => PlatformIds.DisplayName(Task.PlatformId);
     public string TargetName => Overview.Confirmation.Target.DisplayName;
     public string Status => PublishHistoryViewModel.StatusText(Task.Status);
     public string CreatedAt => Task.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
@@ -231,6 +231,14 @@ public sealed class PublishTaskItem
     public bool IsAttention => Task.Status is PublishRunStatus.Queued or PublishRunStatus.Running or PublishRunStatus.NeedsHuman or PublishRunStatus.RecordFailed;
     public bool IsIncomplete => Task.Status is PublishRunStatus.Failed or PublishRunStatus.Cancelled;
     public Bitmap? Cover { get; }
+
+    internal static string SnapshotTitle(DraftContent snapshot)
+    {
+        if (!string.IsNullOrWhiteSpace(snapshot.Title)) return snapshot.Title;
+        var singleLine = string.Join(' ', snapshot.Body.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (singleLine.Length == 0) return "未命名创作";
+        return singleLine.Length <= 32 ? singleLine : singleLine[..32] + "…";
+    }
 }
 
 public sealed class PublishTaskDetailItem
@@ -249,7 +257,7 @@ public sealed class PublishTaskDetailItem
     public IReadOnlyList<PublishAssetItem> Assets { get; }
     public IReadOnlyList<PublishTimelineItem> Events { get; }
     public string Duration { get; }
-    public string Title => string.IsNullOrWhiteSpace(Detail.Overview.Confirmation.Snapshot.Title) ? "未命名创作" : Detail.Overview.Confirmation.Snapshot.Title;
+    public string Title => PublishTaskItem.SnapshotTitle(Detail.Overview.Confirmation.Snapshot);
     public string Body => Detail.Overview.Confirmation.Snapshot.Body;
     public string TopicsText => Detail.Overview.Confirmation.Snapshot.Topics.Count == 0 ? "无话题" : string.Join("  ", Detail.Overview.Confirmation.Snapshot.Topics.Select(topic => "#" + topic));
     public string TargetName => Detail.Overview.Confirmation.Target.DisplayName;

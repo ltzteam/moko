@@ -8,11 +8,12 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
 {
     public static IReadOnlyList<ModelToolDefinition> Definitions { get; } =
     [
-        new("create_draft", "当用户明确要求形成一篇可编辑的小红书创作时创建作品。普通讨论、选题或建议不要调用。", ObjectSchema(new JsonObject
+        new("create_draft", "当用户明确要求形成一篇可编辑的小红书或 Twitter 创作时创建作品。普通讨论、选题或建议不要调用。用户提到 Twitter、X、推文、发推时使用 platform=twitter。", ObjectSchema(new JsonObject
         {
-            ["title"] = StringSchema("笔记标题"),
-            ["body"] = StringSchema("笔记正文"),
-            ["topics"] = ArraySchema("结构化话题，不带 #"),
+            ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("xiaohongshu", "twitter"), ["description"] = "目标平台，默认 xiaohongshu" },
+            ["title"] = StringSchema("笔记标题；Twitter 帖子可留空"),
+            ["body"] = StringSchema("笔记正文或推文正文（推文无需手写 # 话题，放在 topics）"),
+            ["topics"] = ArraySchema("结构化话题/标签，不带 #"),
             ["asset_ids"] = ArraySchema("用户已提供且允许用于作品的图片 ID"),
         }, ["title", "body"])),
         new("get_current_draft", "读取当前会话最新创作、revision 和图片顺序。", ObjectSchema([], [])),
@@ -64,11 +65,12 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
 
     private string Create(JsonObject input)
     {
+        var platform = input["platform"]?.GetValue<string>() is { Length: > 0 } value ? value : PlatformIds.Xiaohongshu;
         var content = new DraftContent(
             RequiredString(input, "title"), RequiredString(input, "body"),
             Strings(input, "topics"), Assets(input, allowedAssetIds));
-        var draft = creations.Create(sessionId, content);
-        return JsonSerializer.Serialize(new { ok = true, draft_id = draft.Id, revision = draft.Revision, content = draft.Content });
+        var draft = creations.Create(sessionId, content, platform);
+        return JsonSerializer.Serialize(new { ok = true, draft_id = draft.Id, platform_id = draft.PlatformId, revision = draft.Revision, content = draft.Content });
     }
 
     private string Current()
@@ -76,7 +78,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         var draft = store.GetDraftBySession(sessionId);
         return draft is null
             ? JsonSerializer.Serialize(new { ok = true, draft = (object?)null })
-            : JsonSerializer.Serialize(new { ok = true, draft_id = draft.Id, revision = draft.Revision, status = draft.Status, content = draft.Content });
+            : JsonSerializer.Serialize(new { ok = true, draft_id = draft.Id, platform_id = draft.PlatformId, revision = draft.Revision, status = draft.Status, content = draft.Content });
     }
 
     private string Update(JsonObject input)
@@ -87,7 +89,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             Strings(input, "topics"), Assets(input, allowedAssetIds.Concat(current.Content.AssetIds).ToHashSet()));
         var summary = input["change_summary"]?.GetValue<string>() ?? "AI 修改创作";
         var draft = creations.UpdateByAi(current.Id, Revision(input), content, summary);
-        return JsonSerializer.Serialize(new { ok = true, draft_id = draft.Id, revision = draft.Revision, content = draft.Content });
+        return JsonSerializer.Serialize(new { ok = true, draft_id = draft.Id, platform_id = draft.PlatformId, revision = draft.Revision, content = draft.Content });
     }
 
     private string SetAssets(JsonObject input)

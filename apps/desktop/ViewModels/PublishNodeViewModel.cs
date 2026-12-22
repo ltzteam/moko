@@ -2,9 +2,9 @@ using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Moko.Application;
+using Moko.Desktop.Services;
 using Moko.Domain;
 using Moko.Publishing;
-using Moko.Publishing.Xiaohongshu;
 
 namespace Moko.Desktop.ViewModels;
 
@@ -24,7 +24,15 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         _confirmation = confirmation;
         _targetName = confirmation.Target.DisplayName;
         _targetConfirmed = confirmation.Target.IsConfirmed;
-        Title = string.IsNullOrWhiteSpace(confirmation.Snapshot.Title) ? "未填写标题" : confirmation.Snapshot.Title;
+        PlatformShortName = PlatformIds.ShortName(draft.PlatformId);
+        IsTwitter = draft.PlatformId == PlatformIds.Twitter;
+        Title = string.IsNullOrWhiteSpace(confirmation.Snapshot.Title)
+            ? IsTwitter ? "无标题推文" : "未填写标题"
+            : confirmation.Snapshot.Title;
+        BodyPreview = confirmation.Snapshot.Body.Length <= 180
+            ? confirmation.Snapshot.Body
+            : confirmation.Snapshot.Body[..180] + "…";
+        HasBodyPreview = !string.IsNullOrWhiteSpace(BodyPreview);
         ImageCount = confirmation.Snapshot.AssetIds.Count;
         TopicsText = confirmation.Snapshot.Topics.Count == 0 ? "无话题" : string.Join(" · ", confirmation.Snapshot.Topics.Select(topic => "#" + topic));
         var assets = store.GetAssets(confirmation.Snapshot.AssetIds.Take(1));
@@ -32,10 +40,18 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         {
             try { Cover = new Bitmap(assets[0].Path); } catch { }
         }
+        HasCover = Cover is not null;
         ValidateContent();
         TargetStatusText = TargetStatusTextForCurrentState();
         Status = Issues.Count > 0 ? "请先修复以上问题后再确认发布。" : TargetStatusText;
     }
+
+    public string PlatformShortName { get; }
+    public bool IsTwitter { get; }
+    public string DialogTitle => IsTwitter ? "发布到 Twitter？" : "发布到小红书？";
+    public string BodyPreview { get; }
+    public bool HasBodyPreview { get; }
+    public bool HasCover { get; }
 
     [ObservableProperty] private string _title = "";
     [ObservableProperty] private string _topicsText = "";
@@ -61,7 +77,9 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     public string CheckTargetButtonText => CheckingTarget ? "正在核对…" : TargetConfirmed ? "重新核对账号" : "连接 Chrome 并核对账号";
     public string TargetHintText => TargetConfirmed
         ? "账号已与当前草稿快照绑定；如更换了浏览器账号，请重新核对。"
-        : "核对时会激活 Chrome 并打开小红书创作页，不会写入草稿内容。";
+        : IsTwitter
+            ? "核对时会激活 Chrome 并打开 Twitter 首页，只读取当前登录账号，不会写入帖子内容。"
+            : "核对时会激活 Chrome 并打开小红书创作页，不会写入草稿内容。";
 
     public int ImageCount { get; }
     public Guid ConfirmationId => _confirmation.Id;
@@ -102,7 +120,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
 
     private string TargetStatusTextForCurrentState() => TargetConfirmed
         ? $"已核对发布账号：{_confirmation.Target.DisplayName}"
-        : "尚未核对当前 Chrome 实际登录的小红书账号";
+        : IsTwitter ? "尚未核对当前 Chrome 实际登录的 Twitter 账号" : "尚未核对当前 Chrome 实际登录的小红书账号";
 
     [RelayCommand]
     private async Task CheckTargetAsync()
@@ -116,7 +134,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         if (!CanCheckTarget) return;
         CheckingTarget = true;
         TargetCheckError = "";
-        Status = "正在连接 Chrome 并读取已登录的小红书账号…";
+        Status = $"正在连接 Chrome 并读取已登录的{PlatformShortName}账号…";
         try
         {
             var updated = await _publish.CheckTargetAsync(_confirmation.Id, token);
@@ -127,7 +145,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
             Status = TargetConfirmed
                 ? $"发布目标已锁定为账号 {updated.Target.DisplayName}，确认后将以此账号发布。"
                 : "预检返回了未确认的目标，请重试。";
-            if (!TargetConfirmed) TargetCheckError = "未能识别当前登录的小红书账号，请确认已在浏览器中登录后重新核对。";
+            if (!TargetConfirmed) TargetCheckError = $"未能识别当前登录的{PlatformShortName}账号，请确认已在浏览器中登录后重新核对。";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -205,7 +223,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         Submitted = task.Status is PublishRunStatus.Submitted or PublishRunStatus.RecordFailed;
         Status = task.Status switch
         {
-            PublishRunStatus.Submitted => "已提交到小红书，审核结果以平台为准。",
+            PublishRunStatus.Submitted => IsTwitter ? "已发布到 Twitter。" : "已提交到小红书，审核结果以平台为准。",
             PublishRunStatus.RecordFailed => "平台已确认发布，但本地归档失败，请勿重复发布。",
             PublishRunStatus.NeedsHuman => "本次发布未完成，可核对当前页面后继续发布。",
             PublishRunStatus.Cancelled => "本次发布已取消，可以继续编辑或重新发布。",
@@ -286,7 +304,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         var publishDraft = new PublishDraft(
             _draft.Id.ToString(), _draft.PlatformId, _draft.CreationRevision, _confirmation.DraftRevision,
             _confirmation.Snapshot.Title, _confirmation.Snapshot.Body, assets.Select(asset => asset.Path).ToArray(), _confirmation.Snapshot.Topics, []);
-        Issues = new XiaohongshuAdapter().Validate(publishDraft).Select(issue => issue.Message).Distinct().ToArray();
+        Issues = PlatformCatalog.CreateAdapter(_draft.PlatformId).Validate(publishDraft).Select(issue => issue.Message).Distinct().ToArray();
         UpdateCanConfirm();
     }
 

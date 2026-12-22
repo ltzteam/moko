@@ -20,6 +20,7 @@
 1. 真实 Claude 对话、工具调用、停止和恢复。
 2. Chrome fixture 与 macOS Accessibility/Automation 权限（见 `phase-2-runbook.md`）。
 3. 用户明确授权的小红书真实发布。
-4. 签名、公证、安装包及 Native Messaging host smoke test。
+4. Twitter 真实页面 selectors、登录账号核对及用户明确授权的 Twitter 真实发布（自动化当前覆盖纯状态机、真实 `BrowserExecutor` 契约和本地 Mock）。
+5. 签名、公证、安装包及 Native Messaging host smoke test。
 
-首版不包含 Twitter 或 Windows；Windows 扩展边界见 `windows-port.md`。
+当前平台支持小红书图文与 Twitter 文本/图文；Windows 扩展边界见 `windows-port.md`。

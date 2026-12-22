@@ -6,7 +6,7 @@ using Moko.Publishing;
 namespace Moko.Publishing.Xiaohongshu;
 
 /// <summary>小红书图文发布的纯状态机。所有浏览器与 OS 副作用都由 Runner/Executor 执行。</summary>
-public sealed class XiaohongshuAdapter : IPlatformAdapter
+public sealed class XiaohongshuAdapter : IPlatformAdapter, IPlatformTargetReader
 {
     public const string EditorUrl = "https://creator.xiaohongshu.com/publish/publish?source=official&target=image";
     private static readonly string[] StorageKeys = ["USER_INFO_FOR_BIZ", "USER_INFO", "snsWebPublishCurrentUser"];
@@ -189,6 +189,11 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
     public static PublishTargetIdentity? ReadAccount(Observation observation) => ReadStoredAccount(observation) is { } account
         ? new PublishTargetIdentity(account.UserId, account.RedId)
         : null;
+
+    string IPlatformTargetReader.TargetEntryUrl => EditorUrl;
+    string IPlatformTargetReader.PlatformLabel => "小红书";
+    PlatformAccount? IPlatformTargetReader.ReadAccount(Observation observation) =>
+        ReadAccount(observation) is { } account ? new PlatformAccount(account.AccountId, account.RedId) : null;
 
     private static AdapterDecision? ResumePendingTopic(AdapterState state, Observation observation, JsonObject? resume, string existingBody)
     {

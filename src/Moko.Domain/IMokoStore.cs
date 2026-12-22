@@ -14,7 +14,7 @@ public interface IMokoStore
 
     CreationDraft? GetDraft(Guid draftId);
     CreationDraft? GetDraftBySession(Guid sessionId);
-    CreationDraft CreateDraft(Guid sessionId, DraftContent content);
+    CreationDraft CreateDraft(Guid sessionId, DraftContent content, string platformId = PlatformIds.Xiaohongshu);
     CreationDraft UpdateDraft(Guid draftId, long expectedRevision, DraftContent content, DraftChangeKind kind, string summary, bool trackHistory);
     DraftRevision? GetLatestTrackedRevision(Guid draftId);
     CreationDraft CopyDraft(Guid draftId);

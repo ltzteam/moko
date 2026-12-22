@@ -42,6 +42,10 @@ make fixture
 
 场景包括 `normal`、`guide`、`plain-topics`、`existing`、`login`、`captcha`、`upload-mismatch`、`account-change`、`no-success`、`error-dialog` 和 `length-error`。具体用途与 DOM 契约见 `fixtures/xiaohongshu-creator/README.md`。该页面没有网络请求，不会连接真实社区。
 
+## Twitter 本地 Mock
+
+同一 `make fixture` 服务还提供 `http://localhost:8765/fixtures/twitter/?scenario=normal`。在“发布 → 诊断工具”中选择“Twitter 本地 Mock”，可留空图片测试纯文字发布（最多 4 张图片、280 加权字符）。支持 `normal`、`existing`、`login`、`captcha`、`upload-mismatch`、`account-change`、`no-success`、`error-dialog`、`length-error` 场景，详见 `fixtures/twitter/README.md`。其中 `no-success` 需等待状态机确认超时（约 60 秒）后转人工核对，不会误报成功。真实 `x.com` 页面 selectors 与真实 Twitter 账号发布需单独手动验收。
+
 ## 验收记录
 
 自动化编译、Native frames、协议、只读扩展静态检查、坐标、离线小红书适配器和 Avalonia Headless 测试由 `make check` 覆盖。真实 Chrome fixture、macOS 权限和真实账号发布必须单独手动走查并记录结果。

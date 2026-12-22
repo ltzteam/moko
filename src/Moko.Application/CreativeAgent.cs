@@ -164,8 +164,8 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
     {
         var draft = store.GetDraftBySession(sessionId);
         var draftContext = draft is null
-            ? "当前会话没有创作。普通讨论不要调用创建工具。"
-            : $"当前创作 revision={draft.Revision}，状态={draft.Status}，标题={draft.Content.Title}。修改前需要时调用 get_current_draft。";
+            ? "当前会话没有创作。普通讨论不要调用创建工具。用户要求写 Twitter 推文时用 create_draft 的 platform=twitter。"
+            : $"当前创作平台={draft.PlatformId}（{PlatformIds.ShortName(draft.PlatformId)}），revision={draft.Revision}，状态={draft.Status}，标题={draft.Content.Title}。修改前需要时调用 get_current_draft。";
         return creativeSkill + "\n\n" + draftContext;
     }
 

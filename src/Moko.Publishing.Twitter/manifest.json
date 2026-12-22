@@ -1,0 +1,10 @@
+{
+  "id": "twitter",
+  "display_name": "Twitter",
+  "adapter_version": "1.0.0-dotnet",
+  "protocol_version": 1,
+  "capabilities": ["text", "media", "readback", "hit_test", "human_takeover"],
+  "editor_url": "https://x.com/compose/post",
+  "account_check_url": "https://x.com/home",
+  "fixture_status": "synthetic_live_capture_pending"
+}

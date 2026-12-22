@@ -9,7 +9,7 @@
           <Border Classes="badge success" HorizontalAlignment="Left">
             <TextBlock Text="发布前最后核对" FontSize="11" FontWeight="SemiBold" />
           </Border>
-          <TextBlock Text="发布到小红书？" Classes="h2" FontSize="22" />
+          <TextBlock Text="{Binding DialogTitle}" Classes="h2" FontSize="22" />
           <TextBlock Text="确认后才会操作当前 Chrome。请核对内容快照与发布目标。" Classes="secondary" TextWrapping="Wrap" />
         </StackPanel>
         <Button Grid.Column="1" Classes="icon-ghost" Width="30" Height="28" Padding="0" Margin="8,0,0,0" VerticalAlignment="Top"
@@ -25,6 +25,7 @@
               </Border>
               <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding BodyPreview}" Classes="secondary" FontSize="13" TextWrapping="Wrap" MaxLines="4" IsVisible="{Binding HasBodyPreview}" />
                 <TextBlock Text="{Binding ImageCount, StringFormat='{}{0} 张配图 · 立即发布'}" Classes="secondary" />
                 <TextBlock Text="{Binding TopicsText}" Foreground="{DynamicResource AccentBrush}" FontSize="12" TextWrapping="Wrap" />
               </StackPanel>
