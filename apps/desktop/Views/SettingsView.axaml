@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Moko.Desktop.Controls"
              x:Class="Moko.Desktop.Views.SettingsView">
   <ScrollViewer Padding="32">
     <StackPanel MaxWidth="1080" HorizontalAlignment="Center" Spacing="22">
@@ -11,8 +12,8 @@
         <Border Classes="card" Padding="24">
           <StackPanel Spacing="16">
             <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Left">
-              <Border Width="42" Height="42" CornerRadius="11" Background="{StaticResource SelectedBrush}" HorizontalAlignment="Left">
-                <TextBlock Text="AI" Foreground="{StaticResource ForestBrush}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Border Width="42" Height="42" CornerRadius="11" Background="{DynamicResource SelectedBrush}" HorizontalAlignment="Left">
+                <controls:IconView IconName="sparkle" Width="20" Height="20" IconBrush="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Border>
               <StackPanel Spacing="4" VerticalAlignment="Center">
                 <TextBlock Text="Claude 共创" Classes="h2" />
@@ -35,17 +36,15 @@
             <Border Classes="status neutral" Classes.success="{Binding KeyFeedbackIsSuccess}" Classes.error="{Binding KeyFeedbackIsError}" Padding="12" IsVisible="{Binding HasKeyFeedback}">
               <TextBlock Text="{Binding KeyFeedback}" Classes="status-text" FontSize="12" TextWrapping="Wrap" />
             </Border>
-            <Border Classes="paper" Padding="12">
-              <TextBlock Text="{Binding ModelStatus}" Classes="secondary" TextWrapping="Wrap" />
-            </Border>
+            <TextBlock Text="{Binding ModelStatus}" Classes="secondary" TextWrapping="Wrap" />
           </StackPanel>
         </Border>
 
         <Border Grid.Column="2" Classes="card" Padding="24">
           <StackPanel Spacing="16">
             <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Left">
-              <Border Width="42" Height="42" CornerRadius="11" Background="{StaticResource PaperBrush}" HorizontalAlignment="Left">
-                <Ellipse Width="14" Height="14" Fill="{Binding BrowserIndicatorBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <Border Width="42" Height="42" CornerRadius="11" Background="{DynamicResource PaperBrush}" HorizontalAlignment="Left">
+                <controls:IconView IconName="browser" Width="20" Height="20" IconBrush="{DynamicResource BrowserIndicatorBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Border>
               <StackPanel Spacing="4" VerticalAlignment="Center">
                 <TextBlock Text="发布浏览器" Classes="h2" />
@@ -63,13 +62,27 @@
             <Border Classes="status neutral" Classes.success="{Binding BrowserFeedbackIsSuccess}" Classes.error="{Binding BrowserFeedbackIsError}" Padding="12" IsVisible="{Binding HasBrowserFeedback}">
               <TextBlock Text="{Binding BrowserFeedback}" Classes="status-text" FontSize="12" TextWrapping="Wrap" />
             </Border>
-            <Border Classes="paper" Padding="12">
-              <TextBlock Text="{Binding BrowserStatus}" Classes="secondary" TextWrapping="Wrap" />
-            </Border>
+            <TextBlock Text="{Binding BrowserStatus}" Classes="secondary" TextWrapping="Wrap" />
             <TextBlock Text="安装或修复前会明确询问，并正常重启 Chrome；现有标签页和登录状态会继续保留。" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
         </Border>
       </Grid>
+
+      <Border Classes="card" Padding="20,14" Margin="0,2,0,0">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3" VerticalAlignment="Center">
+            <TextBlock Text="外观主题" Classes="h3" />
+            <TextBlock Text="支持跟随系统、浅色和深色模式，切换后立即生效并自动保存。" Classes="secondary" />
+          </StackPanel>
+          <ComboBox Grid.Column="1" Width="160" ItemsSource="{Binding AppearanceOptions}" SelectedItem="{Binding SelectedAppearance}" VerticalAlignment="Center">
+            <ComboBox.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Label}" FontSize="13" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

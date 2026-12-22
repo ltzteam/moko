@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 
@@ -130,12 +131,13 @@ public sealed partial class MarkdownView : ContentControl
             }
             else if (token.StartsWith('`'))
             {
-                inlines.Add(new Avalonia.Controls.Documents.Run(token[1..^1])
+                var inlineCode = new Avalonia.Controls.Documents.Run(token[1..^1])
                 {
                     FontFamily = new FontFamily("Menlo, SFMono-Regular, monospace"),
                     FontSize = 13,
-                    Background = new SolidColorBrush(Color.Parse("#EEF3EF")),
-                });
+                };
+                inlineCode.Bind(Avalonia.Controls.Documents.TextElement.BackgroundProperty, new DynamicResourceExtension("InlineCodeBrush"));
+                inlines.Add(inlineCode);
             }
             else
             {
@@ -179,13 +181,16 @@ public sealed partial class MarkdownView : ContentControl
         var stack = new StackPanel { Spacing = 4 };
         stack.Children.Add(header);
         stack.Children.Add(body);
-        return new Border
+        var border = new Border
         {
             Padding = new Thickness(12, 8),
             CornerRadius = new CornerRadius(8),
-            Background = new SolidColorBrush(Color.Parse("#F4F7F5")),
+            BorderThickness = new Thickness(1),
             Child = stack,
         };
+        border.Bind(Border.BackgroundProperty, new DynamicResourceExtension("CodeSurfaceBrush"));
+        border.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("LineBrush"));
+        return border;
     }
 
     [GeneratedRegex(@"\*\*[^*]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\([^\)\s]+\)", RegexOptions.Compiled)]

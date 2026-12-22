@@ -1,251 +1,332 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <Styles.Resources>
-    <SolidColorBrush x:Key="WindowBrush" Color="#F2F7F3" />
-    <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="PaperBrush" Color="#F8FBF8" />
-    <SolidColorBrush x:Key="MistBrush" Color="#E7F0E9" />
-    <SolidColorBrush x:Key="InkBrush" Color="#19332A" />
-    <SolidColorBrush x:Key="SecondaryBrush" Color="#65766D" />
-    <SolidColorBrush x:Key="LineBrush" Color="#DCE7DF" />
-    <SolidColorBrush x:Key="AccentBrush" Color="#245746" />
-    <SolidColorBrush x:Key="AccentHoverBrush" Color="#173F32" />
-    <SolidColorBrush x:Key="ForestBrush" Color="#173F32" />
-    <SolidColorBrush x:Key="BrightBrush" Color="#69D78B" />
-    <SolidColorBrush x:Key="SelectedBrush" Color="#E0EFE4" />
-    <SolidColorBrush x:Key="SuccessBackgroundBrush" Color="#E2F5E7" />
-    <SolidColorBrush x:Key="WarningBrush" Color="#93601F" />
-    <SolidColorBrush x:Key="WarningBackgroundBrush" Color="#FFF3DD" />
-    <SolidColorBrush x:Key="ErrorBrush" Color="#A43E3A" />
-    <SolidColorBrush x:Key="ErrorBackgroundBrush" Color="#FCEBE8" />
-  </Styles.Resources>
+
 
   <Style Selector="Window">
-    <Setter Property="Background" Value="{StaticResource WindowBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    <Setter Property="Background" Value="{DynamicResource WindowBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+    <Setter Property="FontSize" Value="14" />
   </Style>
   <Style Selector="TextBlock">
-    <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
   </Style>
   <Style Selector="TextBlock.h1">
-    <Setter Property="FontSize" Value="30" />
+    <Setter Property="FontSize" Value="24" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="LetterSpacing" Value="-0.4" />
+    <Setter Property="LetterSpacing" Value="-0.3" />
   </Style>
   <Style Selector="TextBlock.h2">
-    <Setter Property="FontSize" Value="18" />
+    <Setter Property="FontSize" Value="17" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="TextBlock.h3">
-    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontSize" Value="13" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="TextBlock.secondary">
-    <Setter Property="Foreground" Value="{StaticResource SecondaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}" />
     <Setter Property="FontSize" Value="12" />
-    <Setter Property="LineHeight" Value="19" />
+    <Setter Property="LineHeight" Value="18" />
   </Style>
   <Style Selector="TextBlock.caption">
-    <Setter Property="Foreground" Value="{StaticResource SecondaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}" />
     <Setter Property="FontSize" Value="11" />
-    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="FontWeight" Value="Normal" />
   </Style>
   <Style Selector="TextBlock.error">
-    <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
   <Style Selector="TextBlock.success">
-    <Setter Property="Foreground" Value="{StaticResource AccentHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
   </Style>
 
   <Style Selector="Button">
-    <Setter Property="MinHeight" Value="38" />
-    <Setter Property="Padding" Value="16,8" />
-    <Setter Property="CornerRadius" Value="9" />
-    <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
   </Style>
   <Style Selector="Button:pointerover">
-    <Setter Property="Background" Value="{StaticResource PaperBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource PaperBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}" />
   </Style>
   <Style Selector="Button:pressed">
-    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
   </Style>
   <Style Selector="Button:disabled">
-    <Setter Property="Opacity" Value="0.48" />
+    <Setter Property="Opacity" Value="0.45" />
   </Style>
   <Style Selector="Button.primary">
-    <Setter Property="Background" Value="{StaticResource AccentBrush}" />
-    <Setter Property="Foreground" Value="White" />
-    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryForegroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
   </Style>
   <Style Selector="Button.primary:pointerover">
-    <Setter Property="Background" Value="{StaticResource AccentHoverBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource AccentHoverBrush}" />
+    <Setter Property="Background" Value="{DynamicResource PrimaryHoverBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryHoverBrush}" />
   </Style>
   <Style Selector="Button.primary:pressed">
-    <Setter Property="Background" Value="{StaticResource ForestBrush}" />
+    <Setter Property="Background" Value="{DynamicResource PrimaryPressedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PrimaryPressedBrush}" />
   </Style>
   <Style Selector="Button.bright">
-    <Setter Property="Background" Value="{StaticResource BrightBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource ForestBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource BrightBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBrush}" />
   </Style>
   <Style Selector="Button.nav">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="15,9" />
-    <Setter Property="Foreground" Value="{StaticResource SecondaryBrush}" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}" />
   </Style>
   <Style Selector="Button.nav:pointerover">
-    <Setter Property="Background" Value="{StaticResource MistBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
   </Style>
   <Style Selector="Button.nav.active">
-    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource ForestBrush}" />
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="Button.tab">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="13,7" />
-    <Setter Property="Foreground" Value="{StaticResource SecondaryBrush}" />
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Padding" Value="10,5" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}" />
   </Style>
   <Style Selector="Button.tab:pointerover">
-    <Setter Property="Background" Value="{StaticResource MistBrush}" />
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
   </Style>
   <Style Selector="Button.tab.active">
-    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource ForestBrush}" />
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="Button.filter">
-    <Setter Property="MinHeight" Value="32" />
-    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="9,4" />
+    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="FontSize" Value="12" />
-    <Setter Property="Foreground" Value="{StaticResource SecondaryBrush}" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}" />
+  </Style>
+  <Style Selector="Button.filter:pointerover">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
   <Style Selector="Button.filter.active">
-    <Setter Property="Background" Value="{StaticResource ForestBrush}" />
-    <Setter Property="Foreground" Value="White" />
+    <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryForegroundBrush}" />
+    <Setter Property="FontWeight" Value="Medium" />
   </Style>
   <Style Selector="Button.small">
-    <Setter Property="MinHeight" Value="30" />
-    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="9,4" />
     <Setter Property="FontSize" Value="12" />
-    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="CornerRadius" Value="6" />
   </Style>
 
   <Style Selector="TextBox">
-    <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
-    <Setter Property="CaretBrush" Value="{StaticResource AccentBrush}" />
-    <Setter Property="CornerRadius" Value="9" />
-    <Setter Property="Padding" Value="12,10" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="MinHeight" Value="34" />
     <Setter Property="FontSize" Value="14" />
   </Style>
   <Style Selector="TextBox:pointerover">
-    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}" />
   </Style>
   <Style Selector="TextBox:focus">
-    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
   </Style>
   <Style Selector="ComboBox">
-    <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
-    <Setter Property="CornerRadius" Value="9" />
-    <Setter Property="MinHeight" Value="38" />
-    <Setter Property="Padding" Value="12,7" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Padding" Value="10,6" />
+  </Style>
+  <Style Selector="ComboBox:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}" />
   </Style>
 
   <Style Selector="Border.card">
-    <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="CornerRadius" Value="10" />
   </Style>
   <Style Selector="Border.card.user">
-    <Setter Property="Background" Value="{StaticResource PaperBrush}" />
+    <Setter Property="Background" Value="{DynamicResource PaperBrush}" />
   </Style>
-  <Style Selector="Border.chip">
-    <Setter Property="Background" Value="{StaticResource PaperBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+  <Style Selector="Border.card.composer">
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+  </Style>
+  <Style Selector="Border.card.composer:focus-within">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+  </Style>
+  <Style Selector="Border.paper">
+    <Setter Property="Background" Value="{DynamicResource PaperBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="8" />
+  </Style>
+  <Style Selector="Border.segmented">
+    <Setter Property="Background" Value="{DynamicResource PaperBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="3" />
+  </Style>
+
+  <Style Selector="Border.badge">
+    <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="7,2" />
+  </Style>
+  <Style Selector="Border.badge.neutral">
+    <Setter Property="Background" Value="{DynamicResource NeutralBadgeBrush}" />
+  </Style>
+  <Style Selector="Border.badge.neutral > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}" />
+  </Style>
+  <Style Selector="Border.badge.neutralDraft">
+    <Setter Property="Background" Value="{DynamicResource NeutralBadgeBrush}" />
+  </Style>
+  <Style Selector="Border.badge.neutralDraft > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}" />
+  </Style>
+  <Style Selector="Border.badge.info">
+    <Setter Property="Background" Value="{DynamicResource InfoBackgroundBrush}" />
+  </Style>
+  <Style Selector="Border.badge.info > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource InfoBrush}" />
+  </Style>
+  <Style Selector="Border.badge.list-badge">
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Border.badge.success">
+    <Setter Property="Background" Value="{DynamicResource SuccessBackgroundBrush}" />
+  </Style>
+  <Style Selector="Border.badge.success > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+  </Style>
+  <Style Selector="Border.badge.warning">
+    <Setter Property="Background" Value="{DynamicResource WarningBackgroundBrush}" />
+  </Style>
+  <Style Selector="Border.badge.warning > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+  </Style>
+  <Style Selector="Border.badge.error">
+    <Setter Property="Background" Value="{DynamicResource ErrorBackgroundBrush}" />
+  </Style>
+  <Style Selector="Border.badge.error > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+  </Style>
+
+  <Style Selector="Border.status">
+    <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12" />
+  </Style>
+  <Style Selector="Border.status.neutral">
+    <Setter Property="Background" Value="{DynamicResource PaperBrush}" />
+  </Style>
+  <Style Selector="Border.status.success">
+    <Setter Property="Background" Value="{DynamicResource SuccessBackgroundBrush}" />
+  </Style>
+  <Style Selector="Border.status.warning">
+    <Setter Property="Background" Value="{DynamicResource WarningBackgroundBrush}" />
+  </Style>
+  <Style Selector="Border.status.error">
+    <Setter Property="Background" Value="{DynamicResource ErrorBackgroundBrush}" />
+  </Style>
+  <Style Selector="Border.status.success TextBlock.status-text">
+    <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+  </Style>
+  <Style Selector="Border.status.error TextBlock.status-text">
+    <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+  </Style>
+  <Style Selector="Border.status.warning TextBlock.status-text">
+    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+  </Style>
+  <Style Selector="Border.message-user">
+    <Setter Property="Background" Value="{DynamicResource PaperBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Border.chip">
+    <Setter Property="Background" Value="{DynamicResource PaperBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
   </Style>
   <Style Selector="Button.chip-remove">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Foreground" Value="{StaticResource SecondaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}" />
     <Setter Property="FontSize" Value="14" />
     <Setter Property="CornerRadius" Value="10" />
   </Style>
   <Style Selector="Button.chip-remove:pointerover">
-    <Setter Property="Background" Value="{StaticResource ErrorBackgroundBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+    <Setter Property="Background" Value="{DynamicResource ErrorBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
   </Style>
   <Style Selector="Border.card.composer.drop-active">
-    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     <Setter Property="BorderThickness" Value="2" />
-    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
   </Style>
-  <Style Selector="Border.card.composer">
-    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
-    <Setter Property="BorderThickness" Value="1.5" />
+  <Style Selector="Border.timeline-dot">
+    <Setter Property="Width" Value="8" />
+    <Setter Property="Height" Value="8" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Background" Value="{DynamicResource BrightBrush}" />
   </Style>
-  <Style Selector="Border.paper">
-    <Setter Property="Background" Value="{StaticResource PaperBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
+  <Style Selector="Border.timeline-dot.error">
+    <Setter Property="Background" Value="{DynamicResource ErrorBrush}" />
   </Style>
-  <Style Selector="Border.badge">
-    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="CornerRadius" Value="20" />
-    <Setter Property="Padding" Value="9,3" />
-  </Style>
-  <Style Selector="Border.badge.list-badge">
-    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-  </Style>
-  <Style Selector="Border.badge.neutral">
-    <Setter Property="Background" Value="#EAECEB" />
-  </Style>
-  <Style Selector="Border.badge.neutral > TextBlock">
-    <Setter Property="Foreground" Value="{StaticResource SecondaryBrush}" />
-  </Style>
-  <Style Selector="Border.badge.neutralDraft">
-    <Setter Property="Background" Value="#E7F0E9" />
-  </Style>
-  <Style Selector="Border.badge.neutralDraft > TextBlock">
-    <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
-  </Style>
-  <Style Selector="Border.badge.info">
-    <Setter Property="Background" Value="#E6F0FA" />
-  </Style>
-  <Style Selector="Border.badge.info > TextBlock">
-    <Setter Property="Foreground" Value="#2B5B84" />
-  </Style>
+
   <Style Selector="Border.session-row">
     <Setter Property="Background" Value="Transparent" />
   </Style>
   <Style Selector="Border.session-row:pointerover">
-    <Setter Property="Background" Value="{StaticResource MistBrush}" />
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
   </Style>
   <Style Selector="Border.session-row.active">
-    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
   </Style>
   <Style Selector="Button.session-open">
     <Setter Property="Background" Value="Transparent" />
@@ -262,100 +343,48 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="MinHeight" Value="26" />
     <Setter Property="CornerRadius" Value="6" />
-    <Setter Property="Foreground" Value="{StaticResource SecondaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}" />
     <Setter Property="FontSize" Value="11" />
     <Setter Property="FontWeight" Value="Normal" />
   </Style>
   <Style Selector="Button.icon-ghost:pointerover, Button.caption-button:pointerover">
-    <Setter Property="Background" Value="{StaticResource MistBrush}" />
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
   </Style>
-  <Style Selector="Border.badge.success">
-    <Setter Property="Background" Value="{StaticResource SuccessBackgroundBrush}" />
+  <Style Selector="GridSplitter">
+    <Setter Property="Background" Value="{DynamicResource LineBrush}" />
   </Style>
-  <Style Selector="Border.badge.success > TextBlock">
-    <Setter Property="Foreground" Value="{StaticResource ForestBrush}" />
-  </Style>
-  <Style Selector="Border.badge.warning">
-    <Setter Property="Background" Value="{StaticResource WarningBackgroundBrush}" />
-  </Style>
-  <Style Selector="Border.badge.warning > TextBlock">
-    <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
-  </Style>
-  <Style Selector="Border.badge.error">
-    <Setter Property="Background" Value="{StaticResource ErrorBackgroundBrush}" />
-  </Style>
-  <Style Selector="Border.badge.error > TextBlock">
-    <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
-  </Style>
-  <Style Selector="Border.timeline-dot">
-    <Setter Property="Width" Value="10" />
-    <Setter Property="Height" Value="10" />
-    <Setter Property="CornerRadius" Value="5" />
-    <Setter Property="Background" Value="{StaticResource BrightBrush}" />
-  </Style>
-  <Style Selector="Border.timeline-dot.error">
-    <Setter Property="Background" Value="{StaticResource ErrorBrush}" />
-  </Style>
-  <Style Selector="Border.status">
-    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
-    <Setter Property="CornerRadius" Value="12" />
-    <Setter Property="Padding" Value="16" />
-  </Style>
-  <Style Selector="Border.status.neutral">
-    <Setter Property="Background" Value="{StaticResource PaperBrush}" />
-  </Style>
-  <Style Selector="Border.status.success TextBlock.status-text">
-    <Setter Property="Foreground" Value="{StaticResource AccentHoverBrush}" />
-  </Style>
-  <Style Selector="Border.status.error TextBlock.status-text">
-    <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
-  </Style>
-  <Style Selector="Border.status.warning TextBlock.status-text">
-    <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
-  </Style>
-  <Style Selector="Border.message-user">
-    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
-  </Style>
-  <Style Selector="Border.status.success">
-    <Setter Property="Background" Value="{StaticResource SuccessBackgroundBrush}" />
-  </Style>
-  <Style Selector="Border.status.warning">
-    <Setter Property="Background" Value="{StaticResource WarningBackgroundBrush}" />
-  </Style>
-  <Style Selector="Border.status.error">
-    <Setter Property="Background" Value="{StaticResource ErrorBackgroundBrush}" />
-  </Style>
+
   <Style Selector="ListBoxItem">
-    <Setter Property="Padding" Value="10" />
-    <Setter Property="Margin" Value="0,0,0,6" />
-    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="9,8" />
+    <Setter Property="Margin" Value="0,0,0,3" />
+    <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Background" Value="Transparent" />
   </Style>
   <Style Selector="ListBoxItem:pointerover">
-    <Setter Property="Background" Value="{StaticResource PaperBrush}" />
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
   </Style>
   <Style Selector="ListBoxItem:selected">
-    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
   </Style>
   <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource PaperBrush}" />
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
   </Style>
   <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
-    <Setter Property="Foreground" Value="{StaticResource InkBrush}" />
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
   </Style>
   <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{StaticResource SelectedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
   </Style>
   <Style Selector="Separator">
-    <Setter Property="Background" Value="{StaticResource LineBrush}" />
+    <Setter Property="Background" Value="{DynamicResource LineBrush}" />
   </Style>
   <Style Selector="Expander">
-    <Setter Property="Foreground" Value="{StaticResource SecondaryBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}" />
   </Style>
 </Styles>

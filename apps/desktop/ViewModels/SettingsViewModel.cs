@@ -19,12 +19,44 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private static readonly SolidColorBrush ErrorBrush = new(Color.Parse("#C0392B"));
     private static readonly SolidColorBrush NeutralBrush = new(Color.Parse("#8A9690"));
 
-    public SettingsViewModel(IApiKeyStore secrets, IObservationTransport transport, IUserInteractions interactions, IBrowserSetupRunner? browserSetup = null)
+    public sealed record AppearanceOption(string Key, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    public IReadOnlyList<AppearanceOption> AppearanceOptions { get; } =
+    [
+        new("System", "跟随系统"),
+        new("Light", "浅色"),
+        new("Dark", "深色"),
+    ];
+
+    private readonly Action<string>? _applyAppearance;
+
+    public SettingsViewModel(IApiKeyStore secrets, IObservationTransport transport, IUserInteractions interactions,
+        IBrowserSetupRunner? browserSetup = null, string appearanceMode = "System", Action<string>? applyAppearance = null)
     {
         _secrets = secrets;
         _transport = transport;
         _interactions = interactions;
         _browserSetup = browserSetup ?? new BrowserSetupRunner();
+        _applyAppearance = applyAppearance;
+        _selectedAppearance = AppearanceOptions.FirstOrDefault(o => o.Key == appearanceMode) ?? AppearanceOptions[0];
+    }
+
+    [ObservableProperty] private AppearanceOption? _selectedAppearance;
+
+    partial void OnSelectedAppearanceChanged(AppearanceOption? value)
+    {
+        if (value is null) return;
+        if (_applyAppearance is not null) _applyAppearance(value.Key);
+        else if (Avalonia.Application.Current is { } app)
+            app.RequestedThemeVariant = value.Key switch
+            {
+                "Light" => Avalonia.Styling.ThemeVariant.Light,
+                "Dark" => Avalonia.Styling.ThemeVariant.Dark,
+                _ => Avalonia.Styling.ThemeVariant.Default,
+            };
     }
 
     [ObservableProperty] private string _apiKey = "";

@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Moko.Desktop.Controls"
              x:Class="Moko.Desktop.Views.NoteCanvasView">
   <Grid RowDefinitions="Auto,Auto,*" Margin="24">
     <StackPanel Spacing="12">
@@ -8,7 +9,7 @@
           <TextBlock Text="{Binding DraftStatusText}" FontSize="11" FontWeight="SemiBold" />
         </Border>
         <TextBlock Text="{Binding SaveStatus}" Classes="secondary" VerticalAlignment="Center" />
-        <TextBlock Text="AI 正在修改草稿，编辑暂时锁定…" Classes="secondary" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" IsVisible="{Binding IsEditorLockedByAgent}" />
+        <TextBlock Text="AI 正在修改草稿，编辑暂时锁定…" Classes="secondary" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" IsVisible="{Binding IsEditorLockedByAgent}" />
       </StackPanel>
       <WrapPanel>
         <Button Content="对话" Classes="small" Command="{Binding ToggleAssistantCommand}" Margin="0,0,6,6" />
@@ -18,12 +19,12 @@
       </WrapPanel>
     </StackPanel>
     <WrapPanel Grid.Row="1" Margin="0,12,0,16">
-      <Button Content="{Binding EditTabLabel}" Classes="tab" Classes.active="{Binding ShowEdit}" Command="{Binding ShowEditModeCommand}" Margin="0,0,4,4" />
-      <Button Content="预览" Classes="tab" Classes.active="{Binding ShowPreview}" Command="{Binding ShowPreviewModeCommand}" Margin="0,0,4,4" />
-      <Button Content="完整笔记 / 封面效果" Classes="tab" Classes.active="{Binding PreviewIsCover}" Command="{Binding ToggleCoverPreviewCommand}" IsVisible="{Binding CanvasIsPreview}" Margin="0,0,4,4" />
+      <Button Content="{Binding EditTabLabel}" MinHeight="30" Classes="tab" Classes.active="{Binding ShowEdit}" Command="{Binding ShowEditModeCommand}" Margin="0,0,4,4" />
+      <Button Content="预览" MinHeight="30" Classes="tab" Classes.active="{Binding ShowPreview}" Command="{Binding ShowPreviewModeCommand}" Margin="0,0,4,4" />
+      <Button Content="完整笔记 / 封面效果" MinHeight="30" Classes="tab" Classes.active="{Binding PreviewIsCover}" Command="{Binding ToggleCoverPreviewCommand}" IsVisible="{Binding CanvasIsPreview}" Margin="0,0,4,4" />
     </WrapPanel>
 
-    <ScrollViewer x:Name="EditScrollViewer" Grid.Row="2" IsVisible="{Binding ShowEdit}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
+    <ScrollViewer x:Name="EditScrollViewer" Grid.Row="2" IsVisible="{Binding ShowEdit}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,14,0">
       <StackPanel Spacing="18" HorizontalAlignment="Stretch">
         <StackPanel Spacing="8">
           <TextBlock Text="标题" Classes="h3" />
@@ -55,14 +56,14 @@
               <DataTemplate>
                 <Border Classes="card" Width="168" Padding="9" Margin="0,0,10,10">
                   <StackPanel Spacing="7">
-                    <Border Height="112" CornerRadius="8" ClipToBounds="True" Background="{StaticResource MistBrush}">
+                    <Border Height="112" CornerRadius="8" ClipToBounds="True" Background="{DynamicResource MistBrush}">
                       <Image Source="{Binding Image}" Stretch="UniformToFill" />
                     </Border>
-                    <TextBlock Text="{Binding PositionText}" Classes="caption" Foreground="{StaticResource AccentBrush}" />
+                    <TextBlock Text="{Binding PositionText}" Classes="caption" Foreground="{DynamicResource AccentBrush}" />
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Classes="secondary" />
                     <StackPanel Orientation="Horizontal" Spacing="4">
-                      <Button Content="←" Classes="small" Command="{Binding MoveLeftCommand}" IsEnabled="{Binding $parent[UserControl].DataContext.IsEditorEditable}" />
-                      <Button Content="→" Classes="small" Command="{Binding MoveRightCommand}" IsEnabled="{Binding $parent[UserControl].DataContext.IsEditorEditable}" />
+                      <Button Classes="small" Width="30" Padding="0" Command="{Binding MoveLeftCommand}" IsEnabled="{Binding $parent[UserControl].DataContext.IsEditorEditable}" ToolTip.Tip="左移（前移封面顺序）"><controls:IconView IconName="chevron-left" Width="14" Height="14" /></Button>
+                      <Button Classes="small" Width="30" Padding="0" Command="{Binding MoveRightCommand}" IsEnabled="{Binding $parent[UserControl].DataContext.IsEditorEditable}" ToolTip.Tip="右移（后移封面顺序）"><controls:IconView IconName="chevron-right" Width="14" Height="14" /></Button>
                       <Button Content="移除" Classes="small" Command="{Binding RemoveCommand}" IsEnabled="{Binding $parent[UserControl].DataContext.IsEditorEditable}" />
                     </StackPanel>
                   </StackPanel>
@@ -80,7 +81,7 @@
           <ItemsControl ItemsSource="{Binding Assets}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Border Margin="0,0,0,12" CornerRadius="10" ClipToBounds="True" Background="{StaticResource MistBrush}">
+                <Border Margin="0,0,0,12" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource MistBrush}">
                   <Image Source="{Binding Image}" Stretch="Uniform" MaxHeight="440" />
                 </Border>
               </DataTemplate>
@@ -88,7 +89,7 @@
           </ItemsControl>
           <TextBlock Text="{Binding EditorTitle}" FontSize="27" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock Text="{Binding EditorBody}" FontSize="16" LineHeight="30" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding EditorTopics}" Foreground="{StaticResource AccentBrush}" FontSize="14" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding EditorTopics}" Foreground="{DynamicResource AccentBrush}" FontSize="14" TextWrapping="Wrap" />
           <TextBlock Text="还没有配图" Classes="secondary" IsVisible="{Binding !HasAssets}" />
         </StackPanel>
       </ScrollViewer>
@@ -97,7 +98,7 @@
     <Grid Grid.Row="2" IsVisible="{Binding ShowCoverPreview}">
       <Border Classes="card" Width="300" Padding="0" HorizontalAlignment="Center" VerticalAlignment="Top">
         <StackPanel>
-          <Border Height="340" CornerRadius="13,13,0,0" ClipToBounds="True" Background="{StaticResource MistBrush}">
+          <Border Height="340" CornerRadius="13,13,0,0" ClipToBounds="True" Background="{DynamicResource MistBrush}">
             <Image Source="{Binding Assets[0].Image}" Stretch="Uniform" />
           </Border>
           <TextBlock Text="{Binding EditorTitle}" Margin="18" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />

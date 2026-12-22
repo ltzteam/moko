@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Moko.Desktop.Controls"
              x:Class="Moko.Desktop.Views.PublishNodeView">
   <Border Classes="card" Padding="0" MaxWidth="520" MaxHeight="680" HorizontalAlignment="Center" VerticalAlignment="Center">
     <Grid RowDefinitions="Auto,*,Auto">
@@ -11,21 +12,21 @@
           <TextBlock Text="发布到小红书？" Classes="h2" FontSize="22" />
           <TextBlock Text="确认后才会操作当前 Chrome。请核对内容快照与发布目标。" Classes="secondary" TextWrapping="Wrap" />
         </StackPanel>
-        <Button Grid.Column="1" Content="✕" Classes="small" Width="32" Padding="0" Margin="8,0,0,0" VerticalAlignment="Top"
-                Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" ToolTip.Tip="关闭" />
+        <Button Grid.Column="1" Classes="icon-ghost" Width="30" Height="28" Padding="0" Margin="8,0,0,0" VerticalAlignment="Top"
+                Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" ToolTip.Tip="关闭"><controls:IconView IconName="close" Width="14" Height="14" /></Button>
       </Grid>
 
       <ScrollViewer Grid.Row="1" Margin="24,14,24,0" MaxHeight="440" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="14">
           <Border Classes="paper" Padding="14">
             <Grid ColumnDefinitions="76,14,*">
-              <Border Width="76" Height="96" CornerRadius="10" Background="{StaticResource MistBrush}" ClipToBounds="True">
+              <Border Width="76" Height="96" CornerRadius="10" Background="{DynamicResource MistBrush}" ClipToBounds="True">
                 <Image Source="{Binding Cover}" Stretch="UniformToFill" />
               </Border>
               <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding ImageCount, StringFormat='{}{0} 张配图 · 立即发布'}" Classes="secondary" />
-                <TextBlock Text="{Binding TopicsText}" Foreground="{StaticResource AccentBrush}" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding TopicsText}" Foreground="{DynamicResource AccentBrush}" FontSize="12" TextWrapping="Wrap" />
               </StackPanel>
             </Grid>
           </Border>
@@ -40,7 +41,7 @@
                 <Button Grid.Column="1" Content="{Binding CheckTargetButtonText}" Classes="small" Command="{Binding CheckTargetCommand}" IsEnabled="{Binding CanCheckTarget}" />
               </Grid>
               <StackPanel Spacing="3">
-                <TextBlock Text="{Binding TargetName}" Foreground="{StaticResource AccentBrush}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding TargetName}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding TargetHintText}" Classes="caption" TextWrapping="Wrap" />
               </StackPanel>
               <Border Classes="status warning" IsVisible="{Binding HasPreflightError}" Padding="12">
@@ -71,7 +72,7 @@
         </StackPanel>
       </ScrollViewer>
 
-      <Border Grid.Row="2" Padding="24,14,24,20" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,14,0,0">
+      <Border Grid.Row="2" Padding="24,14,24,20" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,14,0,0">
         <StackPanel Spacing="8">
           <TextBlock Text="核对真实发布账号并解决所有内容问题后才能确认。" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !CanConfirm}" />
           <WrapPanel HorizontalAlignment="Right">

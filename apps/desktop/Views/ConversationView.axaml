@@ -1,11 +1,12 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:Moko.Desktop.Views"
+             xmlns:controls="clr-namespace:Moko.Desktop.Controls"
              x:Class="Moko.Desktop.Views.ConversationView">
   <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" Margin="24" MaxWidth="920" HorizontalAlignment="Center">
     <StackPanel IsVisible="{Binding IsStarting}" HorizontalAlignment="Center" Margin="0,56,0,24" Spacing="16">
-      <Border Width="58" Height="58" CornerRadius="19" Background="{StaticResource ForestBrush}" HorizontalAlignment="Center">
-        <TextBlock Text="M" Foreground="{StaticResource BrightBrush}" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+      <Border Width="54" Height="54" CornerRadius="15" Background="{DynamicResource AccentTintBrush}" HorizontalAlignment="Center">
+        <controls:IconView IconName="sparkle" Width="28" Height="28" IconBrush="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
       </Border>
       <TextBlock Text="今天想做点什么？" Classes="h1" HorizontalAlignment="Center" />
       <TextBlock Text="讨论选题、整理资料，或一起打磨一篇小红书笔记。" Classes="secondary" FontSize="14" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
@@ -23,8 +24,8 @@
 
                 <StackPanel IsVisible="{Binding !IsUser}" HorizontalAlignment="Left" Spacing="8" MaxWidth="820">
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Border Width="22" Height="22" CornerRadius="6" Background="{StaticResource AccentBrush}">
-                      <TextBlock Text="M" FontSize="11" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Border Width="22" Height="22" CornerRadius="6" Background="{DynamicResource AccentTintBrush}">
+                      <controls:IconView IconName="sparkle" Width="13" Height="13" IconBrush="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <TextBlock Text="{Binding RoleLabel}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding Status}" Classes="caption" VerticalAlignment="Center" IsVisible="{Binding HasStatus}" />
@@ -61,10 +62,10 @@
             <DataTemplate>
               <Border Classes="chip" Padding="6,4" Margin="0,0,6,6">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                  <Border Width="26" Height="26" CornerRadius="5" Background="{StaticResource MistBrush}" ClipToBounds="True" IsVisible="{Binding IsImage}">
+                  <Border Width="26" Height="26" CornerRadius="5" Background="{DynamicResource MistBrush}" ClipToBounds="True" IsVisible="{Binding IsImage}">
                     <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
                   </Border>
-                  <Border Width="26" Height="26" CornerRadius="5" Background="{StaticResource SelectedBrush}" IsVisible="{Binding IsDocument}">
+                  <Border Width="26" Height="26" CornerRadius="5" Background="{DynamicResource SelectedBrush}" IsVisible="{Binding IsDocument}">
                     <TextBlock Text="文" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </Border>
                   <TextBlock Text="{Binding Name}" FontSize="12" MaxWidth="160" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
@@ -91,6 +92,6 @@
       </StackPanel>
     </Border>
 
-    <TextBlock Grid.Row="4" Text="Enter 发送 · Shift+Enter 换行 · ⌘L 聚焦 · ⌘N 新建对话 · Esc 停止" Classes="caption" Margin="2,6,0,0" />
+    <TextBlock Grid.Row="4" Text="Enter 发送 · Shift+Enter 换行 · ⌘L 聚焦 · ⌘N 新建对话 · Esc 停止" Classes="caption" Margin="2,6,0,0" TextWrapping="Wrap" />
   </Grid>
 </UserControl>

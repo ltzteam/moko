@@ -32,7 +32,7 @@ public sealed class PublishNodeModalTests
         Dispatcher.UIThread.RunJobs();
 
         Assert.True(main.Creative.ManualPublishOpen);
-        var navPublish = window.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Content, "发布"));
+        var navPublish = window.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("nav") && b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "发布"));
         Assert.False(navPublish.IsEnabled);
         main.NavigateCommand.Execute(AppPage.Publish);
         Assert.True(main.IsCreative);

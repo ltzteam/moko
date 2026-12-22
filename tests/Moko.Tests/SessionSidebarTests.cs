@@ -125,7 +125,7 @@ public sealed class SessionSidebarTests
         workspace.HistoryCollapsed = true;
         Assert.Equal(0, workspace.SidebarColumnWidth.Value);
         workspace.ToggleSidebarCommand.Execute(null);
-        Assert.Equal(256, workspace.SidebarColumnWidth.Value);
+        Assert.Equal(232, workspace.SidebarColumnWidth.Value);
     }
 
     [AvaloniaFact]

@@ -12,6 +12,7 @@ public sealed class TestApp : Avalonia.Application
     public override void Initialize()
     {
         RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
+        Moko.Desktop.Services.ThemeResources.Register(Resources);
         Styles.Add(new FluentTheme());
         Styles.Add(new StyleInclude(new Uri("avares://Moko.Desktop/Styles/Theme.axaml"))
         {

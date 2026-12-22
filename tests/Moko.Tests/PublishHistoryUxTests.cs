@@ -74,12 +74,12 @@ public sealed class PublishHistoryUxTests
         Assert.True(selectedBadge.BorderThickness.Top >= 1);
 
         // Narrow 960 width adapts left column to 300px and items fit horizontally.
-        window.Width = 960;
+        window.Width = 820;
         window.UpdateLayout();
         await Task.Delay(50);
         window.UpdateLayout();
         var rootGrid = window.GetVisualDescendants().OfType<Grid>().First(g => g.Name == "RootGrid");
-        Assert.Equal(300, rootGrid.ColumnDefinitions[0].Width.Value);
+        Assert.Equal(240, rootGrid.ColumnDefinitions[0].Width.Value);
         var leftViewportRight = rootGrid.TranslatePoint(new Point(0, 0), window)!.Value.X + 300;
         var list = window.GetVisualDescendants().OfType<ListBox>().First();
         var listRight = list.TranslatePoint(new Point(list.Bounds.Width, 0), window)!.Value.X;

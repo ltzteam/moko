@@ -22,12 +22,18 @@ public partial class App : Avalonia.Application
     private bool _allowClose;
     private bool _checkingClose;
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        ThemeResources.Register(Resources);
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            var themeMode = UiPreferences.LoadThemeMode();
+            RequestedThemeVariant = UiPreferences.ResolveVariant(themeMode);
             var window = new MainWindow();
             var store = new SqliteMokoStore(SqliteMokoStore.DefaultDatabasePath());
             store.RecoverInterruptedPublishTasks();
@@ -64,7 +70,11 @@ public partial class App : Avalonia.Application
             _main = new MainViewModel(
                 _workspace,
                 new PublishHistoryViewModel(store, _publish, interactions),
-                new SettingsViewModel(secrets, transport, interactions),
+                new SettingsViewModel(secrets, transport, interactions, appearanceMode: themeMode, applyAppearance: mode =>
+                {
+                    UiPreferences.SaveThemeMode(mode);
+                    RequestedThemeVariant = UiPreferences.ResolveVariant(mode);
+                }),
                 new DiagnosticsViewModel(runner, executor, interactions));
             window.DataContext = _main;
             desktop.MainWindow = window;

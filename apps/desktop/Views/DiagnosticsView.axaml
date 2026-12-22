@@ -1,16 +1,16 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Moko.Desktop.Views.DiagnosticsView">
-  <Grid ColumnDefinitions="410,18,*">
-    <Border Classes="card" Padding="22">
+  <Grid ColumnDefinitions="390,18,*">
+    <Border Classes="card" Padding="18">
       <ScrollViewer>
         <StackPanel Spacing="16">
           <StackPanel Spacing="5">
             <TextBlock Text="本地发布诊断" Classes="h2" />
             <TextBlock Text="用本地页面检查浏览器连接和发布状态机。不会连接真实社区，也不会写入正式发布记录。" Classes="secondary" TextWrapping="Wrap" />
           </StackPanel>
-          <Border Classes="status success">
-            <TextBlock Text="LOCAL ONLY · 仅访问 localhost:8765" Foreground="{StaticResource AccentHoverBrush}" FontSize="12" FontWeight="SemiBold" />
+          <Border Classes="status success" Padding="10,8">
+            <TextBlock Text="LOCAL ONLY · 仅访问 localhost:8765" Foreground="{DynamicResource SuccessBrush}" FontSize="12" FontWeight="SemiBold" />
           </Border>
           <StackPanel Spacing="7">
             <TextBlock Text="诊断流程" Classes="h3" />

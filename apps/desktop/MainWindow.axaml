@@ -2,40 +2,125 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:Moko.Desktop.ViewModels"
         xmlns:views="clr-namespace:Moko.Desktop.Views"
+        xmlns:controls="clr-namespace:Moko.Desktop.Controls"
         x:Class="Moko.Desktop.MainWindow"
         Width="1440" Height="900" MinWidth="960" MinHeight="640"
         WindowStartupLocation="CenterScreen"
-        FontFamily="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
         Title="Moko">
   <Panel>
-    <Grid RowDefinitions="72,*">
-      <Border Grid.Row="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="28,0">
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
-            <Border Width="34" Height="34" CornerRadius="11" Background="{StaticResource ForestBrush}">
-              <TextBlock Text="M" Foreground="{StaticResource BrightBrush}" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <StackPanel Spacing="1" VerticalAlignment="Center">
-              <TextBlock Text="Moko" FontSize="19" FontWeight="SemiBold" />
-              <TextBlock Text="共创与可靠分发" Classes="caption" />
-            </StackPanel>
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="{Binding Creative.SidebarColumnWidth}" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
+
+      <Border IsVisible="{Binding !Creative.HistoryCollapsed}" Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0" Padding="12,14">
+        <Grid RowDefinitions="Auto,Auto,*,Auto">
+          <StackPanel Grid.Row="0" Spacing="4">
+            <Button Classes="nav" Classes.active="{Binding IsCreative}" IsEnabled="{Binding !Creative.ManualPublishOpen}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Creative}" HorizontalAlignment="Stretch">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <controls:IconView IconName="chat" Width="16" Height="16" VerticalAlignment="Center" />
+                <TextBlock Text="创作中心" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="nav" Classes.active="{Binding IsPublish}" IsEnabled="{Binding !Creative.ManualPublishOpen}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Publish}" HorizontalAlignment="Stretch">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <controls:IconView IconName="publish" Width="16" Height="16" VerticalAlignment="Center" />
+                <TextBlock Text="发布" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
           </StackPanel>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-            <Button Content="创作中心" Classes="nav" Classes.active="{Binding IsCreative}" IsEnabled="{Binding !Creative.ManualPublishOpen}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Creative}" />
-            <Button Content="发布" Classes="nav" Classes.active="{Binding IsPublish}" IsEnabled="{Binding !Creative.ManualPublishOpen}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Publish}" />
-            <Button Content="设置" Classes="nav" Classes.active="{Binding IsSettings}" IsEnabled="{Binding !Creative.ManualPublishOpen}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Settings}" />
+
+          <Grid Grid.Row="1" Margin="4,16,2,8" ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="{Binding Creative.SidebarHeaderText}" Classes="caption" VerticalAlignment="Center" />
+            </StackPanel>
+            <Button Grid.Column="1" Content="{Binding Creative.ArchivedToggleText}" Classes="caption-button" Command="{Binding Creative.ToggleArchivedCommand}" Margin="0,0,2,0" ToolTip.Tip="查看或恢复已归档会话" />
+                      </Grid>
+
+          <Grid Grid.Row="2">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0" IsEnabled="{Binding !Creative.ManualPublishOpen}">
+              <ItemsControl ItemsSource="{Binding Creative.VisibleSessions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Classes="session-row" Classes.active="{Binding IsSelected}" Padding="8,7" Margin="0,0,0,3" CornerRadius="7">
+                      <Grid ColumnDefinitions="*,24">
+                        <Button Classes="session-open" Command="{Binding OpenCommand}" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" IsVisible="{Binding !IsEditing}">
+                          <StackPanel Spacing="4">
+                            <TextBlock Text="{Binding Title}" FontWeight="Medium" FontSize="13" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                            <TextBlock Text="{Binding Subtitle}" Classes="caption" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                              <Border Classes="badge" Padding="6,1"
+                                      Classes.neutral="{Binding IsPlainChat}"
+                                      Classes.neutralDraft="{Binding IsDraftBadge}"
+                                      Classes.warning="{Binding IsAttentionStatus}"
+                                      Classes.success="{Binding IsSubmittedStatus}"
+                                      Classes.info="{Binding IsPublishingStatus}">
+                                <TextBlock Text="{Binding Kind}" FontSize="10" />
+                              </Border>
+                              <TextBlock Text="{Binding UpdatedAt}" Classes="caption" VerticalAlignment="Center" />
+                            </StackPanel>
+                          </StackPanel>
+                        </Button>
+
+                        <StackPanel IsVisible="{Binding IsEditing}" Spacing="6" Grid.ColumnSpan="2">
+                          <TextBox Text="{Binding RenameText}" FontSize="13" Padding="8,5" MinHeight="30" Watermark="输入会话名称" />
+                          <WrapPanel>
+                            <Button Content="保存" Classes="small primary" MinHeight="26" Padding="9,2" Command="{Binding CommitRenameCommand}" Margin="0,0,6,0" />
+                            <Button Content="取消" Classes="small" MinHeight="26" Padding="9,2" Command="{Binding CancelRenameCommand}" />
+                          </WrapPanel>
+                        </StackPanel>
+
+                        <Button Grid.Column="1" Content="⋯" Classes="icon-ghost" Width="24" Height="24" MinHeight="24" Padding="0" VerticalAlignment="Top" IsVisible="{Binding !IsEditing}" ToolTip.Tip="会话更多操作">
+                          <Button.Flyout>
+                            <MenuFlyout>
+                              <MenuItem Header="重命名" Command="{Binding StartRenameCommand}" />
+                              <MenuItem Header="归档会话" Command="{Binding ArchiveCommand}" IsVisible="{Binding !IsArchived}" />
+                              <MenuItem Header="恢复会话" Command="{Binding RestoreCommand}" IsVisible="{Binding IsArchived}" />
+                            </MenuFlyout>
+                          </Button.Flyout>
+                        </Button>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <TextBlock Text="暂无已归档会话" Classes="caption" HorizontalAlignment="Center" Margin="0,30" IsVisible="{Binding Creative.ShowArchivedEmptyHint}" />
+          </Grid>
+
+          <StackPanel Grid.Row="3" Spacing="10" Margin="0,10,0,0">
+            <Separator />
+            <Button Classes="nav" Classes.active="{Binding IsSettings}" IsEnabled="{Binding !Creative.ManualPublishOpen}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Settings}" HorizontalAlignment="Stretch">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <controls:IconView IconName="settings" Width="16" Height="16" VerticalAlignment="Center" />
+                <TextBlock Text="设置" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <TextBlock Text="本地优先 · 创作数据保存在本机" Classes="caption" Margin="10,0,0,0" />
           </StackPanel>
         </Grid>
       </Border>
 
-      <Grid Grid.Row="1">
-        <views:CreativeWorkspaceView DataContext="{Binding Creative}" IsVisible="{Binding $parent[Grid].DataContext.IsCreative}" />
-        <views:PublishCenterView IsVisible="{Binding IsPublish}" />
-        <views:SettingsView DataContext="{Binding Settings}" IsVisible="{Binding $parent[Grid].DataContext.IsSettings}" />
-      </Grid>
+      <Panel Grid.Column="1">
+        <Grid>
+          <Grid IsVisible="{Binding IsCreative}">
+            <views:CreativeWorkspaceView DataContext="{Binding Creative}" />
+          </Grid>
+          <Grid IsVisible="{Binding IsPublish}">
+            <views:PublishCenterView />
+          </Grid>
+          <Grid IsVisible="{Binding IsSettings}">
+            <views:SettingsView DataContext="{Binding Settings}" />
+          </Grid>
+        </Grid>
+
+        <Button IsVisible="{Binding Creative.HistoryCollapsed}" Classes="small" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,8,0,0"
+                Command="{Binding Creative.ToggleSidebarCommand}" ToolTip.Tip="展开侧栏" Width="30" MinHeight="28" Padding="0"><controls:IconView IconName="chevron-right" Width="14" Height="14" /></Button>
+      </Panel>
     </Grid>
 
-    <Grid IsVisible="{Binding Creative.ManualPublishOpen}" Background="#73000000" Panel.ZIndex="20">
+    <Grid IsVisible="{Binding Creative.ManualPublishOpen}" Background="{DynamicResource OverlayBrush}">
       <Button Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0" CornerRadius="0"
               HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
               IsEnabled="{Binding Creative.PublishNode.CanClose}"

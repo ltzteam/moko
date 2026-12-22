@@ -238,7 +238,7 @@ public sealed class UiAndViewModelTests
     {
         var window = new Moko.Desktop.MainWindow { Width = 1200, Height = 800 };
         window.Show();
-        var labels = window.GetVisualDescendants().OfType<Button>().Select(button => button.Content as string).Where(text => text is not null).ToArray();
+        var labels = window.GetVisualDescendants().OfType<Button>().Select(button => button.Content as string ?? string.Concat(button.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text))).Where(text => text.Length > 0).ToArray();
         Assert.Contains("发布", labels);
         Assert.Contains("发布记录", labels);
         Assert.Contains("诊断工具", labels);

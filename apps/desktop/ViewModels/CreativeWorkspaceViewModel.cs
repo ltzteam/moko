@@ -57,6 +57,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
 
     public event Action? SettingsRequested;
     public event Action? FocusComposerRequested;
+    public event Action? SessionNavigationRequested;
 
     public void RequestComposerFocus() => FocusComposerRequested?.Invoke();
 
@@ -150,7 +151,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     }
 
     public IEnumerable<SessionItemViewModel> VisibleSessions => ShowArchived ? ArchivedSessions : Sessions;
-    public GridLength SidebarColumnWidth => HistoryCollapsed ? new GridLength(0) : new GridLength(256);
+    public GridLength SidebarColumnWidth => HistoryCollapsed ? new GridLength(0) : new GridLength(232);
     public string SidebarToggleGlyph => HistoryCollapsed ? "»" : "«";
     public string SidebarHeaderText => ShowArchived ? "已归档会话" : "最近创作";
     public string ArchivedToggleText => ShowArchived ? "返回" : "归档";
@@ -204,6 +205,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         ApplyDraft(_store.GetDraftBySession(sessionId), true);
         SetStatus("");
         RequestComposerFocus();
+        SessionNavigationRequested?.Invoke();
     }
 
     [RelayCommand]

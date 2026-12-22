@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:Moko.Desktop.ViewModels"
+             xmlns:controls="clr-namespace:Moko.Desktop.Controls"
              x:Class="Moko.Desktop.Views.PublishHistoryView">
   <Grid x:Name="RootGrid" ColumnDefinitions="360,16,*">
     <Border Classes="card" Padding="16">
@@ -12,7 +13,7 @@
           </StackPanel>
           <Button Grid.Column="1" Content="刷新" Classes="small" Command="{Binding RefreshCommand}" VerticalAlignment="Top" />
         </Grid>
-        <TextBox Grid.Row="1" Text="{Binding SearchText}" Watermark="搜索标题、正文、账号或任务 ID" Margin="0,16,0,10" />
+        <TextBox Grid.Row="1" Text="{Binding SearchText}" Watermark="搜索标题、正文、账号" Margin="0,16,0,10" />
         <WrapPanel Grid.Row="2">
           <Button Content="{Binding TotalCount, StringFormat='全部  {0}'}" Classes="filter" Classes.active="{Binding IsAllFilter}" Command="{Binding SelectFilterCommand}" CommandParameter="{x:Static vm:PublishHistoryFilter.All}" />
           <Button ToolTip.Tip="包含等待执行、执行中、需要人工核对和归档异常的任务" Content="{Binding AttentionCount, StringFormat='需跟进  {0}'}" Classes="filter" Classes.active="{Binding IsAttentionFilter}" Command="{Binding SelectFilterCommand}" CommandParameter="{x:Static vm:PublishHistoryFilter.Attention}" />
@@ -25,9 +26,9 @@
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <Grid ColumnDefinitions="58,12,*" Margin="2">
-                  <Border Width="58" Height="76" CornerRadius="9" Background="{StaticResource MistBrush}" ClipToBounds="True">
+                  <Border Width="58" Height="76" CornerRadius="9" Background="{DynamicResource MistBrush}" ClipToBounds="True">
                     <Grid>
-                      <TextBlock Text="封面" Classes="caption" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      <controls:IconView IconName="image" Width="20" Height="20" IconBrush="{DynamicResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                       <Image Source="{Binding Cover}" Stretch="UniformToFill" />
                     </Grid>
                   </Border>
@@ -37,7 +38,7 @@
                       <Border Classes="badge list-badge" Classes.success="{Binding IsSubmitted}" Classes.warning="{Binding IsAttention}" Classes.error="{Binding IsIncomplete}">
                         <TextBlock Text="{Binding Status}" FontSize="10" />
                       </Border>
-                      <TextBlock Text="{Binding UpdatedAt}" Classes="caption" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding UpdatedAt}" Classes="caption" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     <TextBlock Text="{Binding TargetName}" Classes="secondary" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding Message}" Classes="caption" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
@@ -47,8 +48,8 @@
             </ListBox.ItemTemplate>
           </ListBox>
           <StackPanel IsVisible="{Binding !HasFilteredTasks}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" Margin="24">
-            <Border Width="48" Height="48" CornerRadius="16" Background="{StaticResource MistBrush}" HorizontalAlignment="Center">
-              <TextBlock Text="M" Foreground="{StaticResource AccentBrush}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Border Width="48" Height="48" CornerRadius="12" Background="{DynamicResource PaperBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" HorizontalAlignment="Center">
+              <controls:IconView IconName="folder" Width="22" Height="22" IconBrush="{DynamicResource SecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
             <TextBlock Text="{Binding EmptyText}" Classes="secondary" TextAlignment="Center" TextWrapping="Wrap" />
           </StackPanel>
@@ -58,13 +59,13 @@
 
     <Border x:Name="DetailCard" Grid.Column="2" Classes="card" IsVisible="{Binding HasFilteredTasks}">
       <Grid RowDefinitions="Auto,*">
-        <Border BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="24,14">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Border x:Name="DetailToolbarBorder" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="20,14">
+          <Grid x:Name="DetailToolbarGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto">
+            <StackPanel x:Name="DetailTabsPanel" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <Button Content="发布内容" MinHeight="32" Classes="tab" Classes.active="{Binding ShowContent}" Command="{Binding ShowContentTabCommand}" />
               <Button Content="执行记录" MinHeight="32" Classes="tab" Classes.active="{Binding ShowTimeline}" Command="{Binding ShowTimelineTabCommand}" />
             </StackPanel>
-            <WrapPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <WrapPanel x:Name="DetailActionsPanel" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
               <Button Content="查看原创作" Classes="small" Command="{Binding OpenDraftCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,0" />
               <Button Content="复制为新创作" Classes="small" Command="{Binding CopyDraftCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,0" />
               <Button Content="重新核对发布" Classes="primary small" Command="{Binding RetryPublishCommand}" IsVisible="{Binding SelectedTask.CanRetry}" IsEnabled="{Binding !Busy}" />
@@ -72,7 +73,7 @@
           </Grid>
         </Border>
 
-        <ScrollViewer Grid.Row="1" Padding="24">
+        <ScrollViewer Grid.Row="1" Padding="24,20,32,20" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="18">
             <StackPanel Spacing="10">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -90,11 +91,11 @@
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,-4,0,0">
-              <Border Width="3" CornerRadius="2" Background="{StaticResource AccentBrush}" />
+              <Border Width="3" CornerRadius="2" Background="{DynamicResource AccentBrush}" />
               <TextBlock x:Name="DetailMessageText" Text="{Binding SelectedDetail.Message}" TextWrapping="Wrap" Classes="secondary" FontSize="13" VerticalAlignment="Center" />
             </StackPanel>
             <Border Classes="status warning" IsVisible="{Binding SelectedTask.ShowCommitWarning}">
-              <TextBlock Text="这次任务已尝试最终提交。结果不明时请先检查小红书，切勿重复发布。" Foreground="{StaticResource WarningBrush}" TextWrapping="Wrap" />
+              <TextBlock Text="这次任务已尝试最终提交。结果不明时请先检查小红书，切勿重复发布。" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" />
             </Border>
             <TextBlock Text="{Binding ActionError}" Classes="error" />
 
@@ -108,7 +109,7 @@
                     <DataTemplate>
                       <Border Classes="paper" Width="132" Padding="7" Margin="0,0,10,10">
                         <StackPanel Spacing="6">
-                          <Border Height="126" CornerRadius="8" Background="{StaticResource MistBrush}" ClipToBounds="True">
+                          <Border Height="126" CornerRadius="8" Background="{DynamicResource MistBrush}" ClipToBounds="True">
                             <Grid>
                               <TextBlock Text="图片不可用" Classes="caption" HorizontalAlignment="Center" VerticalAlignment="Center" />
                               <Image Source="{Binding Image}" Stretch="UniformToFill" />
@@ -129,13 +130,11 @@
               </StackPanel>
               <StackPanel Spacing="8">
                 <TextBlock Text="正文快照" Classes="h3" />
-                <Border Classes="paper" Padding="16">
-                  <TextBlock Text="{Binding SelectedDetail.Body}" FontSize="14" LineHeight="25" TextWrapping="Wrap" />
-                </Border>
+                <TextBlock Text="{Binding SelectedDetail.Body}" FontSize="14" LineHeight="24" TextWrapping="Wrap" />
               </StackPanel>
               <StackPanel Spacing="8">
                 <TextBlock Text="话题" Classes="h3" />
-                <TextBlock Text="{Binding SelectedDetail.TopicsText}" Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding SelectedDetail.TopicsText}" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" />
               </StackPanel>
             </StackPanel>
 

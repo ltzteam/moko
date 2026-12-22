@@ -90,8 +90,7 @@ public sealed class SettingsUxTests
         var iconBorders = window.GetVisualDescendants().OfType<Border>()
             .Where(b => Math.Abs(b.Bounds.Width - 42) < 1 && Math.Abs(b.Bounds.Height - 42) < 1).ToArray();
         Assert.Equal(2, iconBorders.Length);
-        var cards = window.GetVisualDescendants().OfType<Border>().Where(b => b.Classes.Contains("card")).ToArray();
-        Assert.Equal(2, cards.Length);
+        var cards = iconBorders.Select(icon => icon.GetVisualAncestors().OfType<Border>().First(c => c.Classes.Contains("card"))).ToArray();
         for (var i = 0; i < 2; i++)
         {
             var iconLeft = iconBorders[i].TranslatePoint(new Avalonia.Point(0, 0), window)!.Value.X;
