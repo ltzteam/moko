@@ -27,7 +27,7 @@ Moko 使用当前 Chrome 默认 Profile 中的 Cookie 和小红书登录状态�
 make fixture
 ```
 
-保持服务运行，在“诊断”中填写中性标题、正文和一张本地图片绝对路径。先“读取页面观察”，再“运行本地发布流程”。目标固定为 `http://localhost:8765/fixtures/local-editor.html`，不连接真实社区。
+保持服务运行，在“发布 → 诊断工具”中选择“基础本地 fixture”，填写中性标题、正文和一张本地图片绝对路径。可在“高级参数与原始输出”中先“读取当前页面观察”，再运行本地诊断。目标固定为 `http://localhost:8765/fixtures/local-editor.html`，不连接真实社区。
 
 预期：
 
@@ -38,7 +38,7 @@ make fixture
 
 ## 小红书高保真 Mock
 
-同一 `make fixture` 服务还提供 `http://localhost:8765/fixtures/xiaohongshu-creator/?scenario=normal`。在“诊断”中选择“打开小红书 Mock”只读检查页面，或填写标题、正文、图片和话题后选择“运行小红书 Mock”，用正式小红书状态机执行完整本地 dry run。
+同一 `make fixture` 服务还提供 `http://localhost:8765/fixtures/xiaohongshu-creator/?scenario=normal`。在“发布 → 诊断工具”中选择“小红书高保真 Mock”和中文场景，可“打开 Mock”只读检查页面，或填写标题、正文、图片和话题后运行本地诊断，用正式小红书状态机执行完整本地 dry run。
 
 场景包括 `normal`、`guide`、`plain-topics`、`existing`、`login`、`captcha`、`upload-mismatch`、`account-change`、`no-success`、`error-dialog` 和 `length-error`。具体用途与 DOM 契约见 `fixtures/xiaohongshu-creator/README.md`。该页面没有网络请求，不会连接真实社区。
 

@@ -26,6 +26,8 @@ public interface IMokoStore
     PublishConfirmation CancelPublish(Guid confirmationId);
     PublishTask ConfirmPublish(Guid confirmationId, long expectedRevision, string expectedTargetFingerprint);
     IReadOnlyList<PublishTask> ListPublishTasks(int limit);
+    IReadOnlyList<PublishTaskOverview> ListPublishTaskOverviews(int limit);
+    PublishTaskDetail? GetPublishTaskDetail(Guid taskId);
     void RecoverInterruptedPublishTasks();
     void CompletePublish(PublishCompletion completion);
 }

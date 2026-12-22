@@ -85,6 +85,38 @@ public sealed class StoreTests
     }
 
     [Fact]
+    public void Publish_history_reads_snapshot_target_assets_and_ordered_events()
+    {
+        using var fixture = new TestStore();
+        var first = fixture.Store.RegisterAsset("/tmp/first.png", "first.png", "image/png", 10);
+        var second = fixture.Store.RegisterAsset("/tmp/second.png", "second.png", "image/png", 20);
+        var session = fixture.Store.CreateSession("历史创作");
+        var draft = fixture.Creations.Create(session.Id, TestData.Content("发布时标题") with { AssetIds = [second.Id, first.Id] });
+        var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
+        fixture.Store.BindPublishTarget(confirmation.Id, new PublishTarget("default-chrome:user-1", "创作者一号", "user-1"));
+        var task = fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, "default-chrome:user-1");
+        var later = DateTimeOffset.UtcNow;
+        fixture.Store.CompletePublish(new PublishCompletion(task.Id, PublishRunStatus.Failed, "{}", "模拟失败", false,
+        [
+            new AuditEventRecord(1, later, "action_failed", "{\"message\":\"失败\"}"),
+            new AuditEventRecord(0, later.AddSeconds(-1), "observation", "{}"),
+        ]));
+        fixture.Creations.UpdateManually(draft.Id, draft.Revision, TestData.Content("后来修改的标题") with { AssetIds = [first.Id] });
+
+        var overview = fixture.Store.ListPublishTaskOverviews(10).Single();
+        var detail = fixture.Store.GetPublishTaskDetail(task.Id)!;
+
+        Assert.Equal(session.Id, overview.SessionId);
+        Assert.Equal("发布时标题", overview.Confirmation.Snapshot.Title);
+        Assert.Equal("创作者一号", overview.Confirmation.Target.DisplayName);
+        Assert.Equal("发布时标题", detail.Overview.Confirmation.Snapshot.Title);
+        Assert.Equal([second.Id, first.Id], detail.Assets.Select(asset => asset.Id));
+        Assert.Equal([0L, 1L], detail.Events.Select(item => item.Sequence));
+        Assert.Equal("observation", detail.Events[0].Kind);
+        Assert.Null(fixture.Store.GetPublishTaskDetail(Guid.NewGuid()));
+    }
+
+    [Fact]
     public void Editing_after_prepare_expires_confirmation()
     {
         using var fixture = new TestStore();

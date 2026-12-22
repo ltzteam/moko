@@ -1,0 +1,110 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Moko.Desktop.Views.DiagnosticsView">
+  <Grid ColumnDefinitions="410,18,*">
+    <Border Classes="card" Padding="22">
+      <ScrollViewer>
+        <StackPanel Spacing="16">
+          <StackPanel Spacing="5">
+            <TextBlock Text="本地发布诊断" Classes="h2" />
+            <TextBlock Text="用本地页面检查浏览器连接和发布状态机。不会连接真实社区，也不会写入正式发布记录。" Classes="secondary" TextWrapping="Wrap" />
+          </StackPanel>
+          <Border Classes="status success">
+            <TextBlock Text="LOCAL ONLY · 仅访问 localhost:8765" Foreground="{StaticResource AccentHoverBrush}" FontSize="12" FontWeight="SemiBold" />
+          </Border>
+          <StackPanel Spacing="7">
+            <TextBlock Text="诊断流程" Classes="h3" />
+            <ComboBox ItemsSource="{Binding Flows}" SelectedItem="{Binding SelectedFlow}" HorizontalAlignment="Stretch">
+              <ComboBox.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Spacing="3" Margin="0,4">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Description}" Classes="secondary" TextWrapping="Wrap" MaxWidth="320" />
+                  </StackPanel>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Spacing="7" IsVisible="{Binding SelectedFlow.IsMock}">
+            <TextBlock Text="Mock 场景" Classes="h3" />
+            <ComboBox ItemsSource="{Binding Scenarios}" SelectedItem="{Binding SelectedScenario}" HorizontalAlignment="Stretch">
+              <ComboBox.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Spacing="3" Margin="0,4">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Description}" Classes="secondary" TextWrapping="Wrap" MaxWidth="320" />
+                  </StackPanel>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+          <Separator />
+          <StackPanel Spacing="7">
+            <TextBlock Text="测试标题" Classes="h3" />
+            <TextBox Text="{Binding Title}" />
+          </StackPanel>
+          <StackPanel Spacing="7">
+            <TextBlock Text="测试正文" Classes="h3" />
+            <TextBox Text="{Binding Body}" AcceptsReturn="True" MinHeight="90" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel Spacing="7" IsVisible="{Binding SelectedFlow.IsMock}">
+            <TextBlock Text="测试话题" Classes="h3" />
+            <TextBox Text="{Binding MockTopics}" Watermark="用逗号分隔" />
+          </StackPanel>
+          <StackPanel Spacing="7">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="测试图片" Classes="h3" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Content="选择图片" Classes="small" Command="{Binding PickAssetCommand}" />
+            </Grid>
+            <TextBox Text="{Binding AssetPath}" Watermark="每张图片一行，填写本地绝对路径" AcceptsReturn="True" MinHeight="64" TextWrapping="Wrap" />
+          </StackPanel>
+          <WrapPanel>
+            <Button Content="运行本地诊断" Classes="primary" Command="{Binding RunSelectedCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,8" />
+            <Button Content="取消" Command="{Binding CancelCommand}" IsEnabled="{Binding Busy}" Margin="0,0,8,8" />
+            <Button Content="打开 Mock" Command="{Binding OpenMockCommand}" IsVisible="{Binding SelectedFlow.IsMock}" Margin="0,0,0,8" />
+          </WrapPanel>
+          <Expander Header="高级参数与原始输出" IsExpanded="{Binding ShowAdvanced}">
+            <StackPanel Spacing="10" Margin="0,10,0,0">
+              <Button Content="读取当前页面观察" Classes="small" Command="{Binding ObserveCommand}" HorizontalAlignment="Left" />
+              <TextBox Text="{Binding MockScenario}" Watermark="自定义 Mock scenario" IsVisible="{Binding SelectedFlow.IsMock}" />
+              <Border Classes="paper" Padding="10">
+                <ScrollViewer MaxHeight="260">
+                  <TextBlock Text="{Binding Output}" FontFamily="SFMono-Regular, Menlo, monospace" FontSize="11" TextWrapping="Wrap" />
+                </ScrollViewer>
+              </Border>
+            </StackPanel>
+          </Expander>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <Border Grid.Column="2" Classes="card" Padding="26">
+      <StackPanel Spacing="20">
+        <StackPanel Spacing="6">
+          <TextBlock Text="运行结果" Classes="h2" />
+          <TextBlock Text="优先查看结论；需要排查时再展开左侧高级区域。" Classes="secondary" />
+        </StackPanel>
+        <Border Classes="status" Classes.success="{Binding !ResultIsError}" Classes.error="{Binding ResultIsError}" IsVisible="{Binding HasResult}">
+          <StackPanel Spacing="7">
+            <TextBlock Text="{Binding ResultTitle}" Classes="h2" />
+            <TextBlock Text="{Binding ResultMessage}" Classes="secondary" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <Border Classes="status" IsVisible="{Binding !HasResult}">
+          <StackPanel Spacing="7">
+            <TextBlock Text="{Binding ResultTitle}" Classes="h2" />
+            <TextBlock Text="{Binding ResultMessage}" Classes="secondary" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+        <StackPanel Spacing="12">
+          <TextBlock Text="开始前" Classes="h3" />
+          <TextBlock Text="1  在项目根目录运行 make fixture" TextWrapping="Wrap" />
+          <TextBlock Text="2  确认浏览器组件已连接，并选择一张本地测试图片" TextWrapping="Wrap" />
+          <TextBlock Text="3  先运行正常发布，再按需验证异常场景" TextWrapping="Wrap" />
+        </StackPanel>
+        <Separator />
+        <TextBlock Text="诊断使用与真实发布相同的适配器和 Runner，但目标始终是本地页面。真实 Chrome 权限与真实小红书账号仍需单独验收。" Classes="secondary" TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

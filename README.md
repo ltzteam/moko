@@ -24,10 +24,10 @@ make fixture  # 在 8765 端口提供本地 Chrome 验收页面
 make release  # 生成未签名的 artifacts/macos/Moko.app
 ```
 
-“诊断”页同时提供基础 fixture 和高保真小红书创作者中心 Mock。后者位于 `fixtures/xiaohongshu-creator/`，可测试上传、话题、成功页及登录/验证/账号变化等异常场景，详见其 README。
+“发布 → 诊断工具”同时提供基础 fixture 和高保真小红书创作者中心 Mock。后者位于 `fixtures/xiaohongshu-creator/`，可测试上传、话题、成功页及登录/验证/账号变化等异常场景，详见其 README。“发布记录”支持搜索、状态筛选、内容快照、执行时间线和受确认保护的重新发布入口。
 
 应用数据使用新的 `~/Library/Application Support/com.moko.app/avalonia` 目录，不读取旧 Tauri 数据库。Claude API Key 存在 macOS Keychain，只有主动发送的对话和附件会传给 Anthropic。
 
-在“设置”中配置 Claude 和浏览器组件。安装/修复浏览器组件前，应用会明确询问并正常重启 Chrome，保留默认 Profile，不强杀进程。本地自动化验收位于“诊断”，操作方式见 `docs/phase-2-runbook.md`。
+在“设置”中配置 Claude 和浏览器组件。安装/修复浏览器组件前，应用会明确询问并正常重启 Chrome，保留默认 Profile，不强杀进程。本地自动化验收位于“发布 → 诊断工具”，操作方式见 `docs/phase-2-runbook.md`。
 
 隔离走查可设置 `MOKO_DATABASE_PATH`、`MOKO_ASSET_ROOT` 和 `MOKO_NATIVE_SOCKET`，避免使用正式本地数据。

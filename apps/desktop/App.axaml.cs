@@ -18,6 +18,7 @@ public partial class App : Avalonia.Application
     private NativeBridge? _bridge;
     private PublishService? _publish;
     private CreativeWorkspaceViewModel? _workspace;
+    private MainViewModel? _main;
     private bool _allowClose;
     private bool _checkingClose;
 
@@ -60,11 +61,12 @@ public partial class App : Avalonia.Application
 
             var interactions = new AvaloniaUserInteractions(window);
             _workspace = new CreativeWorkspaceViewModel(store, creations, assets, agent, _publish, interactions);
-            window.DataContext = new MainViewModel(
+            _main = new MainViewModel(
                 _workspace,
-                new PublishHistoryViewModel(store),
+                new PublishHistoryViewModel(store, _publish, interactions),
                 new SettingsViewModel(secrets, transport, interactions),
                 new DiagnosticsViewModel(runner, executor, interactions));
+            window.DataContext = _main;
             desktop.MainWindow = window;
             window.Closing += async (_, args) =>
             {
@@ -87,6 +89,7 @@ public partial class App : Avalonia.Application
 
     private void Shutdown()
     {
+        _main?.Dispose();
         _workspace?.Dispose();
         _publish?.CancelActiveRuns();
         _bridge?.DisposeAsync().AsTask().GetAwaiter().GetResult();

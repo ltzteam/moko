@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:Moko.Desktop.Views"
+             x:Class="Moko.Desktop.Views.PublishCenterView">
+  <Grid RowDefinitions="Auto,*" Margin="28,24,28,28">
+    <Grid ColumnDefinitions="*,Auto">
+      <StackPanel Spacing="5" VerticalAlignment="Center">
+        <TextBlock Text="发布" Classes="h1" />
+        <TextBlock Text="追踪每一次内容快照与执行结果，或在本地验证发布流程。" Classes="secondary" />
+      </StackPanel>
+      <Border Grid.Column="1" Classes="card" Padding="4" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="2">
+          <Button Content="发布记录" Classes="tab" Classes.active="{Binding IsPublishRecords}" Command="{Binding ShowPublishRecordsCommand}" />
+          <Button Content="诊断工具" Classes="tab" Classes.active="{Binding IsPublishDiagnostics}" Command="{Binding ShowPublishDiagnosticsCommand}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="1" Margin="0,20,0,0">
+      <views:PublishHistoryView DataContext="{Binding History}" IsVisible="{Binding $parent[Grid].DataContext.IsPublishRecords}" />
+      <views:DiagnosticsView DataContext="{Binding Diagnostics}" IsVisible="{Binding $parent[Grid].DataContext.IsPublishDiagnostics}" />
+    </Grid>
+  </Grid>
+</UserControl>

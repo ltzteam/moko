@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using Moko.Application;
 using Moko.Desktop.ViewModels;
 using Moko.Desktop.Views;
@@ -97,6 +98,137 @@ public sealed class UiAndViewModelTests
     }
 
     [AvaloniaFact]
+    public void Publish_history_searches_filters_and_loads_snapshot_detail()
+    {
+        using var fixture = new TestStore();
+        var session = fixture.Store.CreateSession("创作");
+        var draft = fixture.Creations.Create(session.Id, TestData.Content("春日散步", "一份完整正文"));
+        var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
+        fixture.Store.BindPublishTarget(confirmation.Id, new PublishTarget("default-chrome:user-1", "创作者一号", "user-1"));
+        var task = fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, "default-chrome:user-1");
+        fixture.Store.CompletePublish(new PublishCompletion(task.Id, PublishRunStatus.Submitted, "{}", "已提交", true,
+            [new AuditEventRecord(0, DateTimeOffset.UtcNow, "observation", "{}")]));
+        var publish = new PublishService(fixture.Store, new SuccessfulPublishRunner());
+        using var history = new PublishHistoryViewModel(fixture.Store, publish, new FakeInteractions());
+
+        Assert.Single(history.Tasks);
+        Assert.Equal("春日散步", history.SelectedTask!.Title);
+        Assert.Equal("一份完整正文", history.SelectedDetail!.Body);
+        Assert.Single(history.SelectedDetail.Events);
+        history.SelectFilterCommand.Execute(PublishHistoryFilter.Attention);
+        Assert.Empty(history.Tasks);
+        Assert.Null(history.SelectedDetail);
+        history.SelectFilterCommand.Execute(PublishHistoryFilter.All);
+        history.SearchText = "创作者一号";
+        Assert.Single(history.Tasks);
+        history.SearchText = "没有匹配内容";
+        Assert.Empty(history.Tasks);
+        Assert.Contains("没有符合条件", history.EmptyText, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public async Task Publish_history_retry_requires_commit_warning_and_never_submits_directly()
+    {
+        using var fixture = new TestStore();
+        var session = fixture.Store.CreateSession("创作");
+        var draft = fixture.Creations.Create(session.Id, TestData.Content());
+        var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
+        var task = fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, confirmation.Target.Fingerprint);
+        fixture.Store.CompletePublish(new PublishCompletion(task.Id, PublishRunStatus.NeedsHuman, "{}", "提交结果未知", true, []));
+        var publish = new PublishService(fixture.Store, new SuccessfulPublishRunner());
+        var interactions = new FakeInteractions();
+        using var history = new PublishHistoryViewModel(fixture.Store, publish, interactions);
+        Guid? requested = null;
+        history.RetryPublishRequested = id => { requested = id; return Task.CompletedTask; };
+
+        await history.RetryPublishCommand.ExecuteAsync(null);
+
+        Assert.True(history.SelectedTask!.CanRetry);
+        Assert.Equal(1, interactions.ConfirmationCalls);
+        Assert.Equal(draft.Id, requested);
+        Assert.Single(fixture.Store.ListPublishTasks(10));
+
+        requested = null;
+        interactions.ConfirmationResult = false;
+        await history.RetryPublishCommand.ExecuteAsync(null);
+        Assert.Null(requested);
+        Assert.False(history.Busy);
+        Assert.Single(fixture.Store.ListPublishTasks(10));
+    }
+
+    [Theory]
+    [InlineData(PublishRunStatus.Queued, false)]
+    [InlineData(PublishRunStatus.Running, false)]
+    [InlineData(PublishRunStatus.NeedsHuman, true)]
+    [InlineData(PublishRunStatus.Submitted, false)]
+    [InlineData(PublishRunStatus.Failed, true)]
+    [InlineData(PublishRunStatus.Cancelled, true)]
+    [InlineData(PublishRunStatus.RecordFailed, false)]
+    public void Publish_history_only_allows_safe_retry_states(PublishRunStatus status, bool canRetry)
+    {
+        var draftId = Guid.NewGuid();
+        var task = new PublishTask(Guid.NewGuid(), draftId, Guid.NewGuid(), PlatformIds.Xiaohongshu, status, "{}", null, false, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var confirmation = new PublishConfirmation(task.ConfirmationId, draftId, 1, TestData.Content(), PublishTarget.Unconfirmed, PublishConfirmationStatus.Accepted, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+        var item = new PublishTaskItem(new PublishTaskOverview(task, Guid.NewGuid(), confirmation), null);
+        Assert.Equal(canRetry, item.CanRetry);
+    }
+
+    [AvaloniaFact]
+    public async Task Publish_history_refreshes_when_publish_completes()
+    {
+        using var fixture = new TestStore();
+        var session = fixture.Store.CreateSession("创作");
+        var draft = fixture.Creations.Create(session.Id, TestData.Content());
+        var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
+        var publish = new PublishService(fixture.Store, new SuccessfulPublishRunner());
+        using var history = new PublishHistoryViewModel(fixture.Store, publish, new FakeInteractions());
+        Assert.Empty(history.Tasks);
+
+        var task = await publish.ConfirmAsync(confirmation.Id);
+        for (var attempt = 0; attempt < 50 && history.Tasks.FirstOrDefault()?.Task.Status != PublishRunStatus.Submitted; attempt++) await Task.Delay(20);
+
+        Assert.Equal(task.Id, history.Tasks.Single().Id);
+        Assert.Equal(PublishRunStatus.Submitted, history.Tasks.Single().Task.Status);
+    }
+
+    [AvaloniaFact]
+    public async Task History_actions_open_copy_and_prepare_without_confirming_publish()
+    {
+        using var fixture = new TestStore();
+        var session = fixture.Store.CreateSession("原创作");
+        var draft = fixture.Creations.Create(session.Id, TestData.Content());
+        var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
+        var task = fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, confirmation.Target.Fingerprint);
+        fixture.Store.CompletePublish(new PublishCompletion(task.Id, PublishRunStatus.Failed, "{}", "模拟失败", false, []));
+        var publish = new PublishService(fixture.Store, new SuccessfulPublishRunner());
+        var agent = new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load());
+        using var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets, agent, publish, new FakeInteractions());
+
+        await workspace.RetryPublishFromHistoryAsync(draft.Id);
+        Assert.Equal(session.Id, workspace.CurrentSessionId);
+        Assert.True(workspace.ManualPublishOpen);
+        Assert.Single(fixture.Store.ListPublishTasks(10));
+
+        await workspace.CopyDraftFromHistoryAsync(draft.Id);
+        Assert.NotEqual(session.Id, workspace.CurrentSessionId);
+        Assert.False(workspace.ManualPublishOpen);
+        Assert.Equal("测试标题（副本）", workspace.EditorTitle);
+    }
+
+    [AvaloniaFact]
+    public void Redesigned_shell_loads_publish_records_and_nested_diagnostics()
+    {
+        var window = new Moko.Desktop.MainWindow { Width = 1200, Height = 800 };
+        window.Show();
+        var labels = window.GetVisualDescendants().OfType<Button>().Select(button => button.Content as string).Where(text => text is not null).ToArray();
+        Assert.Contains("发布", labels);
+        Assert.Contains("发布记录", labels);
+        Assert.Contains("诊断工具", labels);
+        Assert.DoesNotContain("诊断", labels);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Diagnostics_image_picker_preserves_every_selected_path()
     {
         var interactions = new FakeInteractions { Images = ["/tmp/one.png", "/tmp/two.png"] };
@@ -105,6 +237,9 @@ public sealed class UiAndViewModelTests
         await diagnostics.PickAssetCommand.ExecuteAsync(null);
 
         Assert.Equal($"/tmp/one.png{Environment.NewLine}/tmp/two.png", diagnostics.AssetPath);
+        diagnostics.SelectedScenario = diagnostics.Scenarios.Single(item => item.Id == "captcha");
+        Assert.Equal("captcha", diagnostics.MockScenario);
+        Assert.Equal(11, diagnostics.Scenarios.Count);
     }
 
     private sealed class UnusedExecutor : IEffectExecutor
@@ -139,7 +274,13 @@ public sealed class UiAndViewModelTests
 internal sealed class FakeInteractions : IUserInteractions
 {
     public IReadOnlyList<string> Images { get; init; } = [];
-    public Task<bool> ConfirmAsync(string title, string message, string confirmLabel) => Task.FromResult(true);
+    public int ConfirmationCalls { get; private set; }
+    public bool ConfirmationResult { get; set; } = true;
+    public Task<bool> ConfirmAsync(string title, string message, string confirmLabel)
+    {
+        ConfirmationCalls++;
+        return Task.FromResult(ConfirmationResult);
+    }
     public Task<IReadOnlyList<string>> PickImagesAsync() => Task.FromResult(Images);
     public Task<IReadOnlyList<string>> PickDocumentsAsync() => Task.FromResult<IReadOnlyList<string>>([]);
 }

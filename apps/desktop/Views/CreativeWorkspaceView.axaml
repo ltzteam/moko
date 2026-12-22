@@ -3,21 +3,26 @@
              xmlns:views="clr-namespace:Moko.Desktop.Views"
              x:Class="Moko.Desktop.Views.CreativeWorkspaceView">
   <Grid>
-    <Grid ColumnDefinitions="236,*">
-      <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,1,0" Padding="12">
+    <Grid ColumnDefinitions="256,*">
+      <Border Background="{StaticResource PaperBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,1,0" Padding="16">
         <Grid RowDefinitions="Auto,Auto,*">
-          <Button Content="＋ 新建对话" Classes="primary" Command="{Binding NewConversationCommand}" />
-          <TextBlock Grid.Row="1" Text="最近创作" Classes="secondary" Margin="4,20,4,10" />
+          <Button Content="＋  新建对话" Classes="primary" Command="{Binding NewConversationCommand}" MinHeight="42" />
+          <Grid Grid.Row="1" Margin="4,24,4,12" ColumnDefinitions="*,Auto">
+            <TextBlock Text="最近创作" Classes="caption" />
+            <TextBlock Grid.Column="1" Text="本地" Classes="caption" Foreground="{StaticResource AccentBrush}" />
+          </Grid>
           <ScrollViewer Grid.Row="2">
             <ItemsControl ItemsSource="{Binding Sessions}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Button Classes="nav" HorizontalContentAlignment="Stretch" Command="{Binding OpenCommand}" Margin="0,0,0,5">
-                    <StackPanel Spacing="4">
+                  <Button Classes="nav" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" Command="{Binding OpenCommand}" Margin="0,0,0,6" Padding="12,10">
+                    <StackPanel Spacing="6">
                       <TextBlock Text="{Binding Title}" TextWrapping="Wrap" MaxLines="2" />
                       <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="{Binding Kind}" Classes="secondary" />
-                        <TextBlock Text="{Binding UpdatedAt}" Classes="secondary" />
+                        <Border Classes="badge" Padding="7,2">
+                          <TextBlock Text="{Binding Kind}" FontSize="10" />
+                        </Border>
+                        <TextBlock Text="{Binding UpdatedAt}" Classes="caption" VerticalAlignment="Center" />
                       </StackPanel>
                     </StackPanel>
                   </Button>
@@ -39,8 +44,8 @@
       </Grid>
     </Grid>
 
-    <Grid IsVisible="{Binding ManualPublishOpen}" Background="#66000000" Panel.ZIndex="20">
-      <Border HorizontalAlignment="Center" VerticalAlignment="Center">
+    <Grid IsVisible="{Binding ManualPublishOpen}" Background="#73000000" Panel.ZIndex="20">
+      <Border HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
         <views:PublishNodeView DataContext="{Binding PublishNode}" />
       </Border>
     </Grid>

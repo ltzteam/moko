@@ -7,86 +7,169 @@ using Moko.Publishing.Xiaohongshu;
 
 namespace Moko.Desktop.ViewModels;
 
-public sealed partial class DiagnosticsViewModel(SerialRunner runner, IEffectExecutor executor, IUserInteractions interactions) : ViewModelBase
+public sealed record DiagnosticFlow(bool IsMock, string Name, string Description);
+public sealed record DiagnosticScenario(string Id, string Name, string Description);
+
+public sealed partial class DiagnosticsViewModel : ViewModelBase
 {
+    private readonly SerialRunner _runner;
+    private readonly IEffectExecutor _executor;
+    private readonly IUserInteractions _interactions;
+    private CancellationTokenSource? _cancellation;
+
+    public DiagnosticsViewModel(SerialRunner runner, IEffectExecutor executor, IUserInteractions interactions)
+    {
+        _runner = runner;
+        _executor = executor;
+        _interactions = interactions;
+        _selectedFlow = Flows[0];
+        _selectedScenario = Scenarios[0];
+    }
+
+    public IReadOnlyList<DiagnosticFlow> Flows { get; } =
+    [
+        new(true, "小红书高保真 Mock", "使用正式发布状态机，在本地模拟上传、话题、提交与异常页面。"),
+        new(false, "基础本地 fixture", "验证基础页面填写、图片上传与提交，不模拟真实社区。"),
+    ];
+
+    public IReadOnlyList<DiagnosticScenario> Scenarios { get; } =
+    [
+        new("normal", "正常发布", "逐图上传、readback、话题候选、提交前复核和成功页"),
+        new("guide", "首次上传引导", "首次上传后出现图片编辑引导"),
+        new("plain-topics", "纯文本话题", "不出现话题候选，验证纯文本回退"),
+        new("existing", "页面已有内容", "页面已有标题和正文，自动化必须停止而不是覆盖"),
+        new("login", "需要登录", "进入人工登录状态"),
+        new("captcha", "安全验证", "显示安全验证并停止自动化"),
+        new("upload-mismatch", "上传数量异常", "上传后预览数量不符并停止"),
+        new("account-change", "账号发生变化", "提交后账号改变，转为人工核对"),
+        new("no-success", "缺少成功证据", "提交后页面不变化，不能误报成功"),
+        new("error-dialog", "未知错误弹层", "提交后出现错误弹层，转为人工核对"),
+        new("length-error", "内容长度错误", "标题或正文超长，禁止提交"),
+    ];
+
+    [ObservableProperty] private DiagnosticFlow _selectedFlow;
+    [ObservableProperty] private DiagnosticScenario _selectedScenario;
     [ObservableProperty] private string _title = "本地测试标题";
     [ObservableProperty] private string _body = "这是一篇只发布到本地测试页的正文。";
     [ObservableProperty] private string _assetPath = "";
     [ObservableProperty] private string _mockScenario = "normal";
     [ObservableProperty] private string _mockTopics = "本地测试";
-    [ObservableProperty] private string _output = "先启动 make fixture，再运行本地流程。不会连接真实社区。";
+    [ObservableProperty] private string _output = "原始运行输出会显示在这里。先启动 make fixture，再运行本地流程。";
+    [ObservableProperty] private string _resultTitle = "准备就绪";
+    [ObservableProperty] private string _resultMessage = "所有流程只访问本机 fixture，不连接真实社区。";
+    [ObservableProperty] private bool _hasResult;
+    [ObservableProperty] private bool _resultIsError;
     [ObservableProperty] private bool _busy;
-    private CancellationTokenSource? _cancellation;
+    [ObservableProperty] private bool _showAdvanced;
+
+    partial void OnSelectedScenarioChanged(DiagnosticScenario value) => MockScenario = value.Id;
 
     [RelayCommand]
     private async Task PickAssetAsync()
     {
-        var paths = await interactions.PickImagesAsync();
+        var paths = await _interactions.PickImagesAsync();
         if (paths.Count > 0) AssetPath = string.Join(Environment.NewLine, paths);
     }
 
     [RelayCommand]
     private async Task ObserveAsync()
     {
-        try { Output = JsonSerializer.Serialize(await executor.ObserveAsync(new ObservationQuery(), CancellationToken.None), MokoJson.Options); }
-        catch (Exception error) { Output = error.Message; }
+        try
+        {
+            var observation = await _executor.ObserveAsync(new ObservationQuery(), CancellationToken.None);
+            Output = JsonSerializer.Serialize(observation, MokoJson.Options);
+            SetResult("页面观察已读取", "已在高级区域显示原始观察数据。", false, true);
+        }
+        catch (Exception error) { Fail(error); }
     }
+
+    [RelayCommand]
+    private Task RunSelectedAsync() => SelectedFlow.IsMock ? RunXiaohongshuMockAsync() : RunFixtureAsync();
 
     [RelayCommand]
     private async Task RunFixtureAsync()
     {
         if (Busy) return;
-        Busy = true;
-        _cancellation = new CancellationTokenSource();
+        BeginRun("正在运行基础本地流程…");
         try
         {
             var draft = new PublishDraft(Guid.NewGuid().ToString(), "local-fixture", 1, 1, Title, Body, AssetPaths(), [], []);
-            var result = await runner.RunAsync(new LocalFixtureAdapter(), executor, draft, _cancellation.Token);
-            Output = $"{result.Status} · {result.Message}\n\n{MokoJson.Serialize(result)}";
+            var result = await _runner.RunAsync(new LocalFixtureAdapter(), _executor, draft, _cancellation!.Token);
+            Complete(result);
         }
-        catch (Exception error) { Output = error.Message; }
-        finally
-        {
-            Busy = false;
-            _cancellation.Dispose();
-            _cancellation = null;
-        }
+        catch (Exception error) { Fail(error); }
+        finally { EndRun(); }
     }
 
     [RelayCommand]
     private async Task OpenMockAsync()
     {
-        try { await executor.BeforeTaskAsync(MockUrl(), CancellationToken.None); }
-        catch (Exception error) { Output = error.Message; }
+        try
+        {
+            await _executor.BeforeTaskAsync(MockUrl(), CancellationToken.None);
+            SetResult("已打开本地 Mock", "可以检查页面，或返回 Moko 运行所选场景。", false, true);
+        }
+        catch (Exception error) { Fail(error); }
     }
 
     [RelayCommand]
     private async Task RunXiaohongshuMockAsync()
     {
         if (Busy) return;
-        Busy = true;
-        _cancellation = new CancellationTokenSource();
+        var scenarioName = Scenarios.FirstOrDefault(item => item.Id == MockScenario)?.Name ?? MockScenario;
+        BeginRun($"正在运行“{scenarioName}”场景…");
         try
         {
             var config = new JsonObject { ["editor_url"] = MockUrl() };
             var topics = MockTopics.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries);
             var draft = new PublishDraft(Guid.NewGuid().ToString(), "xiaohongshu", 1, 1, Title, Body, AssetPaths(), topics, config);
-            var result = await runner.RunAsync(new XiaohongshuAdapter(), executor, draft, _cancellation.Token);
-            Output = $"{result.Status} · {result.Message}\n\n{MokoJson.Serialize(result)}";
+            var result = await _runner.RunAsync(new XiaohongshuAdapter(), _executor, draft, _cancellation!.Token);
+            Complete(result);
         }
-        catch (Exception error) { Output = error.Message; }
-        finally
-        {
-            Busy = false;
-            _cancellation.Dispose();
-            _cancellation = null;
-        }
+        catch (Exception error) { Fail(error); }
+        finally { EndRun(); }
+    }
+
+    [RelayCommand]
+    private void Cancel() => _cancellation?.Cancel();
+
+    private void BeginRun(string message)
+    {
+        Busy = true;
+        HasResult = false;
+        ResultIsError = false;
+        ResultTitle = "诊断运行中";
+        ResultMessage = message;
+        Output = "";
+        _cancellation = new CancellationTokenSource();
+    }
+
+    private void Complete(PublishTaskResult result)
+    {
+        Output = MokoJson.Serialize(result);
+        var succeeded = result.Status == PublishTaskStatus.Succeeded;
+        SetResult(succeeded ? "本地流程已完成" : "流程需要检查", result.Message ?? result.Status.ToString(), !succeeded, true);
+    }
+
+    private void Fail(Exception error) => SetResult("诊断未完成", error.Message, true, true);
+
+    private void SetResult(string title, string message, bool isError, bool hasResult)
+    {
+        ResultTitle = title;
+        ResultMessage = message;
+        ResultIsError = isError;
+        HasResult = hasResult;
+        if (string.IsNullOrWhiteSpace(Output)) Output = message;
+    }
+
+    private void EndRun()
+    {
+        Busy = false;
+        _cancellation?.Dispose();
+        _cancellation = null;
     }
 
     private string[] AssetPaths() => AssetPath.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private string MockUrl() => $"http://localhost:8765/fixtures/xiaohongshu-creator/?scenario={Uri.EscapeDataString(MockScenario)}";
-
-    [RelayCommand]
-    private void Cancel() => _cancellation?.Cancel();
 }

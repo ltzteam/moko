@@ -6,18 +6,25 @@ namespace Moko.Desktop.ViewModels;
 public enum AppPage
 {
     Creative,
-    History,
+    Publish,
     Settings,
+}
+
+public enum PublishSection
+{
+    Records,
     Diagnostics,
 }
 
-public sealed partial class MainViewModel : ViewModelBase
+public sealed partial class MainViewModel : ViewModelBase, IDisposable
 {
     [ObservableProperty] private AppPage _currentPage = AppPage.Creative;
+    [ObservableProperty] private PublishSection _currentPublishSection = PublishSection.Records;
     [ObservableProperty] private bool _isCreative = true;
-    [ObservableProperty] private bool _isHistory;
+    [ObservableProperty] private bool _isPublish;
     [ObservableProperty] private bool _isSettings;
-    [ObservableProperty] private bool _isDiagnostics;
+    [ObservableProperty] private bool _isPublishRecords = true;
+    [ObservableProperty] private bool _isPublishDiagnostics;
 
     public MainViewModel(CreativeWorkspaceViewModel creative, PublishHistoryViewModel history, SettingsViewModel settings, DiagnosticsViewModel diagnostics)
     {
@@ -25,6 +32,9 @@ public sealed partial class MainViewModel : ViewModelBase
         History = history;
         Settings = settings;
         Diagnostics = diagnostics;
+        History.OpenDraftRequested = OpenCreativeActionAsync(Creative.OpenDraftFromHistoryAsync);
+        History.CopyDraftRequested = OpenCreativeActionAsync(Creative.CopyDraftFromHistoryAsync);
+        History.RetryPublishRequested = OpenCreativeActionAsync(Creative.RetryPublishFromHistoryAsync);
     }
 
     public CreativeWorkspaceViewModel Creative { get; }
@@ -37,10 +47,40 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         CurrentPage = page;
         IsCreative = page == AppPage.Creative;
-        IsHistory = page == AppPage.History;
+        IsPublish = page == AppPage.Publish;
         IsSettings = page == AppPage.Settings;
-        IsDiagnostics = page == AppPage.Diagnostics;
-        if (page == AppPage.History) History.RefreshCommand.Execute(null);
+        if (page == AppPage.Publish)
+        {
+            CurrentPublishSection = PublishSection.Records;
+            IsPublishRecords = true;
+            IsPublishDiagnostics = false;
+            History.RefreshCommand.Execute(null);
+        }
         if (page == AppPage.Settings) Settings.RefreshCommand.Execute(null);
     }
+
+    [RelayCommand]
+    private void ShowPublishRecords()
+    {
+        CurrentPublishSection = PublishSection.Records;
+        IsPublishRecords = true;
+        IsPublishDiagnostics = false;
+        History.RefreshCommand.Execute(null);
+    }
+
+    [RelayCommand]
+    private void ShowPublishDiagnostics()
+    {
+        CurrentPublishSection = PublishSection.Diagnostics;
+        IsPublishRecords = false;
+        IsPublishDiagnostics = true;
+    }
+
+    private Func<Guid, Task> OpenCreativeActionAsync(Func<Guid, Task> action) => async draftId =>
+    {
+        await action(draftId);
+        Navigate(AppPage.Creative);
+    };
+
+    public void Dispose() => History.Dispose();
 }

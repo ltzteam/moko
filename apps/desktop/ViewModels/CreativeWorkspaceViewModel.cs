@@ -231,17 +231,32 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     private async Task CopyDraftAsync()
     {
         if (_draft is null) return;
-        try
-        {
-            var copied = _creations.Copy(_draft.Id);
-            CurrentSessionId = copied.SessionId;
-            IsStarting = false;
-            Messages.Clear();
-            ApplyDraft(copied, true);
-            ClearPublishNode();
-            RefreshSessions();
-        }
+        try { await CopyDraftFromHistoryAsync(_draft.Id); }
         catch (Exception error) { StatusMessage = error.Message; }
+    }
+
+    public async Task OpenDraftFromHistoryAsync(Guid draftId)
+    {
+        var draft = _store.GetDraft(draftId) ?? throw new InvalidOperationException("原创作不存在或已被移除");
+        await SelectSessionAsync(draft.SessionId);
+    }
+
+    public async Task CopyDraftFromHistoryAsync(Guid draftId)
+    {
+        if (Busy || !await CanLeaveAsync("复制为新创作")) return;
+        var copied = _creations.Copy(draftId);
+        CurrentSessionId = copied.SessionId;
+        IsStarting = false;
+        Messages.Clear();
+        ApplyDraft(copied, true);
+        ClearPublishNode();
+        RefreshSessions();
+    }
+
+    public async Task RetryPublishFromHistoryAsync(Guid draftId)
+    {
+        await OpenDraftFromHistoryAsync(draftId);
+        if (_draft?.Id == draftId) await OpenPublishAsync();
     }
 
     [RelayCommand]

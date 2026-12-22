@@ -435,6 +435,42 @@ public sealed class SqliteMokoStore : IMokoStore
         return result;
     }
 
+    public IReadOnlyList<PublishTaskOverview> ListPublishTaskOverviews(int limit)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = OverviewSelect + " ORDER BY t.created_at DESC LIMIT $limit;";
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
+        var result = new List<PublishTaskOverview>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) result.Add(ReadOverview(reader));
+        return result;
+    }
+
+    public PublishTaskDetail? GetPublishTaskDetail(Guid taskId)
+    {
+        using var connection = Open();
+        PublishTaskOverview? overview;
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = OverviewSelect + " WHERE t.id=$id;";
+            command.Parameters.AddWithValue("$id", taskId.ToString());
+            using var reader = command.ExecuteReader();
+            overview = reader.Read() ? ReadOverview(reader) : null;
+        }
+        if (overview is null) return null;
+
+        var events = new List<AuditEventRecord>();
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT sequence,kind,detail_json,created_at FROM audit_events WHERE task_id=$id ORDER BY sequence;";
+            command.Parameters.AddWithValue("$id", taskId.ToString());
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) events.Add(new AuditEventRecord(reader.GetInt64(0), Date(reader, 3), reader.GetString(1), reader.GetString(2)));
+        }
+        return new PublishTaskDetail(overview, GetAssets(overview.Confirmation.Snapshot.AssetIds), events);
+    }
+
     public void RecoverInterruptedPublishTasks()
     {
         using var connection = Open();
@@ -716,10 +752,30 @@ public sealed class SqliteMokoStore : IMokoStore
         ReadGuid(reader, 0), ReadGuid(reader, 1), ReadGuid(reader, 2), reader.GetString(3), Enum.Parse<PublishRunStatus>(reader.GetString(4), true),
         reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetInt64(7) != 0, Date(reader, 8), Date(reader, 9));
 
+    private static PublishTaskOverview ReadOverview(SqliteDataReader reader)
+    {
+        var target = new PublishTarget(reader.GetString(15), reader.GetString(16), reader.IsDBNull(17) ? null : reader.GetString(17));
+        var confirmation = new PublishConfirmation(
+            ReadGuid(reader, 11), ReadGuid(reader, 12), reader.GetInt64(13),
+            JsonSerializer.Deserialize<DraftContent>(reader.GetString(14), JsonOptions) ?? DraftContent.Empty,
+            target, Enum.Parse<PublishConfirmationStatus>(reader.GetString(18), true), Date(reader, 19), reader.IsDBNull(20) ? null : Date(reader, 20));
+        return new PublishTaskOverview(ReadTask(reader), ReadGuid(reader, 10), confirmation);
+    }
+
     private static string Text(DateTimeOffset value) => value.ToUniversalTime().ToString("O");
     private static DateTimeOffset Date(SqliteDataReader reader, int ordinal) => DateTimeOffset.Parse(reader.GetString(ordinal), null, System.Globalization.DateTimeStyles.RoundtripKind);
     private static Guid ReadGuid(SqliteDataReader reader, int ordinal) => System.Guid.Parse(reader.GetString(ordinal));
     private static string Json<T>(T value) => JsonSerializer.Serialize(value, JsonOptions);
+
+    private const string OverviewSelect = """
+        SELECT t.id,t.draft_id,t.confirmation_id,t.platform_id,t.status,t.adapter_state_json,t.message,t.commit_attempted,t.created_at,t.updated_at,
+               c.session_id,
+               p.id,p.draft_id,p.draft_revision,p.snapshot_json,p.target_fingerprint,p.target_name,p.account_id,p.status,p.created_at,p.resolved_at
+        FROM publish_tasks t
+        JOIN publish_confirmations p ON p.id=t.confirmation_id
+        JOIN platform_drafts d ON d.id=t.draft_id
+        JOIN creations c ON c.id=d.creation_id
+        """;
 
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS creative_sessions(

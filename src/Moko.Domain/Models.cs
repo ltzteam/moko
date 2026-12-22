@@ -171,6 +171,16 @@ public sealed record PublishTask(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
+public sealed record PublishTaskOverview(
+    PublishTask Task,
+    Guid SessionId,
+    PublishConfirmation Confirmation);
+
+public sealed record PublishTaskDetail(
+    PublishTaskOverview Overview,
+    IReadOnlyList<LocalAsset> Assets,
+    IReadOnlyList<AuditEventRecord> Events);
+
 public sealed record AuditEventRecord(
     long Sequence,
     DateTimeOffset Timestamp,

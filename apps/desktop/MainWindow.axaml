@@ -7,114 +7,30 @@
         WindowStartupLocation="CenterScreen"
         FontFamily="PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
         Title="Moko">
-  <Grid RowDefinitions="64,*">
-    <Border Grid.Row="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="24,0">
-      <Grid>
+  <Grid RowDefinitions="72,*">
+    <Border Grid.Row="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,0,0,1" Padding="28,0">
+      <Grid ColumnDefinitions="*,Auto">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
-          <Border Width="30" Height="30" CornerRadius="9" Background="{StaticResource AccentBrush}">
-            <TextBlock Text="M" Foreground="White" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          <Border Width="34" Height="34" CornerRadius="11" Background="{StaticResource ForestBrush}">
+            <TextBlock Text="M" Foreground="{StaticResource BrightBrush}" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
-          <TextBlock Text="Moko" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
-          <TextBlock Text="共创与可靠分发" Classes="secondary" VerticalAlignment="Center" Margin="4,0,0,0" />
+          <StackPanel Spacing="1" VerticalAlignment="Center">
+            <TextBlock Text="Moko" FontSize="19" FontWeight="SemiBold" />
+            <TextBlock Text="共创与可靠分发" Classes="caption" />
+          </StackPanel>
         </StackPanel>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="4">
-          <Button Content="创作中心" Classes="nav active" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Creative}" />
-          <Button Content="发布记录" Classes="nav" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.History}" />
-          <Button Content="设置" Classes="nav" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Settings}" />
-          <Button Content="诊断" Classes="nav" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Diagnostics}" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+          <Button Content="创作中心" Classes="nav" Classes.active="{Binding IsCreative}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Creative}" />
+          <Button Content="发布" Classes="nav" Classes.active="{Binding IsPublish}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Publish}" />
+          <Button Content="设置" Classes="nav" Classes.active="{Binding IsSettings}" Command="{Binding NavigateCommand}" CommandParameter="{x:Static vm:AppPage.Settings}" />
         </StackPanel>
       </Grid>
     </Border>
 
     <Grid Grid.Row="1">
       <views:CreativeWorkspaceView DataContext="{Binding Creative}" IsVisible="{Binding $parent[Grid].DataContext.IsCreative}" />
-      <ScrollViewer DataContext="{Binding History}" IsVisible="{Binding $parent[Grid].DataContext.IsHistory}" Padding="28">
-        <StackPanel Spacing="18">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <TextBlock Text="发布记录" Classes="h1" />
-            <Button Content="刷新" Command="{Binding RefreshCommand}" VerticalAlignment="Center" />
-          </StackPanel>
-          <TextBlock Text="{Binding Status}" Classes="secondary" />
-          <ItemsControl ItemsSource="{Binding Tasks}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate>
-                <Border Classes="card" Padding="18" Margin="0,0,0,10">
-                  <StackPanel Spacing="7">
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                      <TextBlock Text="{Binding Platform}" FontWeight="SemiBold" />
-                      <TextBlock Text="{Binding Status}" Foreground="{StaticResource AccentBrush}" />
-                      <TextBlock Text="{Binding UpdatedAt}" Classes="secondary" />
-                    </StackPanel>
-                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
-                    <TextBlock Text="已尝试最终提交；结果不明时不要重试。" Classes="secondary" IsVisible="{Binding CommitAttempted}" />
-                  </StackPanel>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel>
-      </ScrollViewer>
-
-      <ScrollViewer DataContext="{Binding Settings}" IsVisible="{Binding $parent[Grid].DataContext.IsSettings}" Padding="32">
-        <StackPanel MaxWidth="720" Spacing="20">
-          <TextBlock Text="设置" Classes="h1" />
-          <Border Classes="card" Padding="22">
-            <StackPanel Spacing="14">
-              <TextBlock Text="Claude 共创" Classes="h2" />
-              <TextBlock Text="默认模型为 claude-opus-5-5。只有你主动发送的对话和附件才会传给 Anthropic；发布过程不调用模型。" Classes="secondary" TextWrapping="Wrap" />
-              <TextBox Text="{Binding ApiKey}" Watermark="输入 Claude API Key" UseFloatingWatermark="False" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="保存到 Keychain" Classes="primary" Command="{Binding SaveKeyCommand}" />
-                <Button Content="删除密钥" Command="{Binding ClearKeyCommand}" />
-                <Button Content="重新检查" Command="{Binding RefreshCommand}" />
-              </StackPanel>
-              <TextBlock Text="{Binding ModelStatus}" Classes="secondary" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
-          <Border Classes="card" Padding="22">
-            <StackPanel Spacing="14">
-              <TextBlock Text="发布浏览器" Classes="h2" />
-              <TextBlock Text="复用当前 Chrome 默认 Profile。扩展只读观察页面，应用通过 macOS 输入执行发布；不使用 CDP 或 DOM 写入。" Classes="secondary" TextWrapping="Wrap" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="一键安装 / 修复浏览器组件" Classes="primary" Command="{Binding SetupBrowserCommand}" IsEnabled="{Binding !Busy}" />
-                <Button Content="重新检查连接" Command="{Binding RefreshCommand}" />
-              </StackPanel>
-              <TextBlock Text="{Binding BrowserStatus}" Classes="secondary" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
-        </StackPanel>
-      </ScrollViewer>
-
-      <Grid DataContext="{Binding Diagnostics}" IsVisible="{Binding $parent[Grid].DataContext.IsDiagnostics}" Margin="32">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
-        <StackPanel Spacing="14">
-          <TextBlock Text="本地自动化验收" Classes="h1" />
-          <TextBlock Text="本地基础 fixture 与小红书高保真 Mock，不连接真实社区。" Classes="secondary" />
-          <TextBox Text="{Binding Title}" Watermark="标题" />
-          <TextBox Text="{Binding Body}" AcceptsReturn="True" MinHeight="100" TextWrapping="Wrap" />
-          <TextBox Text="{Binding AssetPath}" Watermark="本地图片绝对路径（可多选，每行一张）" AcceptsReturn="True" MinHeight="54" TextWrapping="Wrap" />
-          <Grid ColumnDefinitions="*,*" >
-            <TextBox Text="{Binding MockScenario}" Watermark="Mock 场景：normal / guide / plain-topics / existing…" />
-            <TextBox Grid.Column="1" Text="{Binding MockTopics}" Watermark="Mock 话题（逗号分隔）" Margin="8,0,0,0" />
-          </Grid>
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Content="选择图片（可多选）" Command="{Binding PickAssetCommand}" />
-            <Button Content="打开小红书 Mock" Command="{Binding OpenMockCommand}" />
-            <Button Content="读取页面观察" Command="{Binding ObserveCommand}" />
-            <Button Content="运行基础流程" Command="{Binding RunFixtureCommand}" IsEnabled="{Binding !Busy}" />
-            <Button Content="运行小红书 Mock" Classes="primary" Command="{Binding RunXiaohongshuMockCommand}" IsEnabled="{Binding !Busy}" />
-            <Button Content="取消" Command="{Binding CancelCommand}" IsEnabled="{Binding Busy}" />
-          </StackPanel>
-        </StackPanel>
-        <Border Grid.Row="1" Classes="card" Margin="0,18,0,0" Padding="14">
-          <ScrollViewer>
-            <TextBlock Text="{Binding Output}" FontFamily="SFMono-Regular, Menlo, monospace" FontSize="12" TextWrapping="Wrap" />
-          </ScrollViewer>
-        </Border>
-      </Grid>
+      <views:PublishCenterView IsVisible="{Binding IsPublish}" />
+      <views:SettingsView DataContext="{Binding Settings}" IsVisible="{Binding $parent[Grid].DataContext.IsSettings}" />
     </Grid>
   </Grid>
 </Window>
