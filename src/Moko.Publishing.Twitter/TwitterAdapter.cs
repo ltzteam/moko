@@ -499,7 +499,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         var expectedBody = state.Data["filled_body"]?.GetValue<string>() ?? Text(state, "body");
         if (!SameBodyText(body, expectedBody)) return Human(state, "提交前正文与填写结果不符");
         if (TwitterText.WeightedLength(expectedBody) > TwitterText.MaxWeightedLength) return Human(state, "提交前正文超过 280 字符限制");
-        if (SafeNodes(observation, "twitter.topic_candidate", true).Count > 0)
+        if (IsTypeaheadMode(state) && SafeNodes(observation, "twitter.topic_candidate", true).Count > 0)
         {
             return WaitOr(state, "review", 500, 20, "话题候选弹窗未关闭，暂不提交");
         }
