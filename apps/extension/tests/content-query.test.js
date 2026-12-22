@@ -354,3 +354,47 @@ test('screen-reader-only tiny alerts are ignored while visible on-screen error a
   listener({ type: 'moko.observe', request_id: 'vis', query: {} }, null, value => { response = value; });
   assert.equal(response.observation.page_state.error, 'Visible error banner');
 });
+
+
+test('Draft.js paragraph readback reads data-block children instead of data-contents wrapper', () => {
+  const wrapper = { innerText: 'WRONG-FLAT-WRAPPER-VALUE', textContent: 'wrong', children: [] };
+  const blocks = [
+    { textContent: '第一行', innerText: '第一行' },
+    { textContent: '', innerText: '\n' }, // 空段落 <span><br data-text="true"></span>
+    { textContent: '#Moko', innerText: '#Moko' },
+  ];
+  const editor = {
+    innerText: 'IGNORED', textContent: '第一行#Moko',
+    children: [wrapper], // Draft.js 的 contenteditable 直接子节点只有 data-contents 包裹层
+    querySelectorAll(selector) { return selector === 'div[data-block="true"]' ? blocks : []; },
+    disabled: false, isConnected: true, labels: [],
+    getAttribute(name) { return name === 'contenteditable' ? 'true' : null; },
+    matches(selector) { return selector === '[contenteditable="true"]'; },
+    getBoundingClientRect() { return { x: 10, y: 10, width: 400, height: 200, top: 10, left: 10, right: 410, bottom: 210 }; },
+  };
+  let listener;
+  const document = {
+    activeElement: editor,
+    body: { dataset: {} },
+    querySelectorAll(selector) { return selector === '[data-testid="tweetTextarea_0"]' ? [editor] : []; },
+    querySelector() { return null; },
+  };
+  vm.runInNewContext(source, {
+    chrome: { runtime: { onMessage: { addListener(callback) { listener = callback; } } } },
+    document,
+    location: { href: 'https://x.com/home' },
+    localStorage: { getItem() { return ''; } },
+    window: {
+      innerWidth: 800, innerHeight: 600,
+      getComputedStyle() { return { display: 'block', visibility: 'visible' }; },
+      getSelection() { return { rangeCount: 0 }; },
+    },
+  });
+  let response;
+  listener({
+    type: 'moko.observe', request_id: 'draftjs',
+    query: { selectors: [{ key: 'twitter.body', selector: '[data-testid="tweetTextarea_0"]', read: 'paragraphs' }] },
+  }, null, (value) => { response = value; });
+
+  assert.equal(response.observation.elements[0].value, '第一行\n\n#Moko');
+});

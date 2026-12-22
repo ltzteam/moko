@@ -1,17 +1,130 @@
 {
-  "url": "https://x.com/compose/post",
+  "url": "https://x.com/home",
   "title": "Compose new post / X",
   "captured_at": "2026-12-22T00:00:00Z",
   "tab_id": 21,
   "elements": [
-    {"key":"twitter.body","role":"textbox","text":"Post text","value":"","bounds":{"x":120.0,"y":120.0,"width":520.0,"height":160.0},"visible":true,"enabled":true,"attributes":{"contenteditable":"true"}},
-    {"key":"twitter.file","role":"file","text":"","value":"","bounds":{"x":0.0,"y":0.0,"width":0.0,"height":0.0},"visible":false,"enabled":true,"multiple":true,"attributes":{"accept":"image/jpeg,image/png,image/webp,image/*","multiple":"true","id":"file-input","data-testid":"fileInput"}},
-    {"key":"twitter.upload_surface","role":"button","text":"Add photos or video","value":"","bounds":{"x":120.0,"y":300.0,"width":44.0,"height":36.0},"visible":true,"enabled":true,"attributes":{"data-testid":"toolBarAttachmentButton","aria-label":"Add photos or video"}},
-    {"key":"twitter.post","role":"button","text":"Post","value":"","bounds":{"x":560.0,"y":360.0,"width":96.0,"height":36.0},"visible":true,"enabled":true,"attributes":{"type":"button","data-testid":"tweetButton"}},
-    {"key":"twitter.profile_link","role":"link","text":"Profile","value":"","bounds":{"x":16.0,"y":420.0,"width":120.0,"height":48.0},"visible":true,"enabled":true,"attributes":{"href":"/moko_local"}}
+    {
+      "key": "twitter.body",
+      "role": "textbox",
+      "text": "Post text",
+      "value": "",
+      "bounds": {
+        "x": 120.0,
+        "y": 120.0,
+        "width": 520.0,
+        "height": 160.0
+      },
+      "visible": true,
+      "enabled": true,
+      "attributes": {
+        "contenteditable": "true"
+      }
+    },
+    {
+      "key": "twitter.file",
+      "role": "file",
+      "text": "",
+      "value": "",
+      "bounds": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 0.0,
+        "height": 0.0
+      },
+      "visible": false,
+      "enabled": true,
+      "multiple": true,
+      "attributes": {
+        "accept": "image/jpeg,image/png,image/webp,image/*",
+        "multiple": "true",
+        "id": "file-input",
+        "data-testid": "fileInput"
+      }
+    },
+    {
+      "key": "twitter.upload_surface",
+      "role": "button",
+      "text": "Add photos or video",
+      "value": "",
+      "bounds": {
+        "x": 120.0,
+        "y": 300.0,
+        "width": 44.0,
+        "height": 36.0
+      },
+      "visible": true,
+      "enabled": true,
+      "attributes": {
+        "aria-label": "Add photos or video"
+      }
+    },
+    {
+      "key": "twitter.post",
+      "role": "button",
+      "text": "Post",
+      "value": "",
+      "bounds": {
+        "x": 560.0,
+        "y": 360.0,
+        "width": 96.0,
+        "height": 36.0
+      },
+      "visible": true,
+      "enabled": true,
+      "attributes": {
+        "type": "button",
+        "data-testid": "tweetButton"
+      }
+    },
+    {
+      "key": "twitter.profile_link",
+      "role": "link",
+      "text": "Profile",
+      "value": "",
+      "bounds": {
+        "x": 16.0,
+        "y": 420.0,
+        "width": 120.0,
+        "height": 48.0
+      },
+      "visible": true,
+      "enabled": true,
+      "attributes": {
+        "href": "/moko_local"
+      }
+    },
+    {
+      "key": "twitter.composer_avatar",
+      "role": null,
+      "text": "",
+      "value": "",
+      "bounds": {
+        "x": 140.0,
+        "y": 130.0,
+        "width": 40.0,
+        "height": 40.0
+      },
+      "visible": true,
+      "enabled": true,
+      "attributes": {
+        "data-testid": "UserAvatar-Container-moko_local"
+      }
+    }
   ],
   "storage": {},
   "page_state": {},
-  "viewport": {"width":1000.0,"height":700.0},
-  "window": {"screen_x":0.0,"screen_y":0.0,"outer_width":1000.0,"outer_height":780.0,"inner_width":1000.0,"inner_height":700.0,"device_pixel_ratio":2.0}
+  "viewport": {
+    "width": 1000.0,
+    "height": 700.0
+  },
+  "window": {
+    "screen_x": 0.0,
+    "screen_y": 0.0,
+    "outer_width": 1000.0,
+    "outer_height": 780.0,
+    "inner_width": 1000.0,
+    "inner_height": 700.0,
+    "device_pixel_ratio": 2.0
+  }
 }
