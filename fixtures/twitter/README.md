@@ -16,7 +16,7 @@ make fixture
 
 | `scenario` | 用途 |
 | --- | --- |
-| `normal` | 图片上传（先显示 450ms `role="progressbar"` 模拟处理进度，再显示预览）、正文与话题拼接 readback、复核、点击发帖与成功 toast |
+| `normal` | 图片上传（先显示 450ms `role="progressbar"` 模拟处理进度，再显示预览）、纯正文粘贴回读后逐个输入 `#` 与话题字符、等待 typeahead 候选弹窗并点选首个候选、提交前复核、复核、点击发帖与成功 toast |
 | `slow-load` | 模拟 x.com 慢加载：左侧发帖按钮隐藏约 4 秒后才出现，适配器先等按钮加载再点击打开弹窗，并等待弹窗连续两次稳定就绪后才写入 |
 | `text-only` | 页面显示纯文字提示横幅，无需选图；诊断工具选中后自动填入无手写话题的纯文本示例与 `MockTopics` |
 | `existing` | 编辑器已有其他文字，禁止覆盖并转人工 |
@@ -37,6 +37,7 @@ make fixture
 - 上传：`input[data-testid="fileInput"]`（隐藏 file input）与可见按钮 `button[data-testid="toolBarAttachmentButton"]`（点击触发原生文件选择对话框）。
 - 预览与进度：`div[data-testid="attachments"] img`、`div[data-testid="attachments"] [role="progressbar"]`（上传时先插入 `role="progressbar"`，450ms 后移除并追加预览图；渲染预览只替换 `img` 节点，不影响其他批次进度条）。
 
+- 话题自动补全：正文以光标处插入 `#` 后逐字符输入话题字符，弹出 `[role="listbox"]` 下 `div[role="option"]` 候选（无候选超时会安全补空格兜底，绝不删除原文）。
 - 提交：`[data-testid="tweetButton"]`（`role="button"`）。
 - 成功证据：`[data-testid="toast"]`（文本 `Your post was sent. View`），点击后隐藏编辑器。
 - 拦截守卫：非编辑器 `role="dialog"` 弹层、`[data-testid="loginButton"]`、验证码元素或 `[role="alert"]` 错误提示。

@@ -24,6 +24,9 @@
     .attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     .attachments img { width: 200px; height: 120px; object-fit: cover; border-radius: 12px; border: 1px solid #cfd9de; background: #e1e8ed; }
     .upload-progress { width: 200px; height: 120px; border-radius: 12px; border: 2px dashed #1d9bf0; background: #f0f8ff; }
+    .topic-listbox { margin-top: 8px; background: #fff; border: 1px solid #cfd9de; border-radius: 10px; box-shadow: 0 4px 14px rgba(0,0,0,.08); max-width: 360px; }
+    .topic-option { padding: 8px 12px; cursor: pointer; font-size: 15px; }
+    .topic-option:hover { background: #f0f8ff; }
     .scenario-note { margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; background: #eef7ff; color: #1d4ed8; font-size: 14px; }
     [hidden] { display: none !important; }
     .toolbar { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
@@ -62,6 +65,7 @@
       <div id="textOnlyNote" class="scenario-note" hidden>纯文字测试：本场景无需上传图片，直接验证正文与话题的发帖流程。</div>
       <div id="lengthErrorSlot"></div>
       <div id="attachments" data-testid="attachments" class="attachments"></div>
+      <div id="topicListbox" role="listbox" class="topic-listbox" hidden></div>
       <div class="toolbar">
         <div class="tools">
           <div><button id="uploadButton" type="button" data-testid="toolBarAttachmentButton" aria-label="Add photos or video">添加图片</button><input id="fileInput" data-testid="fileInput" type="file" multiple accept="image/jpeg,image/png,image/webp" style="display:none" /></div>
@@ -144,7 +148,62 @@
         }, 450);
       });
 
-      bodyEditor.addEventListener('input', updateCounter);
+      function currentHashtagQuery() {
+        const text = bodyEditor.innerText || '';
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0) {
+          const range = sel.getRangeAt(0);
+          if (bodyEditor.contains(range.endContainer)) {
+            const pre = document.createRange();
+            pre.selectNodeContents(bodyEditor);
+            pre.setStart(range.endContainer, 0);
+            pre.setEnd(range.endContainer, range.endOffset);
+            const beforeCaret = pre.toString();
+            const m = beforeCaret.match(/(?:^|\s)#([^\s#]*)$/);
+            return m ? m[1] : null;
+          }
+        }
+        const m = text.match(/(?:^|\s)#([^\s#]*)$/);
+        return m ? m[1] : null;
+      }
+
+      function hideTypeahead() {
+        const box = document.getElementById('topicListbox');
+        box.hidden = true;
+        box.innerHTML = '';
+      }
+
+      function updateTypeahead() {
+        const query = currentHashtagQuery();
+        const box = document.getElementById('topicListbox');
+        if (query === null || query === undefined) { hideTypeahead(); return; }
+        box.innerHTML = '';
+        const options = ['#' + query, '#' + query + 'More'].filter((v) => v !== '#');
+        options.forEach((label) => {
+          const item = document.createElement('div');
+          item.setAttribute('role', 'option');
+          item.className = 'topic-option';
+          item.textContent = label;
+          // 用 mousedown 完成选择（模拟真实 X typeahead），并阻止 blur 关闭弹窗
+          item.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            const sel = window.getSelection();
+            const text = bodyEditor.innerText || '';
+            const m = text.match(/(?:^|\s)#([^\s#]*)$/);
+            if (m) {
+              const idx = text.lastIndexOf('#');
+              bodyEditor.innerText = text.slice(0, idx) + label + ' ';
+            }
+            bodyEditor.focus();
+            hideTypeahead();
+            updateCounter();
+          });
+          box.appendChild(item);
+        });
+        box.hidden = options.length === 0;
+      }
+
+      bodyEditor.addEventListener('input', () => { updateCounter(); updateTypeahead(); });
 
       function showOverlay(text) {
         const host = document.getElementById('modalHost');
@@ -175,10 +234,12 @@
         }
         if (scenario === 'account-change') {
           profileLink.setAttribute('href', '/another_account');
+          hideTypeahead();
           composerDialog.hidden = true;
           showToast('Your post was sent. View');
           return;
         }
+        hideTypeahead();
         composerDialog.hidden = true;
         showToast('Your post was sent. View');
         document.body.dataset.mokoPublished = 'true';

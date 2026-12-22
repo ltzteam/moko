@@ -110,5 +110,16 @@
     ],
     "read": "text",
     "exclude": "[data-testid=\"toast\"], [data-testid=\"toast\"] *"
+  },
+  {
+    "key": "twitter.topic_candidate",
+    "selector": "div[role=\"listbox\"] [role=\"option\"], [data-testid=\"typeaheadItem\"]",
+    "attributes": [
+      "id",
+      "role",
+      "data-testid"
+    ],
+    "read": "text",
+    "exclude": "[aria-hidden=\"true\"], [inert]"
   }
 ]

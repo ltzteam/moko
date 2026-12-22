@@ -53,7 +53,7 @@ public sealed class TwitterAdapterTests
         var result = await new SerialRunner().RunAsync(adapter, browser, draft, CancellationToken.None);
 
         Assert.Equal(PublishTaskStatus.Succeeded, result.Status);
-        Assert.Equal("今天发布了新版本\n#Moko #效率", browser.Body);
+        Assert.Equal("今天发布了新版本 #Moko #效率", browser.Body.TrimEnd());
         Assert.Equal([browser.ImagePath], browser.Images);
         Assert.Contains(browser.Actions, a => a.Kind == ActionType.UploadFiles);
         var commits = browser.Actions.Where(a => a.Committing).ToList();
@@ -231,7 +231,7 @@ public sealed class TwitterAdapterTests
         {
             var elements = new List<ElementSnapshot>
             {
-                new() { Key = "twitter.body", Role = "textbox", Value = Body, Bounds = new Rect(100, 100, 500, 150), Visible = true, Enabled = true },
+                new() { Key = "twitter.body", Role = "textbox", Value = Body, Bounds = new Rect(100, 100, 500, 150), Visible = true, Enabled = true, Focused = true, CaretAtEnd = true },
                 new() { Key = "twitter.file", Role = "file", Bounds = new Rect(0, 0, 0, 0), Visible = false, Enabled = true, Multiple = true, Attributes = new Dictionary<string, string> { ["accept"] = "image/jpeg,image/png,image/webp", ["id"] = "file-input" } },
                 new() { Key = "twitter.upload_surface", Role = "button", Text = "添加图片", Bounds = new Rect(100, 300, 100, 36), Visible = true, Enabled = true, Attributes = new Dictionary<string, string> { ["data-testid"] = "toolBarAttachmentButton" } },
                 new() { Key = "twitter.post", Role = "button", Text = "发帖", Bounds = new Rect(500, 400, 90, 36), Visible = true, Enabled = true },
@@ -279,6 +279,9 @@ public sealed class TwitterAdapterTests
                 case ActionType.PasteText:
                     Body = action.Text ?? "";
                     break;
+                case ActionType.InsertText:
+                    Body += action.Text ?? "";
+                    break;
                 case ActionType.Click when action.Target?.StartsWith("twitter.post", StringComparison.Ordinal) == true:
                     ScenarioAfterPost();
                     break;
@@ -320,7 +323,7 @@ public sealed class TwitterBrowserExecutorTests
         var result = await new SerialRunner().RunAsync(adapter, executor, draft, CancellationToken.None);
 
         Assert.True(result.Status == PublishTaskStatus.Succeeded, $"{result.Status}: {result.Message}");
-        Assert.Equal("通过执行器发推\n#Moko", transport.Body);
+        Assert.Equal("通过执行器发推 #Moko", transport.Body.TrimEnd());
         Assert.True(transport.Posted);
         Assert.True(input.ActivatedChrome);
     }
@@ -336,10 +339,15 @@ public sealed class TwitterBrowserExecutorTests
         {
             var elements = new List<ElementSnapshot>
             {
-                new() { Key = "twitter.body", Role = "textbox", Value = Body, Text = Body, Bounds = new Rect(100, 100, 500, 150), Visible = true, Enabled = true, Focused = BodyFocused },
+                new() { Key = "twitter.body", Role = "textbox", Value = Body, Text = Body, Bounds = new Rect(100, 100, 500, 150), Visible = true, Enabled = true, Focused = BodyFocused, CaretAtEnd = BodyFocused },
                 new() { Key = "twitter.post", Role = "button", Text = "发帖", Bounds = new Rect(500, 300, 90, 36), Visible = true, Enabled = true },
                 new() { Key = "twitter.profile_link", Role = "link", Text = "@moko_local", Bounds = new Rect(20, 420, 150, 40), Visible = true, Enabled = true, Attributes = new Dictionary<string, string> { ["href"] = "/moko_local" } },
             };
+            var lastHash = Body.LastIndexOf('#');
+            if (!Posted && lastHash > Body.LastIndexOf(' ') && lastHash >= 0)
+            {
+                elements.Add(new ElementSnapshot { Key = "twitter.topic_candidate", Role = "option", Text = "#Moko", Bounds = new Rect(120, 260, 200, 36), Visible = true, Enabled = true });
+            }
             if (Posted)
             {
                 elements.Add(new ElementSnapshot { Key = "twitter.toast", Text = "Your post was sent. View", Bounds = new Rect(300, 10, 260, 40), Visible = true, Enabled = true });
@@ -368,16 +376,38 @@ public sealed class TwitterBrowserExecutorTests
         public void MoveTo(ScreenPoint point)
         {
             // MoveTo 目标由点击坐标与元素矩形判断：body 区域 x∈[100,600], y∈[100,250]。
+            var isCandidate = point.X >= 120 && point.X <= 320 && point.Y >= 260 && point.Y <= 296;
             var isBody = point.X >= 100 && point.X <= 600 && point.Y >= 100 && point.Y <= 250;
-            _target = isBody ? "twitter.body" : "twitter.post";
+            _target = isCandidate ? "twitter.topic_candidate" : isBody ? "twitter.body" : "twitter.post";
             if (isBody) transport.BodyFocused = true;
         }
         public void Click(ScreenPoint point) => MoveTo(point);
-        public void ClickCurrent() { if (_target == "twitter.post") transport.Posted = true; }
+        public void ClickCurrent()
+        {
+            if (_target == "twitter.post") transport.Posted = true;
+            if (_target == "twitter.topic_candidate")
+            {
+                var idx = transport.Body.LastIndexOf('#');
+                if (idx >= 0) transport.Body = transport.Body[..idx] + "#Moko ";
+            }
+        }
         public void TypeText(string text) { }
         public void KeyPress(string key) { }
-        public void SelectAll() { }
-        public void PasteText(string text) { transport.Body = text; }
+        private bool _selectAllPending;
+        public void SelectAll() => _selectAllPending = true;
+        public void PasteText(string text)
+        {
+            if (_selectAllPending || transport.Body.Length == 0)
+            {
+                transport.Body = text;
+            }
+            else
+            {
+                // InsertText 在光标处插入（模拟点击/输入后光标位于末尾）
+                transport.Body = transport.Body + text;
+            }
+            _selectAllPending = false;
+        }
         public void RestoreClipboardAfterPaste() { }
         public void Scroll(int deltaY) { }
         public void SelectFiles(IReadOnlyList<string> paths) { }
