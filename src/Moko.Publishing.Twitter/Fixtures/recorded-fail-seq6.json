@@ -1,0 +1,200 @@
+{
+  "url": "https://x.com/compose/post",
+  "title": "(5) Home / X",
+  "captured_at": "2026-12-22T16:36:06.007+00:00",
+  "elements": [
+    {
+      "key": "twitter.profile_link",
+      "role": "link",
+      "text": "Profile",
+      "bounds": {
+        "x": 108,
+        "y": 698.75,
+        "width": 259,
+        "height": 58.25
+      },
+      "visible": true,
+      "enabled": true,
+      "value": "Profile",
+      "attributes": {
+        "href": "/moko_local"
+      },
+      "focused": false,
+      "caret_at_end": false,
+      "safe": true
+    },
+    {
+      "key": "twitter.open_composer",
+      "role": "link",
+      "text": "Post",
+      "bounds": {
+        "x": 108,
+        "y": 835.25,
+        "width": 233.09375,
+        "height": 52
+      },
+      "visible": true,
+      "enabled": true,
+      "value": "Post",
+      "attributes": {
+        "role": "link",
+        "href": "/moko_local",
+        "aria-label": "Post",
+        "data-testid": "SideNav_NewTweet_Button"
+      },
+      "focused": false,
+      "caret_at_end": false,
+      "safe": true
+    },
+    {
+      "key": "twitter.guard_dialog",
+      "role": "dialog",
+      "bounds": {
+        "x": 463.9976806640625,
+        "y": 50.3984375,
+        "width": 552.004638671875,
+        "height": 0
+      },
+      "visible": false,
+      "enabled": true,
+      "value": "",
+      "attributes": {},
+      "focused": false,
+      "caret_at_end": false,
+      "safe": true
+    }
+  ],
+  "page_state": {
+    "published": false,
+    "submission_succeeded": false,
+    "dialog_text": "",
+    "error": "",
+    "challenge": false
+  },
+  "viewport": {
+    "width": 1480,
+    "height": 1008
+  },
+  "window": {
+    "screen_x": -514,
+    "screen_y": -1415,
+    "outer_width": 1480,
+    "outer_height": 1095,
+    "inner_width": 1480,
+    "inner_height": 1008,
+    "device_pixel_ratio": 2
+  },
+  "query": {
+    "tab_id": 140306291,
+    "selectors": [
+      {
+        "key": "twitter.body",
+        "selector": "[role=\"dialog\"] [data-testid=\"tweetTextarea_0\"]",
+        "attributes": [
+          "contenteditable",
+          "aria-label"
+        ],
+        "exclude": "[aria-hidden=\"true\"], [inert]",
+        "read": "paragraphs"
+      },
+      {
+        "key": "twitter.file",
+        "selector": "[role=\"dialog\"] input[data-testid=\"fileInput\"], [role=\"dialog\"] input[type=\"file\"][accept*=\"image\"]",
+        "attributes": [
+          "accept",
+          "multiple",
+          "id",
+          "disabled",
+          "data-testid"
+        ],
+        "read": "value"
+      },
+      {
+        "key": "twitter.upload_surface",
+        "selector": "[role=\"dialog\"] button[data-testid=\"toolBarAttachmentButton\"], [role=\"dialog\"] button:has(+ input[data-testid=\"fileInput\"]), [role=\"dialog\"] button[aria-label=\"Add photos or video\"]",
+        "attributes": [
+          "for",
+          "aria-label",
+          "data-testid"
+        ],
+        "read": "text"
+      },
+      {
+        "key": "twitter.preview",
+        "selector": "[role=\"dialog\"] [data-testid=\"attachments\"] img",
+        "attributes": [
+          "alt"
+        ],
+        "read": "text"
+      },
+      {
+        "key": "twitter.upload_loading",
+        "selector": "[role=\"dialog\"] div[data-testid=\"attachments\"] [role=\"progressbar\"]",
+        "attributes": [],
+        "read": "text"
+      },
+      {
+        "key": "twitter.post",
+        "selector": "[role=\"dialog\"] [data-testid=\"tweetButton\"], [role=\"dialog\"] [data-testid=\"tweetButtonInline\"]",
+        "attributes": [
+          "type",
+          "aria-disabled",
+          "disabled",
+          "data-testid"
+        ],
+        "exclude": ":disabled, [aria-disabled=\"true\"], [inert], [aria-hidden=\"true\"]",
+        "read": "text"
+      },
+      {
+        "key": "twitter.toast",
+        "selector": "[data-testid=\"toast\"]",
+        "attributes": [],
+        "read": "text"
+      },
+      {
+        "key": "twitter.profile_link",
+        "selector": "a[data-testid=\"AppTabBar_Profile_Link\"]",
+        "attributes": [
+          "href"
+        ],
+        "read": "text"
+      },
+      {
+        "key": "twitter.open_composer",
+        "selector": "[data-testid=\"SideNav_NewTweet_Button\"]",
+        "attributes": [
+          "role",
+          "href",
+          "aria-label",
+          "data-testid"
+        ],
+        "read": "text"
+      },
+      {
+        "key": "twitter.guard_dialog",
+        "selector": "[role=\"dialog\"][aria-modal=\"true\"]:not(:has([data-testid=\"tweetTextarea_0\"])), dialog[open]:not(:has([data-testid=\"tweetTextarea_0\"]))",
+        "attributes": [
+          "aria-label"
+        ],
+        "read": "text"
+      },
+      {
+        "key": "twitter.guard",
+        "selector": "[id*=\"captcha\"], [class*=\"captcha\"], [data-testid=\"loginButton\"], [data-testid=\"signupButton\"]",
+        "attributes": [],
+        "read": "text"
+      },
+      {
+        "key": "twitter.composer_avatar",
+        "selector": "[role=\"dialog\"] [data-testid^=\"UserAvatar-Container-\"]",
+        "attributes": [
+          "data-testid"
+        ],
+        "read": "text"
+      }
+    ],
+    "storage_keys": []
+  },
+  "tab_id": 140306291,
+  "storage": {}
+}

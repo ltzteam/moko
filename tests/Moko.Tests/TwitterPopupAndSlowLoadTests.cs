@@ -242,7 +242,7 @@ public sealed class TwitterSidebarEntryTests
         Assert.Contains("登录", login.Message, StringComparison.Ordinal);
 
         var challengeObs = HomeWithoutModalObservation();
-        challengeObs.PageState["challenge"] = JsonValue.Create(true);
+        challengeObs.Elements.Add(new ElementSnapshot { Key = "twitter.guard_dialog", Role = "dialog", Text = "安全验证 Verify you are human", Visible = true, Enabled = true, Bounds = new Rect(200, 200, 400, 200) });
         var challenge = adapter.Next(initial, challengeObs);
         Assert.Equal(DecisionType.NeedsHuman, challenge.Type);
         Assert.Contains("安全验证", challenge.Message, StringComparison.Ordinal);
@@ -254,7 +254,7 @@ public sealed class TwitterSidebarEntryTests
         Assert.Contains("放弃", dialog.Message, StringComparison.Ordinal);
 
         var errorObs = HomeWithoutModalObservation();
-        errorObs.PageState["error"] = JsonValue.Create("Something went wrong. Try reloading.");
+        errorObs.Elements.Add(new ElementSnapshot { Key = "twitter.guard_error", Role = "alert", Text = "Something went wrong. Try reloading.", Visible = true, Enabled = true, Bounds = new Rect(100, 10, 400, 40) });
         var error = adapter.Next(initial, errorObs);
         Assert.Equal(DecisionType.NeedsHuman, error.Type);
         Assert.Contains("Something went wrong", error.Message, StringComparison.Ordinal);

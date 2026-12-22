@@ -354,29 +354,34 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
 
     private static string? GuardReason(Observation observation)
     {
+        // 只依据随 ObservationQuery 下发的 selectors.json 查询快照（由 content.js 按请求选择器实时生成），
+        // 不读 page_state.dialog_text / challenge / error —— 这些字段由页面内旧版 content.js 计算，
+        // 在 SPA 切换（点 Post 不重载文档）的已打开标签里可能仍是历史版本脚本。
         if (IsLoginUrl(observation.Url)) return $"页面跳转到登录页（{Snippet(observation.Url)}），请在 Chrome 登录 Twitter 后重试";
-        if (observation.PageState.GetValueOrDefault("challenge")?.GetValue<bool>() == true)
-        {
-            return "页面出现安全验证或验证码挑战，已停止自动化，请人工完成验证后重试";
-        }
-        var error = observation.PageState.GetValueOrDefault("error")?.GetValue<string>();
-        if (!string.IsNullOrWhiteSpace(error) && !IsSuccessText(error))
-        {
-            return $"页面出现可见错误提示：{Snippet(error)}，已停止";
-        }
-        if (observation.PageState.GetValueOrDefault("dialog_text")?.GetValue<string>() is { } dialogText && !string.IsNullOrWhiteSpace(dialogText))
-        {
-            return $"页面出现非撰写弹窗的对话框：{Snippet(dialogText)}，已停止";
-        }
-        var nonEmptyGuardDialogs = SafeNodes(observation, "twitter.guard_dialog", true)
+
+        var nonEmptyModals = SafeNodes(observation, "twitter.guard_dialog", true)
             .Where(node => !string.IsNullOrWhiteSpace(node.Text)).ToArray();
-        if (nonEmptyGuardDialogs.Length > 0)
+        if (nonEmptyModals.Length > 0)
         {
-            return $"页面出现非撰写弹窗的对话框：{Snippet(nonEmptyGuardDialogs[0].Text)}，已停止";
+            var text = nonEmptyModals[0].Text ?? "";
+            return ChallengePattern().IsMatch(text)
+                ? $"页面出现安全验证或验证码挑战：{Snippet(text)}，请人工完成验证后重试"
+                : $"页面出现非撰写弹窗的对话框：{Snippet(text)}，已停止";
         }
+
+        var errors = SafeNodes(observation, "twitter.guard_error", true)
+            .Where(node => !string.IsNullOrWhiteSpace(node.Text) && !IsSuccessText(node.Text)).ToArray();
+        if (errors.Length > 0)
+        {
+            return $"页面出现可见错误提示：{Snippet(errors[0].Text)}，已停止";
+        }
+
         if (SafeNodes(observation, "twitter.guard", true) is { Count: > 0 } guards)
         {
-            return $"页面出现登录或验证入口元素：{Snippet(guards[0].Text)}，已停止";
+            var text = guards[0].Text ?? "";
+            return ChallengePattern().IsMatch(text)
+                ? $"页面出现安全验证或验证码挑战：{Snippet(text)}，请人工完成验证后重试"
+                : $"页面出现登录或验证入口元素：{Snippet(text)}，已停止";
         }
         return null;
     }
@@ -513,4 +518,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
 
     [GeneratedRegex(@"^[A-Za-z0-9_]{1,15}$")]
     private static partial Regex HandlePattern();
+
+    [GeneratedRegex("验证码|安全验证|captcha|verify your|unusual activity", RegexOptions.IgnoreCase)]
+    private static partial Regex ChallengePattern();
 }
