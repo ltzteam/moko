@@ -121,5 +121,11 @@
     ],
     "read": "text",
     "exclude": "[aria-hidden=\"true\"], [inert]"
+  },
+  {
+    "key": "twitter.dropdown_backdrop",
+    "selector": "div:has(+ [role=\"listbox\"])",
+    "attributes": [],
+    "read": "text"
   }
 ]
