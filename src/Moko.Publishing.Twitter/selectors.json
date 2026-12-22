@@ -100,5 +100,15 @@
       "data-testid"
     ],
     "read": "text"
+  },
+  {
+    "key": "twitter.guard_error",
+    "selector": "[role=\"alert\"]",
+    "attributes": [
+      "data-testid",
+      "aria-label"
+    ],
+    "read": "text",
+    "exclude": "[data-testid=\"toast\"], [data-testid=\"toast\"] *"
   }
 ]
