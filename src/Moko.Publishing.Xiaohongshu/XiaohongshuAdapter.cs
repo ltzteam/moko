@@ -401,26 +401,30 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter
             }
             return Human(state, "无法确认正文末尾光标");
         }
-        if (editor.CaretBounds is { } caret && double.IsFinite(caret.Y) && double.IsFinite(caret.Height))
+        var caretScrollCount = Number(state, "caret_scroll_count");
+        double? caretBottom = null;
+        if (editor.CaretBounds is { } caret && double.IsFinite(caret.Y) && double.IsFinite(caret.Height) && caret.Height > 0)
         {
-            var caretBottom = caret.Y + caret.Height;
+            caretBottom = caret.Y + caret.Height;
             var caretVisible = caretBottom > 0 && caret.Y < window.InnerHeight;
-            var caretScrollCount = Number(state, "caret_scroll_count");
             if (!caretVisible && caretScrollCount > 0) return Human(state, "正文末尾光标仍不在可视区域");
-            if (caretScrollCount == 0 && (caret.Y < window.InnerHeight * 0.15 || caretBottom > window.InnerHeight * 0.6))
-            {
-                state.Data["caret_scroll_count"] = 1;
-                var delta = caretBottom - window.InnerHeight * 0.45;
-                return Act(state, "topic_start", new BrowserAction { Kind = ActionType.Scroll, Target = "xhs.body", DeltaY = delta });
-            }
+        }
+        // 没有光标矩形时也要滚动长正文，避免扩展数据缺省导致话题始终留在屏幕底部。
+        var tailPosition = caretBottom ?? bodyEnd;
+        if (caretScrollCount == 0 && (tailPosition < window.InnerHeight * 0.1 || tailPosition > window.InnerHeight * 0.5))
+        {
+            state.Data["caret_scroll_count"] = 1;
+            var delta = tailPosition - window.InnerHeight * 0.45;
+            return Act(state, "topic_start", new BrowserAction { Kind = ActionType.Scroll, Target = "xhs.body", DeltaY = delta });
         }
         var value = editor.Value ?? "";
         var firstTopic = Number(state, "tag_index") == 0;
-        var separatorReady = firstTopic ? value.EndsWith('\n') : value.Length > 0 && char.IsWhiteSpace(value[^1]);
+        var separatorReady = firstTopic ? value.EndsWith("\n\n", StringComparison.Ordinal) : value.Length > 0 && char.IsWhiteSpace(value[^1]);
         if (!separatorReady)
         {
-            if (Number(state, "enter_count") > 0) return Human(state, firstTopic ? "正文与首个话题之间的换行未写入" : "话题之间的分隔空格未写入");
-            state.Data["enter_count"] = 1;
+            var separatorCount = Number(state, "enter_count");
+            if (separatorCount >= (firstTopic ? 2UL : 1UL)) return Human(state, firstTopic ? "正文与首个话题之间的空行未写入" : "话题之间的分隔空格未写入");
+            state.Data["enter_count"] = separatorCount + 1;
             return Act(state, "topic_start", firstTopic
                 ? new BrowserAction { Kind = ActionType.KeyPress, Key = "Enter" }
                 : new BrowserAction { Kind = ActionType.InsertText, Text = " " });

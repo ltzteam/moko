@@ -363,8 +363,11 @@ public sealed class XiaohongshuAdapterTests
         editor.Focused = true;
         editor.CaretAtEnd = true;
         var secondTopic = adapter.Next(decision.State, page);
-        Assert.Equal("topic_input", secondTopic.State.Step);
-        Assert.Equal(ActionType.Wait, secondTopic.Action!.Kind);
+        Assert.Equal(ActionType.Scroll, secondTopic.Action!.Kind);
+        Assert.Equal("xhs.body", secondTopic.Action.Target);
+        var secondInput = adapter.Next(secondTopic.State, page);
+        Assert.Equal("topic_input", secondInput.State.Step);
+        Assert.Equal(ActionType.Wait, secondInput.Action!.Kind);
     }
 
     [Fact]
@@ -620,6 +623,7 @@ public sealed class XiaohongshuAdapterTests
     {
         var adapter = new XiaohongshuAdapter();
         var state = adapter.InitialState(Draft() with { Tags = ["共创"] }) with { Step = "topic_start" };
+        state.Data["caret_scroll_count"] = 1;
         var page = Editor() with
         {
             Window = new BrowserWindowMetrics(0, 0, 800, 887, 800, 787, 2),
@@ -636,13 +640,18 @@ public sealed class XiaohongshuAdapterTests
         Assert.Equal("Enter", decision.Action.Key);
         var newlineAdded = page.DeepCopy();
         newlineAdded.Elements.Single(element => element.Key == "xhs.body").Value = "测试正文\n";
-        var readyForTopic = adapter.Next(decision.State, newlineAdded);
+        var secondNewline = adapter.Next(decision.State, newlineAdded);
+        Assert.Equal(ActionType.KeyPress, secondNewline.Action!.Kind);
+        Assert.Equal("Enter", secondNewline.Action.Key);
+        var blankLineAdded = page.DeepCopy();
+        blankLineAdded.Elements.Single(element => element.Key == "xhs.body").Value = "测试正文\n\n";
+        var readyForTopic = adapter.Next(secondNewline.State, blankLineAdded);
         Assert.Equal("topic_input", readyForTopic.State.Step);
         Assert.Equal(ActionType.Wait, readyForTopic.Action!.Kind);
     }
 
     [Fact]
-    public void Caret_at_end_does_not_scroll_when_body_border_extends_below_viewport()
+    public void Body_border_extension_allows_one_fallback_scroll_without_retry_loop()
     {
         var adapter = new XiaohongshuAdapter();
         var state = adapter.InitialState(Draft() with { Tags = ["共创"] }) with { Step = "topic_start" };
@@ -654,18 +663,43 @@ public sealed class XiaohongshuAdapterTests
         };
         var editor = page.Elements.Single(element => element.Key == "xhs.body");
         editor.Bounds = new Rect(390.5, 320, 632, 468);
-        editor.Value = "测试正文\n";
+        editor.Value = "测试正文\n\n";
         editor.Focused = true;
         editor.CaretAtEnd = true;
 
         var decision = adapter.Next(state, page);
 
-        Assert.Equal(ActionType.Wait, decision.Action!.Kind);
-        Assert.Equal("topic_input", decision.State.Step);
+        Assert.Equal(ActionType.Scroll, decision.Action!.Kind);
+        Assert.Equal(1, decision.State.Data["caret_scroll_count"]!.GetValue<int>());
         Assert.Equal(0, decision.State.Data["end_scroll_count"]!.GetValue<int>());
-        var input = adapter.Next(decision.State, page);
+        var ready = adapter.Next(decision.State, page);
+        Assert.Equal("topic_input", ready.State.Step);
+        var input = adapter.Next(ready.State, page);
         Assert.Equal(ActionType.InsertText, input.Action!.Kind);
         Assert.Equal("#共创", input.Action.Text);
+    }
+
+    [Fact]
+    public void Missing_caret_bounds_still_scrolls_the_long_body_tail_up()
+    {
+        var adapter = new XiaohongshuAdapter();
+        var state = adapter.InitialState(Draft() with { Tags = ["共创"] }) with { Step = "topic_start" };
+        var page = Editor() with
+        {
+            Window = new BrowserWindowMetrics(0, 0, 800, 887, 800, 787, 2),
+        };
+        var editor = page.Elements.Single(element => element.Key == "xhs.body");
+        editor.Bounds = new Rect(390.5, 320, 632, 442);
+        editor.Value = "测试正文";
+        editor.Focused = true;
+        editor.CaretAtEnd = true;
+        editor.CaretBounds = null;
+
+        var decision = adapter.Next(state, page);
+
+        Assert.Equal(ActionType.Scroll, decision.Action!.Kind);
+        Assert.Equal("xhs.body", decision.Action.Target);
+        Assert.True(decision.Action.DeltaY > 300);
     }
 
     [Fact]
@@ -717,6 +751,27 @@ public sealed class XiaohongshuAdapterTests
     }
 
     [Fact]
+    public void Zero_caret_rectangle_is_unavailable_not_offscreen()
+    {
+        var adapter = new XiaohongshuAdapter();
+        var state = adapter.InitialState(Draft() with { Tags = ["共创"] }) with { Step = "topic_start" };
+        state.Data["caret_scroll_count"] = 1;
+        state.Data["enter_count"] = 1;
+        var page = Editor();
+        var editor = page.Elements.Single(element => element.Key == "xhs.body");
+        editor.Bounds = new Rect(245.5, -85, 632, 442);
+        editor.Value = "测试正文\n";
+        editor.Focused = true;
+        editor.CaretAtEnd = true;
+        editor.CaretBounds = new Rect(0, 0, 0, 0);
+
+        var decision = adapter.Next(state, page);
+
+        Assert.Equal(ActionType.KeyPress, decision.Action!.Kind);
+        Assert.Equal("Enter", decision.Action.Key);
+    }
+
+    [Fact]
     public void Topics_scroll_body_end_into_view_instead_of_repeated_arrow_keys()
     {
         var adapter = new XiaohongshuAdapter();
@@ -749,6 +804,7 @@ public sealed class XiaohongshuAdapterTests
         editor = atEnd.Elements.Single(element => element.Key == "xhs.body");
         editor.CaretAtEnd = true;
         editor.Value = "测试正文";
+        endKey.State.Data["caret_scroll_count"] = 1;
         var newline = adapter.Next(endKey.State, atEnd);
         Assert.Equal(ActionType.KeyPress, newline.Action!.Kind);
         Assert.Equal("Enter", newline.Action.Key);

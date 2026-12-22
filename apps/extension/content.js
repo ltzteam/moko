@@ -55,6 +55,7 @@ function caretBounds(element) {
   range.setStart(caret.endContainer, caret.endOffset);
   range.setEnd(caret.endContainer, caret.endOffset);
   const rect = range.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return null;
   return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
 }
 

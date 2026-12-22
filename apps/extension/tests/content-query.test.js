@@ -141,6 +141,7 @@ test('contenteditable observation includes the actual caret bounds', () => {
   };
   caret.endContainer = body;
   let listener;
+  let caretRect = { x: 253, y: 762, width: 0, height: 21 };
   const document = {
     activeElement: body,
     body: { dataset: {} },
@@ -150,7 +151,7 @@ test('contenteditable observation includes the actual caret bounds', () => {
       return {
         selectNodeContents() {}, setStart() {}, setEnd() {},
         toString() { return ''; },
-        getBoundingClientRect() { return { x: 253, y: 762, width: 0, height: 21 }; },
+        getBoundingClientRect() { return caretRect; },
       };
     },
   };
@@ -175,6 +176,13 @@ test('contenteditable observation includes the actual caret bounds', () => {
   assert.equal(element.caret_at_end, true);
   assert.equal(element.caret_bounds.y, 762);
   assert.equal(element.caret_bounds.height, 21);
+
+  caretRect = { x: 0, y: 0, width: 0, height: 0 };
+  listener({
+    type: 'moko.observe', request_id: 'empty-caret-bounds',
+    query: { selectors: [{ key: 'xhs.body', selector: '.body', read: 'paragraphs' }] },
+  }, null, (value) => { response = value; });
+  assert.equal(response.observation.elements[0].caret_bounds, null);
 });
 
 test('declarative query reads only requested fields and storage keys', () => {

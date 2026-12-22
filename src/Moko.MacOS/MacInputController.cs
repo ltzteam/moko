@@ -159,9 +159,32 @@ public sealed class MacInputController : IInputController
     public void Scroll(int deltaY)
     {
         EnsureChromeFrontmost();
-        var scroll = CGEventCreateScrollWheelEvent(IntPtr.Zero, 0, 1, deltaY);
-        try { CGEventPost(0, scroll); } finally { CFRelease(scroll); }
+        foreach (var step in SplitScrollDelta(deltaY))
+        {
+            var scroll = CGEventCreateScrollWheelEvent(IntPtr.Zero, 0, 1, ToNativeWheelDelta(step));
+            try { CGEventPost(0, scroll); } finally { CFRelease(scroll); }
+            Thread.Sleep(16);
+        }
     }
+
+    internal static IReadOnlyList<int> SplitScrollDelta(int deltaY)
+    {
+        if (deltaY == 0) return [];
+        const int count = 24;
+        var result = new List<int>(count);
+        var previous = 0;
+        for (var index = 1; index <= count; index++)
+        {
+            var next = (int)Math.Round((double)deltaY * index / count);
+            var step = next - previous;
+            previous = next;
+            if (step != 0) result.Add(step);
+        }
+        return result;
+    }
+
+    // CGEvent 的 wheel1 与页面 scrollY 的增长方向相反。
+    internal static int ToNativeWheelDelta(int deltaY) => checked(-deltaY);
 
     public void SelectFiles(IReadOnlyList<string> paths)
     {
