@@ -82,12 +82,10 @@ public sealed class TwitterAdapterTests
     {
         var adapter = new TwitterAdapter();
         var browser = new SimulatedTwitterBrowser();
-        var initial = adapter.InitialState(Draft(browser)) with { Step = "await_editor" };
+        var initial = adapter.InitialState(Draft(browser)) with { Step = "preflight" };
 
         browser.Body = "别人写的草稿";
-        var existing = adapter.Next(initial, browser.Observe());
-        Assert.Equal(DecisionType.Act, existing.Type); // await_editor 只确认编辑器就绪
-        Assert.Equal(DecisionType.NeedsHuman, adapter.Next(existing.State, browser.Observe()).Type);
+        Assert.Equal(DecisionType.NeedsHuman, adapter.Next(initial, browser.Observe()).Type);
 
         var clean = new SimulatedTwitterBrowser { Url = "https://x.com/login" };
         Assert.Equal(DecisionType.NeedsHuman, adapter.Next(initial, clean.Observe()).Type);

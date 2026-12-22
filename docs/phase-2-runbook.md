@@ -44,7 +44,7 @@ make fixture
 
 ## Twitter 本地 Mock
 
-同一 `make fixture` 服务还提供 `http://localhost:8765/fixtures/twitter/?scenario=normal`。在“发布 → 诊断工具”中选择“Twitter 本地 Mock”，可留空图片测试纯文字发布（最多 4 张图片、280 加权字符）。支持 `normal`、`existing`、`login`、`captcha`、`upload-mismatch`、`account-change`、`no-success`、`error-dialog`、`length-error` 场景，详见 `fixtures/twitter/README.md`。其中 `no-success` 需等待状态机确认超时（约 60 秒）后转人工核对，不会误报成功。真实 `x.com` 页面 selectors 与真实 Twitter 账号发布需单独手动验收。
+同一 `make fixture` 服务还提供 `http://localhost:8765/fixtures/twitter/?scenario=normal`。在“发布 → 诊断工具”中选择“Twitter 本地 Mock”，可留空图片测试纯文字发布（最多 4 张图片、280 加权字符）。支持 `normal`、`text-only`、`slow-load`（慢加载弹窗延迟出现）、`existing`、`login`、`captcha`、`upload-mismatch`、`account-change`、`no-success`、`error-dialog`、`length-error` 场景，详见 `fixtures/twitter/README.md`。其中 `slow-load` 模拟慢加载弹窗延迟约 4 秒出现（撰写弹窗未稳定前不会写入，选择器 scoped 在弹窗内不会误碰背景内联撰写框）；`no-success` 为兼容慢网络图片上传默认确认超时约 3 分钟，超时后转人工核对且不会自动重试或误报成功。真实 `x.com` 页面 selectors 与真实 Twitter 账号发布需单独手动验收。
 
 ## 验收记录
 
