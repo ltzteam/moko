@@ -2,45 +2,67 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Moko.Desktop.Views.SettingsView">
   <ScrollViewer Padding="32">
-    <StackPanel Spacing="22">
+    <StackPanel MaxWidth="1080" HorizontalAlignment="Center" Spacing="22">
       <StackPanel Spacing="5">
         <TextBlock Text="设置" Classes="h1" />
-        <TextBlock Text="管理共创模型与本地发布组件。密钥和创作数据都留在你的设备上。" Classes="secondary" />
+        <TextBlock Text="管理共创模型与本地发布组件。密钥和创作数据都留在你的设备上。" Classes="secondary" TextWrapping="Wrap" />
       </StackPanel>
       <Grid ColumnDefinitions="*,18,*">
         <Border Classes="card" Padding="24">
           <StackPanel Spacing="16">
-            <Border Width="42" Height="42" CornerRadius="13" Background="{StaticResource SelectedBrush}">
-              <TextBlock Text="AI" Foreground="{StaticResource ForestBrush}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <StackPanel Spacing="6">
-              <TextBlock Text="Claude 共创" Classes="h2" />
-              <TextBlock Text="默认模型为 claude-opus-5-5。只有你主动发送的对话和附件才会传给 Anthropic；发布过程不调用模型。" Classes="secondary" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Left">
+              <Border Width="42" Height="42" CornerRadius="11" Background="{StaticResource SelectedBrush}" HorizontalAlignment="Left">
+                <TextBlock Text="AI" Foreground="{StaticResource ForestBrush}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <StackPanel Spacing="4" VerticalAlignment="Center">
+                <TextBlock Text="Claude 共创" Classes="h2" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Ellipse Width="8" Height="8" Fill="{Binding ModelIndicatorBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding ModelStatusBadge}" Classes="caption" VerticalAlignment="Center" />
+                </StackPanel>
+              </StackPanel>
             </StackPanel>
-            <TextBox Text="{Binding ApiKey}" Watermark="输入 Claude API Key" UseFloatingWatermark="False" PasswordChar="•" />
+            <TextBlock Text="默认模型为 claude-opus-5-5。只有你主动发送的对话和附件才会传给 Anthropic；发布过程不调用模型。" Classes="secondary" TextWrapping="Wrap" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox x:Name="ApiKeyInput" Text="{Binding ApiKey}" Watermark="输入 Claude API Key" PasswordChar="•" />
+              <ToggleButton x:Name="RevealKeyToggle" Grid.Column="1" Content="显示" Classes="small" Margin="8,0,0,0" Checked="RevealKey_Changed" Unchecked="RevealKey_Changed" ToolTip.Tip="显示或隐藏输入的密钥" />
+            </Grid>
             <WrapPanel>
               <Button Content="保存到 Keychain" Classes="primary" Command="{Binding SaveKeyCommand}" Margin="0,0,8,8" />
               <Button Content="删除密钥" Command="{Binding ClearKeyCommand}" Margin="0,0,8,8" />
               <Button Content="重新检查" Command="{Binding RefreshCommand}" Margin="0,0,0,8" />
             </WrapPanel>
+            <Border Classes="status neutral" Classes.success="{Binding KeyFeedbackIsSuccess}" Classes.error="{Binding KeyFeedbackIsError}" Padding="12" IsVisible="{Binding HasKeyFeedback}">
+              <TextBlock Text="{Binding KeyFeedback}" Classes="status-text" FontSize="12" TextWrapping="Wrap" />
+            </Border>
             <Border Classes="paper" Padding="12">
               <TextBlock Text="{Binding ModelStatus}" Classes="secondary" TextWrapping="Wrap" />
             </Border>
           </StackPanel>
         </Border>
+
         <Border Grid.Column="2" Classes="card" Padding="24">
           <StackPanel Spacing="16">
-            <Border Width="42" Height="42" CornerRadius="13" Background="{StaticResource SuccessBackgroundBrush}">
-              <Ellipse Width="14" Height="14" Fill="{StaticResource BrightBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <StackPanel Spacing="6">
-              <TextBlock Text="发布浏览器" Classes="h2" />
-              <TextBlock Text="复用当前 Chrome 默认 Profile。扩展只读观察页面，应用通过 macOS 输入执行发布；不使用 CDP 或 DOM 写入。" Classes="secondary" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Left">
+              <Border Width="42" Height="42" CornerRadius="11" Background="{StaticResource PaperBrush}" HorizontalAlignment="Left">
+                <Ellipse Width="14" Height="14" Fill="{Binding BrowserIndicatorBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <StackPanel Spacing="4" VerticalAlignment="Center">
+                <TextBlock Text="发布浏览器" Classes="h2" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Ellipse Width="8" Height="8" Fill="{Binding BrowserIndicatorBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding BrowserStatusBadge}" Classes="caption" VerticalAlignment="Center" />
+                </StackPanel>
+              </StackPanel>
             </StackPanel>
+            <TextBlock Text="复用当前 Chrome 默认 Profile。扩展只读观察页面，应用通过 macOS 输入执行发布；不使用 CDP 或 DOM 写入。" Classes="secondary" TextWrapping="Wrap" />
             <WrapPanel>
               <Button Content="一键安装 / 修复浏览器组件" Classes="primary" Command="{Binding SetupBrowserCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,8" />
               <Button Content="重新检查连接" Command="{Binding RefreshCommand}" Margin="0,0,0,8" />
             </WrapPanel>
+            <Border Classes="status neutral" Classes.success="{Binding BrowserFeedbackIsSuccess}" Classes.error="{Binding BrowserFeedbackIsError}" Padding="12" IsVisible="{Binding HasBrowserFeedback}">
+              <TextBlock Text="{Binding BrowserFeedback}" Classes="status-text" FontSize="12" TextWrapping="Wrap" />
+            </Border>
             <Border Classes="paper" Padding="12">
               <TextBlock Text="{Binding BrowserStatus}" Classes="secondary" TextWrapping="Wrap" />
             </Border>

@@ -1,27 +1,120 @@
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Moko.Infrastructure;
+using Moko.Application;
+using Moko.Desktop.Services;
 using Moko.MacOS;
 using Moko.Publishing;
 
 namespace Moko.Desktop.ViewModels;
 
-public sealed partial class SettingsViewModel(KeychainSecretStore secrets, IObservationTransport transport, IUserInteractions interactions) : ViewModelBase
+public sealed partial class SettingsViewModel : ViewModelBase
 {
+    private readonly IApiKeyStore _secrets;
+    private readonly IObservationTransport _transport;
+    private readonly IUserInteractions _interactions;
+    private readonly IBrowserSetupRunner _browserSetup;
+    private static readonly SolidColorBrush SuccessBrush = new(Color.Parse("#2E7D4F"));
+    private static readonly SolidColorBrush WarningBrush = new(Color.Parse("#C4841D"));
+    private static readonly SolidColorBrush ErrorBrush = new(Color.Parse("#C0392B"));
+    private static readonly SolidColorBrush NeutralBrush = new(Color.Parse("#8A9690"));
+
+    public SettingsViewModel(IApiKeyStore secrets, IObservationTransport transport, IUserInteractions interactions, IBrowserSetupRunner? browserSetup = null)
+    {
+        _secrets = secrets;
+        _transport = transport;
+        _interactions = interactions;
+        _browserSetup = browserSetup ?? new BrowserSetupRunner();
+    }
+
     [ObservableProperty] private string _apiKey = "";
     [ObservableProperty] private string _modelStatus = "正在检查 Claude 配置…";
     [ObservableProperty] private string _browserStatus = "正在检查浏览器组件…";
     [ObservableProperty] private bool _busy;
+
+    [ObservableProperty] private string _modelStatusKind = "neutral";
+    [ObservableProperty] private string _browserStatusKind = "neutral";
+    [ObservableProperty] private string _keyFeedback = "";
+    [ObservableProperty] private string _keyFeedbackKind = "info";
+    [ObservableProperty] private string _browserFeedback = "";
+    [ObservableProperty] private string _browserFeedbackKind = "info";
+
+    public IBrush ModelIndicatorBrush => ModelStatusKind switch { "success" => SuccessBrush, "warning" => WarningBrush, "error" => ErrorBrush, _ => NeutralBrush };
+    public IBrush BrowserIndicatorBrush => BrowserStatusKind switch { "success" => SuccessBrush, "warning" => WarningBrush, "error" => ErrorBrush, _ => NeutralBrush };
+    public string ModelStatusBadge => ModelStatusKind switch { "success" => "已配置", "warning" => "未配置", "error" => "读取异常", _ => "检查中" };
+    public string BrowserStatusBadge => BrowserStatusKind switch { "success" => "已连接", "warning" => "待连接", "error" => "需修复", _ => "检查中" };
+
+    public bool HasKeyFeedback => !string.IsNullOrWhiteSpace(KeyFeedback);
+    public bool KeyFeedbackIsError => KeyFeedbackKind == "error";
+    public bool KeyFeedbackIsSuccess => KeyFeedbackKind == "success";
+    public bool HasBrowserFeedback => !string.IsNullOrWhiteSpace(BrowserFeedback);
+    public bool BrowserFeedbackIsError => BrowserFeedbackKind == "error";
+    public bool BrowserFeedbackIsSuccess => BrowserFeedbackKind == "success";
+
+    partial void OnModelStatusKindChanged(string value)
+    {
+        OnPropertyChanged(nameof(ModelIndicatorBrush));
+        OnPropertyChanged(nameof(ModelStatusBadge));
+    }
+    partial void OnBrowserStatusKindChanged(string value)
+    {
+        OnPropertyChanged(nameof(BrowserIndicatorBrush));
+        OnPropertyChanged(nameof(BrowserStatusBadge));
+    }
+    partial void OnKeyFeedbackChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasKeyFeedback));
+        OnPropertyChanged(nameof(KeyFeedbackIsError));
+        OnPropertyChanged(nameof(KeyFeedbackIsSuccess));
+    }
+    partial void OnKeyFeedbackKindChanged(string value)
+    {
+        OnPropertyChanged(nameof(KeyFeedbackIsError));
+        OnPropertyChanged(nameof(KeyFeedbackIsSuccess));
+    }
+    partial void OnBrowserFeedbackChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasBrowserFeedback));
+        OnPropertyChanged(nameof(BrowserFeedbackIsError));
+        OnPropertyChanged(nameof(BrowserFeedbackIsSuccess));
+    }
+    partial void OnBrowserFeedbackKindChanged(string value)
+    {
+        OnPropertyChanged(nameof(BrowserFeedbackIsError));
+        OnPropertyChanged(nameof(BrowserFeedbackIsSuccess));
+    }
 
     [RelayCommand]
     private void Refresh()
     {
         try
         {
-            ModelStatus = secrets.IsConfigured() ? "Claude API Key 已保存在 macOS Keychain。默认模型：claude-opus-5-5。" : "尚未配置 Claude API Key。密钥仅写入 macOS Keychain。";
+            var configured = _secrets.IsConfigured();
+            ModelStatus = configured
+                ? "Claude API Key 已保存在 macOS Keychain。默认模型：claude-opus-5-5。"
+                : "尚未配置 Claude API Key。密钥仅写入 macOS Keychain。";
+            ModelStatusKind = configured ? "success" : "warning";
+        }
+        catch (Exception error)
+        {
+            ModelStatus = "读取 Keychain 状态失败：" + error.Message;
+            ModelStatusKind = "error";
+        }
+
+        try
+        {
             var setup = BrowserSetup.Discover();
             var diagnostics = setup.Diagnostics();
-            BrowserStatus = transport.IsConnected
+            var connected = _transport.IsConnected;
+            var kind = connected
+                ? "success"
+                : diagnostics switch
+                {
+                    { ManifestPresent: false } or { ManifestHasStableId: false } or { HostBinaryPresent: false } or { ExtensionDirectoryPresent: false } => "error",
+                    _ => "warning",
+                };
+            BrowserStatusKind = kind;
+            BrowserStatus = connected
                 ? "浏览器扩展已连接。发布会复用当前 Chrome Profile。"
                 : diagnostics switch
                 {
@@ -34,50 +127,79 @@ public sealed partial class SettingsViewModel(KeychainSecretStore secrets, IObse
         }
         catch (Exception error)
         {
-            ModelStatus = error.Message;
+            BrowserStatus = "检查浏览器组件失败：" + error.Message;
+            BrowserStatusKind = "error";
         }
     }
 
     [RelayCommand]
     private void SaveKey()
     {
+        if (string.IsNullOrWhiteSpace(ApiKey))
+        {
+            SetKeyFeedback("请输入要保存的 API Key。", "error");
+            return;
+        }
         try
         {
-            secrets.SaveApiKey(ApiKey);
+            _secrets.SaveApiKey(ApiKey.Trim());
             ApiKey = "";
             Refresh();
+            SetKeyFeedback("已安全保存到 macOS Keychain。", "success");
         }
-        catch (Exception error) { ModelStatus = error.Message; }
+        catch (Exception error)
+        {
+            SetKeyFeedback("保存失败，已保留你输入的内容：" + error.Message, "error");
+        }
     }
 
     [RelayCommand]
     private void ClearKey()
     {
-        try { secrets.Clear(); Refresh(); }
-        catch (Exception error) { ModelStatus = error.Message; }
+        try
+        {
+            _secrets.Clear();
+            Refresh();
+            SetKeyFeedback("已从 Keychain 删除密钥。", "success");
+        }
+        catch (Exception error)
+        {
+            SetKeyFeedback("删除失败：" + error.Message, "error");
+        }
+    }
+
+    private void SetKeyFeedback(string text, string kind)
+    {
+        KeyFeedbackKind = kind;
+        KeyFeedback = text;
     }
 
     [RelayCommand]
     private async Task SetupBrowserAsync()
     {
         if (Busy) return;
-        var accepted = await interactions.ConfirmAsync(
+        var accepted = await _interactions.ConfirmAsync(
             "安装并重启 Chrome？",
             "Moko 将写入 Native Messaging 配置，正常退出并重启 Chrome。现有标签页、Cookie 和登录账号会继续使用。",
             "安装并重启");
         if (!accepted) return;
         Busy = true;
+        BrowserFeedback = "";
         try
         {
-            await Task.Run(() =>
-            {
-                var setup = BrowserSetup.Discover();
-                setup.InstallNativeHost();
-                setup.RestartChromeWithDefaultProfile();
-            });
+            await _browserSetup.InstallAndRestartAsync();
+            Refresh();
             BrowserStatus = "组件已配置，Chrome 正在启动，等待扩展连接…";
+            BrowserStatusKind = "warning";
+            BrowserFeedbackKind = "success";
+            BrowserFeedback = BrowserStatus;
         }
-        catch (Exception error) { BrowserStatus = error.Message; }
+        catch (Exception error)
+        {
+            BrowserStatus = error.Message;
+            BrowserFeedbackKind = "error";
+            BrowserFeedback = "安装失败：" + error.Message;
+        }
         finally { Busy = false; }
     }
 }

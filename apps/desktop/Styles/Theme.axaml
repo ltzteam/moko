@@ -286,6 +286,9 @@
   <Style Selector="Border.status.neutral">
     <Setter Property="Background" Value="{StaticResource PaperBrush}" />
   </Style>
+  <Style Selector="Border.status.success TextBlock.status-text">
+    <Setter Property="Foreground" Value="{StaticResource AccentHoverBrush}" />
+  </Style>
   <Style Selector="Border.status.error TextBlock.status-text">
     <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
   </Style>

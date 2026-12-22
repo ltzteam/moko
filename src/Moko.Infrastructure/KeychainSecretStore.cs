@@ -1,8 +1,10 @@
 using System.Diagnostics;
 
+using Moko.Application;
+
 namespace Moko.Infrastructure;
 
-public sealed class KeychainSecretStore
+public sealed class KeychainSecretStore : IApiKeyStore
 {
     private const string Service = "com.moko.app";
     private const string Account = "anthropic-api-key";
