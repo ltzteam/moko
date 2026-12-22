@@ -4,7 +4,8 @@
   "adapter_version": "1.0.0-dotnet",
   "protocol_version": 1,
   "capabilities": ["text", "media", "readback", "hit_test", "human_takeover"],
-  "editor_url": "https://x.com/compose/post",
+  "entry_url": "https://x.com/home",
+  "compose_open": "click_sidebar_post_button",
   "account_check_url": "https://x.com/home",
   "fixture_status": "synthetic_live_capture_pending"
 }

@@ -16,6 +16,7 @@ test('Twitter mock preserves all adapter selector contracts', () => {
     'data-testid="toolBarAttachmentButton"',
     'data-testid="fileInput"',
     'data-testid="tweetButton"',
+    'data-testid="SideNav_NewTweet_Button"',
     'toast.setAttribute(\'data-testid\', \'toast\')',
     'Your post was sent. View',
     'data-testid="loginButton"',
@@ -81,6 +82,7 @@ test('Twitter mock JS shows progressbar inside attachments before adding preview
       byId[id] = makeElement('div');
     }
     byId.fileInput.tagName = 'INPUT';
+    byId.composerDialog.hidden = true;
     const progressProto = makeElement('div');
     progressProto.setAttribute('role', 'progressbar');
     byId.progressTemplate = { content: { firstElementChild: progressProto } };
@@ -104,6 +106,9 @@ test('Twitter mock JS shows progressbar inside attachments before adding preview
   }
 
   const normal = runMock('?scenario=normal');
+  assert.equal(normal.byId.composerDialog.hidden, true, 'modal starts closed on home feed');
+  normal.fire('sideNavPostButton', 'click');
+  assert.equal(normal.byId.composerDialog.hidden, false, 'clicking sidebar Post button opens modal');
   const attachments = normal.byId.attachments;
   assert.equal(attachments.children.length, 0);
   normal.byId.fileInput.files = [{ name: 'one.png' }];

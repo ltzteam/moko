@@ -148,6 +148,7 @@ public sealed class TwitterPopupAndSlowLoadTests
         Elements =
         [
             new ElementSnapshot { Key = "twitter.profile_link", Role = "link", Bounds = new Rect(20, 420, 150, 40), Visible = true, Enabled = true, Attributes = new Dictionary<string, string> { ["href"] = "/moko_local" } },
+            new ElementSnapshot { Key = "twitter.open_composer", Role = "link", Text = "Post", Bounds = new Rect(30, 320, 180, 48), Visible = true, Enabled = true },
         ],
         Window = new BrowserWindowMetrics(0, 0, 1000, 760, 1000, 760, 2),
     };
@@ -180,4 +181,94 @@ public sealed class TwitterPopupAndSlowLoadTests
             return Task.CompletedTask;
         }
     }
+}
+public sealed class TwitterSidebarEntryTests
+{
+    [Fact]
+    public void Default_entry_is_home_feed_and_never_compose_url()
+    {
+        var adapter = new TwitterAdapter();
+        var draft = new PublishDraft("d", "twitter", 1, 1, null, "正文", [], [], new JsonObject());
+        var state = adapter.InitialState(draft);
+
+        Assert.Equal("https://x.com/home", adapter.EntryUrl(state));
+        Assert.Equal("https://x.com/home", ((IPlatformTargetReader)adapter).TargetEntryUrl);
+    }
+
+    [Fact]
+    public void Clicks_sidebar_post_button_instead_of_navigating_to_compose_url()
+    {
+        var adapter = new TwitterAdapter();
+        var draft = new PublishDraft("d", "twitter", 1, 1, null, "正文", [], [], new JsonObject());
+
+        // start 在 /home 且弹窗未开 -> 进入 open_composer（不 Navigate）
+        var start = adapter.Next(adapter.InitialState(draft), HomeWithoutModalObservation());
+        Assert.Equal(DecisionType.Act, start.Type);
+        Assert.NotEqual(ActionType.Navigate, start.Action!.Kind);
+
+        // open_composer 直接点击左侧栏 Post 按钮（非提交动作），下一步等弹窗
+        var open = adapter.Next(start.State, HomeWithoutModalObservation());
+        Assert.Equal(DecisionType.Act, open.Type);
+        Assert.Equal(ActionType.Click, open.Action!.Kind);
+        Assert.False(open.Action.Committing);
+        Assert.Equal("twitter.open_composer", open.Action.Target);
+        Assert.Equal("await_editor", open.State.Step);
+    }
+
+    [Fact]
+    public void Does_not_click_sidebar_button_again_when_modal_already_open()
+    {
+        var adapter = new TwitterAdapter();
+        var draft = new PublishDraft("d", "twitter", 1, 1, null, "正文", [], [], new JsonObject());
+        var state = adapter.InitialState(draft) with { Step = "open_composer" };
+        var modalOpen = HomeWithoutModalObservation();
+        modalOpen.Elements.Add(new ElementSnapshot { Key = "twitter.body", Role = "textbox", Value = "", Bounds = new Rect(120, 120, 520, 160), Visible = true, Enabled = true });
+
+        var decision = adapter.Next(state, modalOpen);
+
+        Assert.Equal(DecisionType.Act, decision.Type);
+        Assert.NotEqual("twitter.open_composer", decision.Action?.Target);
+        Assert.Equal("await_editor", decision.State.Step);
+    }
+
+    [Fact]
+    public void Guard_messages_report_specific_cause_instead_of_generic_security_error()
+    {
+        var adapter = new TwitterAdapter();
+        var initial = adapter.InitialState(new PublishDraft("d", "twitter", 1, 1, null, "正文", [], [], new JsonObject())) with { Step = "open_composer" };
+
+        var login = adapter.Next(initial, HomeWithoutModalObservation("https://x.com/i/flow/login"));
+        Assert.Equal(DecisionType.NeedsHuman, login.Type);
+        Assert.Contains("登录", login.Message, StringComparison.Ordinal);
+
+        var challengeObs = HomeWithoutModalObservation();
+        challengeObs.PageState["challenge"] = JsonValue.Create(true);
+        var challenge = adapter.Next(initial, challengeObs);
+        Assert.Equal(DecisionType.NeedsHuman, challenge.Type);
+        Assert.Contains("安全验证", challenge.Message, StringComparison.Ordinal);
+
+        var dialogObs = HomeWithoutModalObservation();
+        dialogObs.Elements.Add(new ElementSnapshot { Key = "twitter.guard_dialog", Role = "dialog", Text = "要放弃这篇帖子吗？", Visible = true, Enabled = true, Bounds = new Rect(200, 200, 400, 200) });
+        var dialog = adapter.Next(initial, dialogObs);
+        Assert.Equal(DecisionType.NeedsHuman, dialog.Type);
+        Assert.Contains("放弃", dialog.Message, StringComparison.Ordinal);
+
+        var errorObs = HomeWithoutModalObservation();
+        errorObs.PageState["error"] = JsonValue.Create("Something went wrong. Try reloading.");
+        var error = adapter.Next(initial, errorObs);
+        Assert.Equal(DecisionType.NeedsHuman, error.Type);
+        Assert.Contains("Something went wrong", error.Message, StringComparison.Ordinal);
+    }
+
+    private static Observation HomeWithoutModalObservation(string url = "https://x.com/home") => new()
+    {
+        Url = url,
+        TabId = 5,
+        Elements =
+        [
+            new ElementSnapshot { Key = "twitter.open_composer", Role = "link", Text = "Post", Bounds = new Rect(30, 320, 180, 48), Visible = true, Enabled = true },
+            new ElementSnapshot { Key = "twitter.profile_link", Role = "link", Text = "@moko_local", Bounds = new Rect(20, 420, 150, 40), Visible = true, Enabled = true, Attributes = new Dictionary<string, string> { ["href"] = "/moko_local" } },
+        ],
+        Window = new BrowserWindowMetrics(0, 0, 1000, 760, 1000, 760, 2),
+    };
 }
