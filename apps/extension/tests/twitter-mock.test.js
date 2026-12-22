@@ -23,9 +23,12 @@ test('Twitter mock preserves all adapter selector contracts', () => {
 });
 
 test('Twitter mock includes all scenario drivers and performs no network calls', () => {
-  for (const scenario of ['normal', 'existing', 'login', 'captcha', 'upload-mismatch', 'account-change', 'no-success', 'error-dialog', 'length-error']) {
+  for (const scenario of ['normal', 'text-only', 'existing', 'login', 'captcha', 'upload-mismatch', 'account-change', 'no-success', 'error-dialog', 'length-error']) {
     assert.ok(html.includes(scenario), `missing scenario ${scenario}`);
   }
+  assert.ok(html.includes('role="progressbar"'));
+  assert.ok(html.includes('setTimeout('));
+  assert.ok(html.includes('纯文字测试'));
   assert.ok(!html.includes('fetch('));
   assert.ok(!html.includes('XMLHttpRequest'));
   assert.ok(!html.includes('WebSocket'));

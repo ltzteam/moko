@@ -16,7 +16,8 @@ make fixture
 
 | `scenario` | 用途 |
 | --- | --- |
-| `normal` | 图片上传、正文与话题拼接 readback、复核、点击发帖与成功 toast |
+| `normal` | 图片上传（先显示 450ms `role="progressbar"` 模拟处理进度，再显示预览）、正文与话题拼接 readback、复核、点击发帖与成功 toast |
+| `text-only` | 页面显示纯文字提示横幅，无需选图；诊断工具选中后自动填入无手写话题的纯文本示例与 `MockTopics` |
 | `existing` | 编辑器已有其他文字，禁止覆盖并转人工 |
 | `login` | URL 路径切到 `/login` 并显示登录入口，进入人工登录 |
 | `captcha` | 出现非编辑器安全验证对话框，停止自动化 |
@@ -31,7 +32,12 @@ make fixture
 - 正文编辑器：`[data-testid="tweetTextarea_0"]`（`contenteditable="true"`，`role="textbox"`），位于包含它自身的 `<section role="dialog">` 内（模拟 X 的 compose modal，扩展不会把它当作拦截弹窗）。
 - 账号标识：`a[data-testid="AppTabBar_Profile_Link"]`，通过 `href`（如 `/moko_local`）提取 handle。
 - 上传：`input[data-testid="fileInput"]`（隐藏 file input）与可见按钮 `button[data-testid="toolBarAttachmentButton"]`（点击触发原生文件选择对话框）。
-- 预览与进度：`div[data-testid="attachments"] img`、`div[data-testid="attachments"] [role="progressbar"]`。
+- 预览与进度：`div[data-testid="attachments"] img`、`div[data-testid="attachments"] [role="progressbar"]`（上传时先插入 `role="progressbar"`，450ms 后移除并追加预览图；渲染预览只替换 `img` 节点，不影响其他批次进度条）。
+
 - 提交：`[data-testid="tweetButton"]`（`role="button"`）。
 - 成功证据：`[data-testid="toast"]`（文本 `Your post was sent. View`），点击后隐藏编辑器。
 - 拦截守卫：非编辑器 `role="dialog"` 弹层、`[data-testid="loginButton"]`、验证码元素或 `[role="alert"]` 错误提示。
+
+## 诊断工具参数同步规则
+
+诊断工具切换场景时，仅当正文、图片路径或话题仍是上一次场景预设值才自动同步为新场景预设；用户手动修改过的内容会被保留，不会被静默覆盖。

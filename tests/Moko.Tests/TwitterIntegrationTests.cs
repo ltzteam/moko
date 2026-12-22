@@ -177,7 +177,7 @@ public sealed class TwitterIntegrationTests
         Assert.False(vm.SelectedFlow.ShowTitle is false);
         var twitterFlow = vm.Flows.Single(f => f.PlatformId == PlatformIds.Twitter);
         vm.SelectedFlow = twitterFlow;
-        Assert.Equal(9, vm.Scenarios.Count);
+        Assert.Equal(10, vm.Scenarios.Count);
         Assert.False(vm.SelectedFlow.ShowTitle);
         Assert.Equal("normal", vm.MockScenario);
 
