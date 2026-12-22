@@ -123,6 +123,7 @@ public sealed class MacInputController : IInputController
             "ArrowDown" => (ushort)125,
             "Enter" => 36,
             "Backspace" => 51,
+            "Escape" => 53,
             _ => throw new ExecutorException($"不支持的按键：{key}"),
         };
         KeyChord(code, 0);

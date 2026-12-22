@@ -196,6 +196,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
 
     private static AdapterDecision Preflight(AdapterState state, Observation observation, string? actualHandle)
     {
+        if (TryDismissDropdownBackdrop(state, observation) is { } dismissPreflight) return dismissPreflight;
         if (actualHandle is null) return Human(state, "无法确认当前 Twitter 登录账号");
         if (Text(state, "account_handle") is { Length: > 0 } expected && !expected.Equals(actualHandle, StringComparison.OrdinalIgnoreCase))
         {
@@ -265,6 +266,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
 
     private static AdapterDecision UploadDecision(AdapterState state, Observation observation)
     {
+        if (TryDismissDropdownBackdrop(state, observation) is { } dismissUpload) return dismissUpload;
         var index = (int)Number(state, "upload_index");
         if (PreviewCount(observation) != index) return Human(state, "图片预览数量与上传进度不符");
         var assets = Strings(state, "assets");
@@ -308,6 +310,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
 
     private static AdapterDecision BodyDecision(AdapterState state, Observation observation)
     {
+        if (TryDismissDropdownBackdrop(state, observation) is { } dismissBody) return dismissBody;
         var field = RequiredField(observation, "twitter.body");
         var bodyOnly = Text(state, "body");
         var current = field.Value ?? "";
@@ -483,6 +486,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
     private static AdapterDecision Review(AdapterState state, Observation observation)
     {
         if (!OnEditor(state, observation)) return Human(state, "撰写弹窗已关闭或离开编辑器，未提交");
+        if (TryDismissDropdownBackdrop(state, observation) is { } dismissReview) return dismissReview;
         var currentHandle = ReadAccountHandle(observation);
         if (currentHandle is null || !currentHandle.Equals(Text(state, "account_handle"), StringComparison.OrdinalIgnoreCase))
         {
@@ -708,6 +712,24 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
     private static string text_body(string? body) => (body ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Trim();
 
     private static bool IsTypeaheadMode(AdapterState state) => state.Data["topic_mode"]?.GetValue<string>() == "typeahead";
+
+    // X 的补全下拉框（[role="listbox"]）旁边常挂一块覆盖全屏的透明点击捕获层（inset:0 背景板），
+    // 它盖住 Post/正文/上传按钮导致 elementFromPoint 命中检查失败。按 Esc 关闭该下拉浮层后再观察复核。
+    private static AdapterDecision? TryDismissDropdownBackdrop(AdapterState state, Observation observation)
+    {
+        var window = observation.Window;
+        var backdrops = SafeNodes(observation, "twitter.dropdown_backdrop", true).Where(node =>
+        {
+            if (window is null || window.InnerWidth <= 0 || window.InnerHeight <= 0) return false;
+            return node.Bounds.Width >= window.InnerWidth * 0.85 && node.Bounds.Height >= window.InnerHeight * 0.85;
+        }).ToArray();
+        if (backdrops.Length == 0) return null;
+
+        var count = Number(state, "dropdown_dismiss_count");
+        if (count >= 5) return Human(state, "补全下拉浮层多次按 Esc 后仍未关闭，请人工关闭浮层后重试");
+        state.Data["dropdown_dismiss_count"] = count + 1;
+        return Act(state, state.Step, new BrowserAction { Kind = ActionType.KeyPress, Key = "Escape" });
+    }
 
     private static string ExpectedBodyTarget(AdapterState state) =>
         IsTypeaheadMode(state) ? Text(state, "body") : TwitterText.BuildText(Text(state, "body"), Strings(state, "tags"));
