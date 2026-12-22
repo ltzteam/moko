@@ -210,7 +210,7 @@ function readStorage(keys) {
 function isVisibleDialog(element) {
   const bounds = element.getBoundingClientRect();
   const style = window.getComputedStyle(element);
-  return style.display !== 'none' && style.visibility !== 'hidden' && bounds.width > 0 && bounds.height > 0;
+  return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && bounds.width > 0 && bounds.height > 0;
 }
 
 function observe(requestId, query) {
@@ -220,7 +220,8 @@ function observe(requestId, query) {
     : Array.from(document.querySelectorAll(OBSERVED_ELEMENTS)).map((element, index) => snapshot(element, index));
   const isComposerDialog = (dialog) =>
     typeof dialog.querySelector === 'function' &&
-    Boolean(dialog.querySelector('[data-testid="tweetTextarea_0"]'));
+    (Boolean(dialog.querySelector('[data-testid="tweetTextarea_0"]')) ||
+      Boolean(dialog.querySelector('[data-testid="app-bar-close"]')));
   const dialogText = Array.from(document.querySelectorAll('dialog,[role="dialog"]'))
     .filter(isVisibleDialog)
     .filter((dialog) => !isComposerDialog(dialog))
