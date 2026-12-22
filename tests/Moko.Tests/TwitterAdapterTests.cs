@@ -53,7 +53,7 @@ public sealed class TwitterAdapterTests
         var result = await new SerialRunner().RunAsync(adapter, browser, draft, CancellationToken.None);
 
         Assert.Equal(PublishTaskStatus.Succeeded, result.Status);
-        Assert.Equal("今天发布了新版本 #Moko #效率", browser.Body.TrimEnd());
+        Assert.Equal("今天发布了新版本\n#Moko #效率", browser.Body.TrimEnd());
         Assert.Equal([browser.ImagePath], browser.Images);
         Assert.Contains(browser.Actions, a => a.Kind == ActionType.UploadFiles);
         var commits = browser.Actions.Where(a => a.Committing).ToList();
@@ -323,7 +323,7 @@ public sealed class TwitterBrowserExecutorTests
         var result = await new SerialRunner().RunAsync(adapter, executor, draft, CancellationToken.None);
 
         Assert.True(result.Status == PublishTaskStatus.Succeeded, $"{result.Status}: {result.Message}");
-        Assert.Equal("通过执行器发推 #Moko", transport.Body.TrimEnd());
+        Assert.Equal("通过执行器发推\n#Moko", transport.Body.TrimEnd());
         Assert.True(transport.Posted);
         Assert.True(input.ActivatedChrome);
     }
@@ -343,11 +343,6 @@ public sealed class TwitterBrowserExecutorTests
                 new() { Key = "twitter.post", Role = "button", Text = "发帖", Bounds = new Rect(500, 300, 90, 36), Visible = true, Enabled = true },
                 new() { Key = "twitter.profile_link", Role = "link", Text = "@moko_local", Bounds = new Rect(20, 420, 150, 40), Visible = true, Enabled = true, Attributes = new Dictionary<string, string> { ["href"] = "/moko_local" } },
             };
-            var lastHash = Body.LastIndexOf('#');
-            if (!Posted && lastHash > Body.LastIndexOf(' ') && lastHash >= 0)
-            {
-                elements.Add(new ElementSnapshot { Key = "twitter.topic_candidate", Role = "option", Text = "#Moko", Bounds = new Rect(120, 260, 200, 36), Visible = true, Enabled = true });
-            }
             if (Posted)
             {
                 elements.Add(new ElementSnapshot { Key = "twitter.toast", Text = "Your post was sent. View", Bounds = new Rect(300, 10, 260, 40), Visible = true, Enabled = true });

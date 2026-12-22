@@ -82,6 +82,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
             ["body"] = text_body(draft.Body),
             ["tags"] = new JsonArray(draft.Tags.Select(tag => (JsonNode)TwitterText.CleanTag(tag)).ToArray()),
             ["tag_index"] = 0,
+            ["topic_mode"] = draft.Config["topic_mode"]?.GetValue<string>() ?? "plain",
             ["filled_body"] = text_body(draft.Body),
             ["text"] = text,
             ["assets"] = new JsonArray(draft.AssetIds.Select(path => (JsonNode)path).ToArray()),
@@ -156,13 +157,16 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
             case "upload_settle": return UploadSettle(state, observation);
             case "body": return BodyDecision(state, observation);
             case "body_verify":
-                if (SameBodyText(Field(observation, "twitter.body")?.Value, Text(state, "body")))
                 {
-                    state.Data["filled_body"] = Text(state, "body");
-                    state.Data["tag_index"] = 0UL;
-                    return ContinueAfterBody(state);
+                    var expectedBody = ExpectedBodyTarget(state);
+                    if (SameBodyText(Field(observation, "twitter.body")?.Value, expectedBody))
+                    {
+                        state.Data["filled_body"] = expectedBody;
+                        state.Data["tag_index"] = IsTypeaheadMode(state) ? 0UL : (ulong)Strings(state, "tags").Count;
+                        return IsTypeaheadMode(state) ? ContinueAfterBody(state) : Act(state, "review", Wait(250));
+                    }
+                    return WaitOr(state, "body_verify", 500, 60, "正文粘贴后 30 秒内未回读到预期内容");
                 }
-                return WaitOr(state, "body_verify", 500, 60, "正文粘贴后 30 秒内未回读到预期内容");
             case "topic_start": return TopicStart(state, observation);
             case "topic_chars": return TopicChars(state, observation);
             case "topic_wait_candidates": return TopicWaitCandidates(state, observation);
@@ -234,7 +238,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         var resumeStep = Text(state, "resume_step");
         var resumeFilled = resume?["filled_body"]?.GetValue<string>();
         var resumeTagIndex = resume is null ? -1L : (long)NodeNumber(resume, "tag_index");
-        if (IsTopicStep(resumeStep) && resumeFilled is { Length: > 0 } &&
+        if (IsTypeaheadMode(state) && IsTopicStep(resumeStep) && resumeFilled is { Length: > 0 } &&
             resumeTagIndex >= 0 && resumeTagIndex <= tags.Count && SameBodyText(existing, resumeFilled))
         {
             state.Data["filled_body"] = resumeFilled;
@@ -242,7 +246,8 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
             return Act(state, "upload", Wait(0));
         }
 
-        if (string.IsNullOrWhiteSpace(existing) || SameBodyText(existing, bodyOnly))
+        if (string.IsNullOrWhiteSpace(existing) || SameBodyText(existing, bodyOnly) ||
+            (!IsTypeaheadMode(state) && IsOwnDraftPrefix(existing, state)))
         {
             state.Data["tag_index"] = 0UL;
             state.Data["filled_body"] = bodyOnly;
@@ -306,6 +311,21 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         var field = RequiredField(observation, "twitter.body");
         var bodyOnly = Text(state, "body");
         var current = field.Value ?? "";
+        if (!IsTypeaheadMode(state))
+        {
+            var expectedFull = ExpectedBodyTarget(state);
+            if (SameBodyText(current, expectedFull))
+            {
+                state.Data["filled_body"] = expectedFull;
+                return Act(state, "review", Wait(250));
+            }
+            if (string.IsNullOrWhiteSpace(current) || SameBodyText(current, bodyOnly) || IsOwnDraftPrefix(current, state))
+            {
+                state.Data["filled_body"] = expectedFull;
+                return Act(state, "body_verify", new BrowserAction { Kind = ActionType.PasteText, Target = "twitter.body", Text = expectedFull });
+            }
+            return Human(state, "正文已有其他内容，未覆盖");
+        }
         var filled = state.Data["filled_body"]?.GetValue<string>() ?? bodyOnly;
         if (SameBodyText(current, filled)) return ContinueAfterBody(state);
         if (SameBodyText(current, bodyOnly))
@@ -686,6 +706,24 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
     }
 
     private static string text_body(string? body) => (body ?? "").Replace("\r\n", "\n", StringComparison.Ordinal).Trim();
+
+    private static bool IsTypeaheadMode(AdapterState state) => state.Data["topic_mode"]?.GetValue<string>() == "typeahead";
+
+    private static string ExpectedBodyTarget(AdapterState state) =>
+        IsTypeaheadMode(state) ? Text(state, "body") : TwitterText.BuildText(Text(state, "body"), Strings(state, "tags"));
+
+    // 判断页面文字是否为「纯纯正文 + 仅 # 标签 token」：用于识别上次弹窗输入中断留下的 #mac 等残留，
+    // 已证明标签前的正文与本草稿纯正文完全一致时才允许一次性重写为完整目标文本。
+    private static bool IsOwnDraftPrefix(string current, AdapterState state)
+    {
+        var normCurrent = CollapseSpaces(current);
+        var normBody = CollapseSpaces(Text(state, "body"));
+        if (!normCurrent.StartsWith(normBody, StringComparison.Ordinal)) return false;
+        var tail = normCurrent[normBody.Length..].Trim();
+        if (tail.Length == 0) return true;
+        var tokens = tail.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return tokens.All(t => t.StartsWith('#') && t.Length > 1 && t.IndexOfAny(['#', '\n', '\r']) < 0);
+    }
     private static bool IsTopicStep(string step) => step.StartsWith("topic_", StringComparison.Ordinal);
     private static string FirstToken(string text) => text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
 

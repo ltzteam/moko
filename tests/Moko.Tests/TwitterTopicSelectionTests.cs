@@ -15,7 +15,7 @@ public sealed class TwitterTopicSelectionTests
         sim.Catalog["airmirror"] = ["#AirMirror", "#airmirrorX"];
         sim.Catalog["mac"] = ["#mac", "#macbook"];
         var draft = new PublishDraft("t", "twitter", 1, 1, null, "第一段\n\n第二段", [], ["mac", "airmirror"],
-            new JsonObject { ["editor_url"] = "https://x.com/home" });
+            new JsonObject { ["editor_url"] = "https://x.com/home", ["topic_mode"] = "typeahead" });
 
         var result = await new SerialRunner().RunAsync(new TwitterAdapter(), sim, draft, CancellationToken.None);
 
@@ -38,7 +38,7 @@ public sealed class TwitterTopicSelectionTests
     {
         var sim = new TopicSimBrowser();
         var draft = new PublishDraft("t", "twitter", 1, 1, null, "正文", [], ["alpha", "beta", "gamma"],
-            new JsonObject { ["editor_url"] = "https://x.com/home" });
+            new JsonObject { ["editor_url"] = "https://x.com/home", ["topic_mode"] = "typeahead" });
 
         var result = await new SerialRunner().RunAsync(new TwitterAdapter(), sim, draft, CancellationToken.None);
 
@@ -53,7 +53,7 @@ public sealed class TwitterTopicSelectionTests
         var sim = new TopicSimBrowser { AllowFallback = true };
         sim.NoPopupTags.Add("brandnewtag"); // X 无此话题候选，不弹窗
         var draft = new PublishDraft("t", "twitter", 1, 1, null, "正文", [], ["brandnewtag"],
-            new JsonObject { ["editor_url"] = "https://x.com/home" });
+            new JsonObject { ["editor_url"] = "https://x.com/home", ["topic_mode"] = "typeahead" });
 
         var result = await new SerialRunner().RunAsync(new TwitterAdapter(), sim, draft, CancellationToken.None);
 
@@ -68,9 +68,10 @@ public sealed class TwitterTopicSelectionTests
     {
         var adapter = new TwitterAdapter();
         var draft = new PublishDraft("t", "twitter", 1, 1, null, "正文", [], ["mac"],
-            new JsonObject { ["editor_url"] = "https://x.com/home" });
+            new JsonObject { ["editor_url"] = "https://x.com/home", ["topic_mode"] = "typeahead" });
         var state = adapter.InitialState(draft) with { Step = "topic_chars" };
         state.Data["tag_index"] = 0;
+        state.Data["topic_mode"] = "typeahead";
         state.Data["topic_input_base"] = "正文 ";
         state.Data["topic_runes"] = new JsonArray("m", "a", "c");
         state.Data["char_index"] = 1;

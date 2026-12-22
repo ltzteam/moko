@@ -42,6 +42,8 @@ public sealed class SerialRunner
 
         var state = initialState;
         var commitAttempted = false;
+        var mutatingActionExecuted = false;
+        var tabReboundAttempted = false;
         var steps = 0;
         try
         {
@@ -75,6 +77,16 @@ public sealed class SerialRunner
                 }
                 catch (Exception error)
                 {
+                    // 尚未执行任何输入/点击动作前，绑定的 Chrome 标签已被用户关闭时，自动回退到当前活动标签重观察一次。
+                    if (!mutatingActionExecuted && !tabReboundAttempted &&
+                        state.Data["tab_id"] is not null &&
+                        error.Message.Contains("No tab with id", StringComparison.OrdinalIgnoreCase))
+                    {
+                        tabReboundAttempted = true;
+                        state.Data.Remove("tab_id");
+                        AddEvent(events, "tab_rebound", new JsonObject { ["reason"] = error.Message });
+                        continue;
+                    }
                     var message = error is OperationCanceledException && !cancellationToken.IsCancellationRequested
                         ? "页面观察超时"
                         : $"页面观察失败：{error.Message}";
@@ -113,6 +125,7 @@ public sealed class SerialRunner
 
                 steps++;
                 var action = decision.Action;
+                if (action.Kind != ActionType.Wait) mutatingActionExecuted = true;
                 commitAttempted |= action.Committing;
                 AddEvent(events, "action_started", JsonSerializer.SerializeToNode(action, MokoJson.Options));
                 var timedOut = false;
