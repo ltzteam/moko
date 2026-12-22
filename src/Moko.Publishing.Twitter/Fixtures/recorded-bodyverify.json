@@ -1,0 +1,355 @@
+{
+  "url": "https://x.com/compose/post",
+  "title": "(5) Home / X",
+  "captured_at": "2026-12-22T16:41:53.508+00:00",
+  "elements": [
+    {
+      "key": "twitter.body",
+      "role": "textbox",
+      "text": "Post text",
+      "bounds": {
+        "x": 506.5,
+        "y": 125.3984375,
+        "width": 515.5,
+        "height": 216
+      },
+      "visible": true,
+      "enabled": true,
+      "value": "花了半年时间，我一个人做完了这款 Mac App。\n\n\n做 AirMirror 的念头很朴素：每次想把 iPhone 画面投到 Mac 上，都要被各种弹窗、水印和断连折磨一遍。既然没人做好，那就自己做一个。\n\n\n但真上手才发现，独立开发没有想象中浪漫👇\n#mac #macos #airmirror",
+      "attributes": {
+        "contenteditable": "true",
+        "aria-label": "Post text"
+      },
+      "focused": true,
+      "caret_at_end": true,
+      "caret_bounds": {
+        "x": 736.390625,
+        "y": 315.3984375,
+        "width": 0,
+        "height": 24
+      },
+      "safe": true
+    },
+    {
+      "key": "twitter.file",
+      "role": "file",
+      "bounds": {
+        "x": 450,
+        "y": 755.3515625,
+        "width": 0.09375,
+        "height": 0.09375
+      },
+      "visible": true,
+      "enabled": true,
+      "value": "",
+      "attributes": {
+        "accept": "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime",
+        "multiple": "",
+        "data-testid": "fileInput"
+      },
+      "focused": false,
+      "caret_at_end": false,
+      "multiple": true,
+      "safe": true
+    },
+    {
+      "key": "twitter.upload_surface",
+      "role": "button",
+      "text": "Add media",
+      "bounds": {
+        "x": 450,
+        "y": 737.3984375,
+        "width": 36,
+        "height": 36
+      },
+      "visible": true,
+      "enabled": true,
+      "value": "",
+      "attributes": {
+        "aria-label": "Add media"
+      },
+      "focused": false,
+      "caret_at_end": false,
+      "safe": true
+    },
+    {
+      "key": "twitter.preview",
+      "bounds": {
+        "x": 506,
+        "y": 357.3984375,
+        "width": 252,
+        "height": 290.25
+      },
+      "visible": true,
+      "enabled": true,
+      "value": "",
+      "attributes": {
+        "alt": ""
+      },
+      "focused": false,
+      "caret_at_end": false,
+      "safe": true
+    },
+    {
+      "key": "twitter.preview",
+      "bounds": {
+        "x": 770,
+        "y": 357.3984375,
+        "width": 252,
+        "height": 139.125
+      },
+      "visible": true,
+      "enabled": true,
+      "value": "",
+      "attributes": {
+        "alt": ""
+      },
+      "focused": false,
+      "caret_at_end": false,
+      "safe": true
+    },
+    {
+      "key": "twitter.preview",
+      "bounds": {
+        "x": 770,
+        "y": 508.5234375,
+        "width": 252,
+        "height": 139.125
+      },
+      "visible": true,
+      "enabled": true,
+      "value": "",
+      "attributes": {
+        "alt": ""
+      },
+      "focused": false,
+      "caret_at_end": false,
+      "safe": true
+    },
+    {
+      "key": "twitter.post",
+      "role": "button",
+      "text": "Post",
+      "bounds": {
+        "x": 957.265625,
+        "y": 737.3984375,
+        "width": 66.734375,
+        "height": 36
+      },
+      "visible": true,
+      "enabled": true,
+      "value": "Post",
+      "attributes": {
+        "type": "button",
+        "data-testid": "tweetButton"
+      },
+      "focused": false,
+      "caret_at_end": false,
+      "safe": true
+    },
+    {
+      "key": "twitter.profile_link",
+      "role": "link",
+      "text": "Profile",
+      "bounds": {
+        "x": 108,
+        "y": 698.75,
+        "width": 259,
+        "height": 58.25
+      },
+      "visible": true,
+      "enabled": true,
+      "value": "Profile",
+      "attributes": {
+        "href": "/moko_local"
+      },
+      "focused": false,
+      "caret_at_end": false,
+      "safe": true
+    },
+    {
+      "key": "twitter.open_composer",
+      "role": "link",
+      "text": "Post",
+      "bounds": {
+        "x": 108,
+        "y": 835.25,
+        "width": 233.09375,
+        "height": 52
+      },
+      "visible": true,
+      "enabled": true,
+      "value": "Post",
+      "attributes": {
+        "role": "link",
+        "href": "/compose/post",
+        "aria-label": "Post",
+        "data-testid": "SideNav_NewTweet_Button"
+      },
+      "focused": false,
+      "caret_at_end": false,
+      "safe": true
+    },
+    {
+      "key": "twitter.composer_avatar",
+      "bounds": {
+        "x": 456,
+        "y": 119.3984375,
+        "width": 40,
+        "height": 40
+      },
+      "visible": true,
+      "enabled": true,
+      "value": "",
+      "attributes": {
+        "data-testid": "UserAvatar-Container-moko_local"
+      },
+      "focused": false,
+      "caret_at_end": false,
+      "safe": true
+    }
+  ],
+  "page_state": {
+    "published": false,
+    "submission_succeeded": false,
+    "dialog_text": "Drafts\n花了半年时间，我一个人做完了这款 Mac App。\n\n\n做 AirMirror 的念头很朴素：每次想把 iPhone 画面投到 Mac 上，都要被各种弹窗、水印和断连折磨一遍。既然没人做好，那就自己做一个。\n\n\n但真上手才发现，独立开发没有想象中浪漫👇\n#mac #macos #airmirror\nEdit\nEdit\nEdit\nTag people\nAdd descriptions\nEveryone can reply\nPost",
+    "error": "",
+    "challenge": false
+  },
+  "viewport": {
+    "width": 1480,
+    "height": 1008
+  },
+  "window": {
+    "screen_x": -514,
+    "screen_y": -1415,
+    "outer_width": 1480,
+    "outer_height": 1095,
+    "inner_width": 1480,
+    "inner_height": 1008,
+    "device_pixel_ratio": 2
+  },
+  "query": {
+    "tab_id": 140306299,
+    "selectors": [
+      {
+        "key": "twitter.body",
+        "selector": "[role=\"dialog\"] [data-testid=\"tweetTextarea_0\"]",
+        "attributes": [
+          "contenteditable",
+          "aria-label"
+        ],
+        "exclude": "[aria-hidden=\"true\"], [inert]",
+        "read": "paragraphs"
+      },
+      {
+        "key": "twitter.file",
+        "selector": "[role=\"dialog\"] input[data-testid=\"fileInput\"], [role=\"dialog\"] input[type=\"file\"][accept*=\"image\"]",
+        "attributes": [
+          "accept",
+          "multiple",
+          "id",
+          "disabled",
+          "data-testid"
+        ],
+        "read": "value"
+      },
+      {
+        "key": "twitter.upload_surface",
+        "selector": "[role=\"dialog\"] button[data-testid=\"toolBarAttachmentButton\"], [role=\"dialog\"] button:has(+ input[data-testid=\"fileInput\"]), [role=\"dialog\"] button[aria-label=\"Add photos or video\"]",
+        "attributes": [
+          "for",
+          "aria-label",
+          "data-testid"
+        ],
+        "read": "text"
+      },
+      {
+        "key": "twitter.preview",
+        "selector": "[role=\"dialog\"] [data-testid=\"attachments\"] img",
+        "attributes": [
+          "alt"
+        ],
+        "read": "text"
+      },
+      {
+        "key": "twitter.upload_loading",
+        "selector": "[role=\"dialog\"] div[data-testid=\"attachments\"] [role=\"progressbar\"]",
+        "attributes": [],
+        "read": "text"
+      },
+      {
+        "key": "twitter.post",
+        "selector": "[role=\"dialog\"] [data-testid=\"tweetButton\"], [role=\"dialog\"] [data-testid=\"tweetButtonInline\"]",
+        "attributes": [
+          "type",
+          "aria-disabled",
+          "disabled",
+          "data-testid"
+        ],
+        "exclude": ":disabled, [aria-disabled=\"true\"], [inert], [aria-hidden=\"true\"]",
+        "read": "text"
+      },
+      {
+        "key": "twitter.toast",
+        "selector": "[data-testid=\"toast\"]",
+        "attributes": [],
+        "read": "text"
+      },
+      {
+        "key": "twitter.profile_link",
+        "selector": "a[data-testid=\"AppTabBar_Profile_Link\"]",
+        "attributes": [
+          "href"
+        ],
+        "read": "text"
+      },
+      {
+        "key": "twitter.open_composer",
+        "selector": "[data-testid=\"SideNav_NewTweet_Button\"]",
+        "attributes": [
+          "role",
+          "href",
+          "aria-label",
+          "data-testid"
+        ],
+        "read": "text"
+      },
+      {
+        "key": "twitter.guard_dialog",
+        "selector": "[role=\"dialog\"][aria-modal=\"true\"]:not(:has([data-testid=\"tweetTextarea_0\"])), dialog[open]:not(:has([data-testid=\"tweetTextarea_0\"]))",
+        "attributes": [
+          "aria-label"
+        ],
+        "read": "text"
+      },
+      {
+        "key": "twitter.guard",
+        "selector": "[id*=\"captcha\"], [class*=\"captcha\"], [data-testid=\"loginButton\"], [data-testid=\"signupButton\"]",
+        "attributes": [],
+        "read": "text"
+      },
+      {
+        "key": "twitter.composer_avatar",
+        "selector": "[role=\"dialog\"] [data-testid^=\"UserAvatar-Container-\"]",
+        "attributes": [
+          "data-testid"
+        ],
+        "read": "text"
+      },
+      {
+        "key": "twitter.guard_error",
+        "selector": "[role=\"alert\"]",
+        "attributes": [
+          "data-testid",
+          "aria-label"
+        ],
+        "exclude": "[data-testid=\"toast\"], [data-testid=\"toast\"] *",
+        "read": "text"
+      }
+    ],
+    "storage_keys": []
+  },
+  "tab_id": 140306299,
+  "storage": {}
+}

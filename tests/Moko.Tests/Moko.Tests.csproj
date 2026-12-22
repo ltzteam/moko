@@ -23,5 +23,6 @@
     <None Include="../../src/Moko.Publishing.Twitter/Fixtures/synthetic-editor.json" Link="Fixtures/twitter-synthetic-editor.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Moko.Publishing.Twitter/Fixtures/recorded-fail-seq6.json" Link="Fixtures/recorded-fail-seq6.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Moko.Publishing.Twitter/Fixtures/recorded-fail-seq9.json" Link="Fixtures/recorded-fail-seq9.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/Moko.Publishing.Twitter/Fixtures/recorded-bodyverify.json" Link="Fixtures/recorded-bodyverify.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
