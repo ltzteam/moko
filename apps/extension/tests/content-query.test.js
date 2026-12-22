@@ -398,3 +398,32 @@ test('Draft.js paragraph readback reads data-block children instead of data-cont
 
   assert.equal(response.observation.elements[0].value, '第一行\n\n#Moko');
 });
+
+
+test('opacity-0 dialogs do not trigger dialog_text or challenge guards', () => {
+  const fadingOut = {
+    innerText: '安全验证', style: { display: 'block', visibility: 'visible', opacity: '0' },
+    getBoundingClientRect() { return { width: 400, height: 300 }; },
+    querySelector() { return null; },
+  };
+  let listener;
+  const document = {
+    activeElement: null, body: { dataset: {} },
+    querySelectorAll(selector) { return selector === 'dialog,[role="dialog"]' ? [fadingOut] : []; },
+    querySelector() { return null; },
+  };
+  vm.runInNewContext(source, {
+    chrome: { runtime: { onMessage: { addListener(callback) { listener = callback; } } } },
+    document, location: { href: 'https://x.com/home' },
+    localStorage: { getItem() { return ''; } },
+    window: {
+      innerWidth: 800, innerHeight: 600,
+      getComputedStyle(element) { return element.style; },
+      getSelection() { return { rangeCount: 0 }; },
+    },
+  });
+  let response;
+  listener({ type: 'moko.observe', request_id: 'fade', query: {} }, null, value => { response = value; });
+  assert.equal(response.observation.page_state.dialog_text, '');
+  assert.equal(response.observation.page_state.challenge, false);
+});

@@ -82,8 +82,11 @@
   },
   {
     "key": "twitter.guard_dialog",
-    "selector": "[role=\"dialog\"]:not(:has([data-testid=\"tweetTextarea_0\"])), dialog:not(:has([data-testid=\"tweetTextarea_0\"]))",
-    "read": "text"
+    "selector": "[role=\"dialog\"][aria-modal=\"true\"]:not(:has([data-testid=\"tweetTextarea_0\"])), dialog[open]:not(:has([data-testid=\"tweetTextarea_0\"]))",
+    "read": "text",
+    "attributes": [
+      "aria-label"
+    ]
   },
   {
     "key": "twitter.guard",

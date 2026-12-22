@@ -364,13 +364,15 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         {
             return $"页面出现可见错误提示：{Snippet(error)}，已停止";
         }
-        if (observation.PageState.GetValueOrDefault("dialog_text")?.GetValue<string>() is { Length: > 0 } dialogText)
+        if (observation.PageState.GetValueOrDefault("dialog_text")?.GetValue<string>() is { } dialogText && !string.IsNullOrWhiteSpace(dialogText))
         {
             return $"页面出现非撰写弹窗的对话框：{Snippet(dialogText)}，已停止";
         }
-        if (SafeNodes(observation, "twitter.guard_dialog", true) is { Count: > 0 } guardDialogs)
+        var nonEmptyGuardDialogs = SafeNodes(observation, "twitter.guard_dialog", true)
+            .Where(node => !string.IsNullOrWhiteSpace(node.Text)).ToArray();
+        if (nonEmptyGuardDialogs.Length > 0)
         {
-            return $"页面出现非撰写弹窗的对话框：{Snippet(guardDialogs[0].Text)}，已停止";
+            return $"页面出现非撰写弹窗的对话框：{Snippet(nonEmptyGuardDialogs[0].Text)}，已停止";
         }
         if (SafeNodes(observation, "twitter.guard", true) is { Count: > 0 } guards)
         {

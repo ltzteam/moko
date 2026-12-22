@@ -260,6 +260,27 @@ public sealed class TwitterSidebarEntryTests
         Assert.Contains("Something went wrong", error.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Empty_or_nonmodal_chrome_dialog_wrappers_do_not_block_but_real_modal_prompt_does()
+    {
+        var adapter = new TwitterAdapter();
+        var draft = new PublishDraft("d", "twitter", 1, 1, null, "正文", [], [], new JsonObject { ["editor_url"] = "https://x.com/home" });
+        var state = adapter.InitialState(draft) with { Step = "open_composer" };
+        var obs = HomeWithoutModalObservation();
+
+        // X 撰写弹窗周边可能存在空文本或非 modal 的 role="dialog" 工具壳层 —— 不应拦截
+        obs.Elements.Add(new ElementSnapshot { Key = "twitter.guard_dialog", Role = "dialog", Text = "", Visible = true, Enabled = true, Bounds = new Rect(100, 80, 600, 500) });
+        var chrome = adapter.Next(state, obs);
+        Assert.NotEqual(DecisionType.NeedsHuman, chrome.Type);
+
+        // 真正有文字的 modal 拦截确认（放弃帖子）仍然必须停止
+        var realPrompt = HomeWithoutModalObservation();
+        realPrompt.Elements.Add(new ElementSnapshot { Key = "twitter.guard_dialog", Role = "dialog", Text = "Discard post? 放弃帖子", Visible = true, Enabled = true, Bounds = new Rect(200, 200, 400, 200) });
+        var stop = adapter.Next(state, realPrompt);
+        Assert.Equal(DecisionType.NeedsHuman, stop.Type);
+        Assert.Contains("Discard post?", stop.Message, StringComparison.Ordinal);
+    }
+
     private static Observation HomeWithoutModalObservation(string url = "https://x.com/home") => new()
     {
         Url = url,
