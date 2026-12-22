@@ -60,4 +60,16 @@ public sealed class CreationService(IMokoStore store, IAssetStorage assets)
     }
 
     public CreationDraft Copy(Guid draftId) => store.CopyDraft(draftId);
+
+    public DraftDerivation Derive(Guid draftId, string targetPlatformId)
+    {
+        if (!PlatformIds.IsAuthoringPlatform(targetPlatformId)) throw new InvalidOperationException($"不支持的平台：{targetPlatformId}");
+        var source = store.GetDraft(draftId) ?? throw new InvalidOperationException("创作不存在");
+        if (source.PlatformId == targetPlatformId) throw new InvalidOperationException("派生的目标平台不能与原草稿相同");
+        var derived = store.DeriveDraft(draftId, targetPlatformId);
+        var dropped = Math.Max(0, source.Content.AssetIds.Count - derived.Content.AssetIds.Count);
+        return new DraftDerivation(derived, dropped);
+    }
 }
+
+public sealed record DraftDerivation(CreationDraft Draft, int DroppedImageCount);

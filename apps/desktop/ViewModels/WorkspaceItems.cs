@@ -107,6 +107,13 @@ public sealed partial class SessionItemViewModel : ViewModelBase
     public Guid Id => _summary.Id;
     public bool IsArchived => _summary.IsArchived;
     public string Kind => _summary.Kind;
+    public string PlatformTag => _summary.PlatformId switch
+    {
+        PlatformIds.Twitter => "Twitter",
+        PlatformIds.Xiaohongshu => "小红书",
+        _ => "",
+    };
+    public bool HasPlatformBadge => _summary.DraftStatus is not null && PlatformTag.Length > 0;
     public string UpdatedAt
     {
         get
@@ -139,6 +146,8 @@ public sealed partial class SessionItemViewModel : ViewModelBase
         if (!IsEditing) Title = summary.Title;
         OnPropertyChanged(nameof(IsArchived));
         OnPropertyChanged(nameof(Kind));
+        OnPropertyChanged(nameof(PlatformTag));
+        OnPropertyChanged(nameof(HasPlatformBadge));
         OnPropertyChanged(nameof(UpdatedAt));
         OnPropertyChanged(nameof(Subtitle));
         OnPropertyChanged(nameof(IsSubmittedStatus));

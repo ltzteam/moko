@@ -46,7 +46,8 @@ public sealed class SqliteMokoStore : IMokoStore
         command.CommandText = $"""
             SELECT s.id, s.title, s.updated_at, d.id, d.status,
                    COALESCE((SELECT m.content FROM messages m WHERE m.session_id = s.id AND m.role = 'user' ORDER BY m.sequence LIMIT 1), NULLIF(d.body, '')),
-                   s.archived
+                   s.archived,
+                   d.platform_id
             FROM creative_sessions s
             LEFT JOIN creations c ON c.session_id = s.id
             LEFT JOIN platform_drafts d ON d.creation_id = c.id
@@ -62,7 +63,8 @@ public sealed class SqliteMokoStore : IMokoStore
                 ReadGuid(reader, 0), reader.GetString(1), Date(reader, 2),
                 reader.IsDBNull(3) ? null : ReadGuid(reader, 3),
                 reader.IsDBNull(4) ? null : Enum.Parse<DraftStatus>(reader.GetString(4), true),
-                preview, reader.GetInt32(6) != 0));
+                preview, reader.GetInt32(6) != 0,
+                reader.IsDBNull(7) ? null : reader.GetString(7)));
         }
         return result;
     }
@@ -313,6 +315,45 @@ public sealed class SqliteMokoStore : IMokoStore
         InsertCreationAndDraft(connection, transaction, creationId, newDraftId, sessionId, content, now, source.PlatformId);
         ReplaceAssets(connection, transaction, newDraftId, content.AssetIds);
         InsertRevision(connection, transaction, newDraftId, 0, 1, DraftChangeKind.Copied, "复制已提交或历史创作", DraftContent.Empty, content, now);
+        transaction.Commit();
+        return GetDraft(connection, null, newDraftId)!;
+    }
+
+    public CreationDraft DeriveDraft(Guid draftId, string targetPlatformId)
+    {
+        if (!PlatformIds.IsAuthoringPlatform(targetPlatformId)) throw new InvalidOperationException($"不支持的平台：{targetPlatformId}");
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var source = GetDraft(connection, transaction, draftId) ?? throw new InvalidOperationException("创作不存在");
+        var now = DateTimeOffset.UtcNow;
+        var sessionId = Guid.NewGuid();
+
+        // 派生到 Twitter 不截断正文，仅按目标上限取前 N 张图；派生到小红书无标题时从正文首行生成可编辑临时标题。
+        var maxImages = PlatformIds.MaxImages(targetPlatformId);
+        var content = new DraftContent(
+            ProvisionalTitle(source.Content),
+            source.Content.Body,
+            source.Content.Topics,
+            source.Content.AssetIds.Take(maxImages).ToArray()).Normalize();
+
+        var baseSessionTitle = SessionTitleFor(source.Content);
+        var truncatedBase = baseSessionTitle.Length <= 24 ? baseSessionTitle : baseSessionTitle[..24];
+        if (truncatedBase.Length > 0 && char.IsHighSurrogate(truncatedBase[^1])) truncatedBase = truncatedBase[..^1];
+        var sessionTitle = $"{truncatedBase}（{(targetPlatformId == PlatformIds.Twitter ? "Twitter 版" : "小红书版")}）";
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "INSERT INTO creative_sessions(id,title,created_at,updated_at,title_customized) VALUES($id,$title,$now,$now,1);";
+            command.Parameters.AddWithValue("$id", sessionId.ToString());
+            command.Parameters.AddWithValue("$title", sessionTitle);
+            command.Parameters.AddWithValue("$now", Text(now));
+            command.ExecuteNonQuery();
+        }
+        var creationId = Guid.NewGuid();
+        var newDraftId = Guid.NewGuid();
+        InsertCreationAndDraft(connection, transaction, creationId, newDraftId, sessionId, content, now, targetPlatformId);
+        ReplaceAssets(connection, transaction, newDraftId, content.AssetIds);
+        InsertRevision(connection, transaction, newDraftId, 0, 1, DraftChangeKind.Copied, $"跨平台派生为{PlatformIds.ShortName(targetPlatformId)}草稿", source.Content, content, now);
         transaction.Commit();
         return GetDraft(connection, null, newDraftId)!;
     }
@@ -671,6 +712,15 @@ public sealed class SqliteMokoStore : IMokoStore
 
     private static string SessionTitleFor(DraftContent content) =>
         content.Title.Length > 0 ? content.Title : DraftText.SessionTitle(content.Body);
+
+    private static string ProvisionalTitle(DraftContent content)
+    {
+        if (content.Title.Length > 0) return content.Title;
+        var firstLine = content.Body.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? content.Body.Trim();
+        if (firstLine.Length <= 20) return firstLine;
+        var prefix = firstLine[..20];
+        return char.IsHighSurrogate(prefix[^1]) ? prefix[..^1] : prefix;
+    }
 
     private static void InsertCreationAndDraft(SqliteConnection connection, SqliteTransaction transaction, Guid creationId, Guid draftId, Guid sessionId, DraftContent content, DateTimeOffset now, string platformId)
     {

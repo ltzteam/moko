@@ -18,6 +18,7 @@ public interface IMokoStore
     CreationDraft UpdateDraft(Guid draftId, long expectedRevision, DraftContent content, DraftChangeKind kind, string summary, bool trackHistory);
     DraftRevision? GetLatestTrackedRevision(Guid draftId);
     CreationDraft CopyDraft(Guid draftId);
+    CreationDraft DeriveDraft(Guid draftId, string targetPlatformId);
     void SetDraftStatus(Guid draftId, DraftStatus status);
 
     LocalAsset RegisterAsset(string path, string originalName, string mediaType, long byteLength);

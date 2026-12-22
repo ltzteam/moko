@@ -66,6 +66,9 @@
                                       Classes.info="{Binding IsPublishingStatus}">
                                 <TextBlock Text="{Binding Kind}" FontSize="10" />
                               </Border>
+                              <Border Classes="badge neutral" Padding="6,1" IsVisible="{Binding HasPlatformBadge}">
+                                <TextBlock Text="{Binding PlatformTag}" FontSize="10" />
+                              </Border>
                               <TextBlock Text="{Binding UpdatedAt}" Classes="caption" VerticalAlignment="Center" />
                             </StackPanel>
                           </StackPanel>

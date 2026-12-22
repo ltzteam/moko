@@ -8,6 +8,13 @@ public static class PlatformIds
 
     public static bool IsAuthoringPlatform(string platformId) => platformId is Xiaohongshu or Twitter;
 
+    public static int MaxImages(string platformId) => platformId switch
+    {
+        Xiaohongshu => 18,
+        Twitter => 4,
+        _ => 0,
+    };
+
     public static string DisplayName(string platformId) => platformId switch
     {
         Xiaohongshu => "小红书图文",
@@ -89,7 +96,8 @@ public sealed record CreativeSessionSummary(
     Guid? DraftId,
     DraftStatus? DraftStatus,
     string? Preview = null,
-    bool IsArchived = false)
+    bool IsArchived = false,
+    string? PlatformId = null)
 {
     public string Kind => DraftStatus switch
     {
