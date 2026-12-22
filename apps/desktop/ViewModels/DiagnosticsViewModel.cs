@@ -40,7 +40,8 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
 
     private static readonly IReadOnlyList<DiagnosticScenario> TwitterScenarios =
     [
-        new("normal", "正常发布", "配图/正文填写、回读核验、点击发帖与成功提示"),
+        new("normal", "正常发布", "配图/正文填写、上传进度条等待、回读核验、点击发帖与成功提示"),
+        new("text-only", "纯文字发布", "不带图片发布正文与话题，验证纯文字链路"),
         new("existing", "页面已有内容", "编辑器已有其他文字，自动化停止而不覆盖"),
         new("login", "需要登录", "跳转到登录页并停止自动化"),
         new("captcha", "安全验证", "出现安全验证对话框并停止"),
@@ -91,7 +92,23 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
         MockScenario = SelectedScenario.Id;
     }
 
-    partial void OnSelectedScenarioChanged(DiagnosticScenario value) => MockScenario = value.Id;
+    partial void OnSelectedScenarioChanged(DiagnosticScenario value)
+    {
+        MockScenario = value.Id;
+        var nextPreset = ScenarioPreset(value.Id);
+        // 仅当字段仍等于上一次预设值时跟随更新；用户手动改过的字段保持原样，不被切场景悄悄覆盖。
+        if (Body == _scenarioPreset.Body) Body = nextPreset.Body;
+        if (AssetPath == _scenarioPreset.AssetPath) AssetPath = nextPreset.AssetPath;
+        if (MockTopics == _scenarioPreset.Topics) MockTopics = nextPreset.Topics;
+        _scenarioPreset = nextPreset;
+    }
+
+    private (string Body, string AssetPath, string Topics) _scenarioPreset = ("这是一篇只发布到本地测试页的正文。", "", "本地测试");
+
+    private static (string Body, string AssetPath, string Topics) ScenarioPreset(string scenarioId) =>
+        scenarioId == "text-only"
+            ? ("这是一条纯文字的本地测试动态，验证不选择图片时的完整提交流程。", "", "纯文字测试")
+            : ("这是一篇只发布到本地测试页的正文。", "", "本地测试");
 
     [RelayCommand]
     private async Task PickAssetAsync()

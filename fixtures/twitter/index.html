@@ -23,6 +23,9 @@
     [data-testid="tweetTextarea_0"]:focus { border-color: #1d9bf0; box-shadow: 0 0 0 2px rgba(29,155,240,.2); }
     .attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     .attachments img { width: 200px; height: 120px; object-fit: cover; border-radius: 12px; border: 1px solid #cfd9de; background: #e1e8ed; }
+    .upload-progress { width: 200px; height: 120px; border-radius: 12px; border: 2px dashed #1d9bf0; background: #f0f8ff; }
+    .scenario-note { margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; background: #eef7ff; color: #1d4ed8; font-size: 14px; }
+    [hidden] { display: none !important; }
     .toolbar { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
     .tools { display: flex; align-items: center; gap: 12px; }
     button { font: inherit; cursor: pointer; border-radius: 999px; border: 1px solid #cfd9de; background: #fff; padding: 8px 16px; }
@@ -45,6 +48,7 @@
       <span><strong>Moko 本地账号</strong><br />@moko_local</span>
     </a>
   </nav>
+  <template id="progressTemplate"><div role="progressbar" class="upload-progress" aria-label="图片处理中"></div></template>
   <main>
     <div class="banner">LOCAL ONLY · 本页完全离线运行，不会连接 Twitter 或发送任何网络请求。</div>
     <section id="composerDialog" role="dialog" aria-label="撰写帖子" class="composer-dialog">
@@ -53,6 +57,7 @@
         <span>本地状态机测试页</span>
       </div>
       <div id="bodyEditor" data-testid="tweetTextarea_0" role="textbox" contenteditable="true" aria-label="帖子文本" aria-multiline="true"></div>
+      <div id="textOnlyNote" class="scenario-note" hidden>纯文字测试：本场景无需上传图片，直接验证正文与话题的发帖流程。</div>
       <div id="lengthErrorSlot"></div>
       <div id="attachments" data-testid="attachments" class="attachments"></div>
       <div class="toolbar">
@@ -100,7 +105,7 @@
       }
 
       function renderAttachments() {
-        attachments.innerHTML = '';
+        attachments.querySelectorAll('img').forEach((img) => img.remove());
         state.files.forEach((file) => {
           const img = document.createElement('img');
           img.alt = 'Image';
@@ -113,14 +118,20 @@
       document.getElementById('uploadButton').addEventListener('click', () => fileInput.click());
       fileInput.addEventListener('change', () => {
         const selected = Array.from(fileInput.files || []);
-        for (const file of selected) {
-          state.files.push({ name: file.name, url: URL.createObjectURL(file) });
-        }
         fileInput.value = '';
-        if (scenario === 'upload-mismatch' && selected.length > 0) {
-          state.files.push({ name: 'unexpected-extra.png', url: state.files[0].url });
-        }
-        renderAttachments();
+        if (selected.length === 0) return;
+        const progress = document.getElementById('progressTemplate').content.firstElementChild.cloneNode(true);
+        attachments.appendChild(progress);
+        setTimeout(() => {
+          progress.remove();
+          for (const file of selected) {
+            state.files.push({ name: file.name, url: URL.createObjectURL(file) });
+          }
+          if (scenario === 'upload-mismatch') {
+            state.files.push({ name: 'unexpected-extra.png', url: state.files[0].url });
+          }
+          renderAttachments();
+        }, 450);
       });
 
       bodyEditor.addEventListener('input', updateCounter);
@@ -173,6 +184,9 @@
       }
       if (scenario === 'captcha') {
         showOverlay('安全验证：请完成人机验证（captcha）。');
+      }
+      if (scenario === 'text-only') {
+        document.getElementById('textOnlyNote').hidden = false;
       }
       if (scenario === 'length-error') {
         const alert = document.createElement('div');

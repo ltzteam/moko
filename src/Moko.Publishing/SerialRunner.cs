@@ -68,6 +68,11 @@ public sealed class SerialRunner
                     timeout.CancelAfter(_limits.ObservationTimeout);
                     observation = await executor.ObserveAsync(adapter.ObservationQuery(state), timeout.Token).ConfigureAwait(false);
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    AddEvent(events, "cancelled", new JsonObject { ["stage"] = state.Step });
+                    return Interrupted(taskId, draft.PlatformId, state, commitAttempted, events, "任务已取消");
+                }
                 catch (Exception error)
                 {
                     var message = error is OperationCanceledException && !cancellationToken.IsCancellationRequested
@@ -123,6 +128,12 @@ public sealed class SerialRunner
                     {
                         timedOut = true;
                     }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    AddEvent(events, "cancelled", new JsonObject { ["committing"] = action.Committing });
+                    await CleanupSafely(executor).ConfigureAwait(false);
+                    return Interrupted(taskId, draft.PlatformId, decision.State, commitAttempted, events, "任务已取消");
                 }
                 catch (Exception error)
                 {
