@@ -24,8 +24,8 @@
       <Button Content="完整笔记 / 封面效果" MinHeight="30" Classes="tab" Classes.active="{Binding PreviewIsCover}" Command="{Binding ToggleCoverPreviewCommand}" IsVisible="{Binding CanvasIsPreview}" Margin="0,0,4,4" />
     </WrapPanel>
 
-    <ScrollViewer x:Name="EditScrollViewer" Grid.Row="2" IsVisible="{Binding ShowEdit}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0,0,14,0">
-      <StackPanel Spacing="18" HorizontalAlignment="Stretch">
+    <ScrollViewer x:Name="EditScrollViewer" Grid.Row="2" IsVisible="{Binding ShowEdit}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" >
+      <StackPanel Spacing="18" Margin="0,0,14,0" HorizontalAlignment="Stretch">
         <StackPanel Spacing="8">
           <TextBlock Text="标题" Classes="h3" />
           <TextBox x:Name="TitleEditor" Text="{Binding EditorTitle}" IsReadOnly="{Binding !IsEditorEditable}" FontSize="16" />
@@ -64,7 +64,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="4">
                       <Button Classes="small" Width="30" Padding="0" Command="{Binding MoveLeftCommand}" IsEnabled="{Binding $parent[UserControl].DataContext.IsEditorEditable}" ToolTip.Tip="左移（前移封面顺序）"><controls:IconView IconName="chevron-left" Width="14" Height="14" /></Button>
                       <Button Classes="small" Width="30" Padding="0" Command="{Binding MoveRightCommand}" IsEnabled="{Binding $parent[UserControl].DataContext.IsEditorEditable}" ToolTip.Tip="右移（后移封面顺序）"><controls:IconView IconName="chevron-right" Width="14" Height="14" /></Button>
-                      <Button Content="移除" Classes="small" Command="{Binding RemoveCommand}" IsEnabled="{Binding $parent[UserControl].DataContext.IsEditorEditable}" />
+                      <Button x:Name="RemoveAssetButton" Classes="small" Width="30" Padding="0" Command="{Binding RemoveCommand}" IsEnabled="{Binding $parent[UserControl].DataContext.IsEditorEditable}" ToolTip.Tip="移除这张配图"><controls:IconView IconName="trash" Width="14" Height="14" /></Button>
                     </StackPanel>
                   </StackPanel>
                 </Border>
@@ -81,8 +81,8 @@
           <ItemsControl ItemsSource="{Binding Assets}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Border Margin="0,0,0,12" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource MistBrush}">
-                  <Image Source="{Binding Image}" Stretch="Uniform" MaxHeight="440" />
+                <Border Margin="0,0,0,8" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource PaperBrush}" Height="280" MaxWidth="480" HorizontalAlignment="Left">
+                  <Image Source="{Binding Image}" Stretch="Uniform" MaxHeight="280" />
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
@@ -98,7 +98,7 @@
     <Grid Grid.Row="2" IsVisible="{Binding ShowCoverPreview}">
       <Border Classes="card" Width="300" Padding="0" HorizontalAlignment="Center" VerticalAlignment="Top">
         <StackPanel>
-          <Border Height="340" CornerRadius="13,13,0,0" ClipToBounds="True" Background="{DynamicResource MistBrush}">
+          <Border Height="400" CornerRadius="10,10,0,0" ClipToBounds="True" Background="{DynamicResource MistBrush}">
             <Image Source="{Binding Assets[0].Image}" Stretch="Uniform" />
           </Border>
           <TextBlock Text="{Binding EditorTitle}" Margin="18" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />

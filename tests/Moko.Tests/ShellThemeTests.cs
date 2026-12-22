@@ -127,6 +127,57 @@ public sealed class ShellThemeTests
         finally { window.Close(); }
     }
 
+    [AvaloniaFact]
+    public async Task Headless_layout_matrix_fits_minimum_and_default_sizes_in_light_and_dark()
+    {
+        using var fixture = new TestStore();
+        var draft = fixture.Creations.Create(fixture.Store.CreateSession("矩阵测试").Id, TestData.Content("矩阵标题", "矩阵正文内容"));
+        var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
+        fixture.Store.ConfirmPublish(confirmation.Id, draft.Revision, confirmation.Target.Fingerprint);
+
+        var publish = new PublishService(fixture.Store, new NullRunner());
+        var interactions = new FakeInteractions();
+        var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
+            new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load()), publish, interactions);
+
+        try
+        {
+            foreach (var variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            {
+                Avalonia.Application.Current!.RequestedThemeVariant = variant;
+                foreach (var (width, height) in new[] { (960, 640), (1440, 900) })
+                {
+                    var main = new MainViewModel(workspace, new PublishHistoryViewModel(fixture.Store, publish, interactions),
+                        new SettingsViewModel(new FakeKeyStore(), new NullTransport(), interactions),
+                        new DiagnosticsViewModel(new SerialRunner(), new NullExecutor(), interactions));
+                    var window = new Moko.Desktop.MainWindow { DataContext = main, Width = width, Height = height };
+                    window.Show();
+                    try
+                    {
+                        await workspace.OpenDraftFromHistoryAsync(draft.Id);
+                        foreach (var page in new[] { AppPage.Creative, AppPage.Publish, AppPage.Settings })
+                        {
+                            main.NavigateCommand.Execute(page);
+                            window.UpdateLayout();
+                            Dispatcher.UIThread.RunJobs();
+
+                            var rightLimit = window.Bounds.Width + 1;
+                            var visibleCards = window.GetVisualDescendants().OfType<Border>()
+                                .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("card")).ToArray();
+                            foreach (var card in visibleCards)
+                            {
+                                var cardRight = card.TranslatePoint(new Avalonia.Point(card.Bounds.Width, 0), window)!.Value.X;
+                                Assert.True(cardRight <= rightLimit, $"{page} {variant} {width}x{height}: card right {cardRight} exceeded window {width}");
+                            }
+                        }
+                    }
+                    finally { window.Close(); }
+                }
+            }
+        }
+        finally { Avalonia.Application.Current!.RequestedThemeVariant = ThemeVariant.Light; }
+    }
+
     private static bool IsVisibleInTree(Avalonia.Visual visual)
         => visual.IsVisible && (visual.GetVisualParent() is not Avalonia.Visual parent || IsVisibleInTree(parent));
 

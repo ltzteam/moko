@@ -42,7 +42,7 @@ public sealed class PublishNodeModalTests
         window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
 
-        var confirmButton = window.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Content, "确认发布"));
+        var confirmButton = window.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Content, "确认发布") && b.IsEffectivelyVisible);
         Assert.True(confirmButton.IsVisible);
         var bottomRight = confirmButton.TranslatePoint(new Point(confirmButton.Bounds.Width, confirmButton.Bounds.Height), window);
         Assert.NotNull(bottomRight);

@@ -28,7 +28,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var commandModifier = (e.KeyModifiers & (KeyModifiers.Meta | KeyModifiers.Control)) != 0;
+            var commandModifier = e.KeyModifiers.HasFlag(OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control);
             if (commandModifier && e.Key == Key.N)
             {
                 if (!main.IsCreative) main.NavigateCommand.Execute(AppPage.Creative);

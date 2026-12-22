@@ -117,7 +117,8 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
 
     private static IReadOnlyList<Guid> Assets(JsonObject input, IReadOnlySet<Guid> allowed)
     {
-        var ids = (input["asset_ids"]?.AsArray() ?? []).Select(node => node?.GetValue<Guid>() ?? throw new InvalidOperationException("图片 ID 无效")).Distinct().ToArray();
+        var array = input["asset_ids"] as JsonArray ?? [];
+        var ids = array.Select(node => Guid.TryParse(node?.ToString(), out var id) ? id : throw new InvalidOperationException("图片 ID 无效")).Distinct().ToArray();
         if (ids.Any(id => !allowed.Contains(id))) throw new InvalidOperationException("工具引用了未经用户授权的素材");
         return ids;
     }

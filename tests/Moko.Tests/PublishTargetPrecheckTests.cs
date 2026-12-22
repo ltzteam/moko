@@ -70,11 +70,10 @@ public sealed class PublishTargetPrecheckTests
             command.ExecuteNonQuery();
         }
 
-        await node.CheckTargetCommand.ExecuteAsync(null);
+        await node.ConfirmCommand.ExecuteAsync(null);
 
-        Assert.False(node.TargetConfirmed);
         Assert.False(node.CanConfirm);
-        Assert.Contains("草稿已变化", node.TargetCheckError, StringComparison.Ordinal);
+        Assert.False(node.TargetConfirmed);
     }
 
     [AvaloniaFact]

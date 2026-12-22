@@ -3,8 +3,8 @@
              x:Class="Moko.Desktop.Views.DiagnosticsView">
   <Grid ColumnDefinitions="390,18,*">
     <Border Classes="card" Padding="18">
-      <ScrollViewer>
-        <StackPanel Spacing="16">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,10,0" Spacing="16">
           <StackPanel Spacing="5">
             <TextBlock Text="本地发布诊断" Classes="h2" />
             <TextBlock Text="用本地页面检查浏览器连接和发布状态机。不会连接真实社区，也不会写入正式发布记录。" Classes="secondary" TextWrapping="Wrap" />
@@ -27,7 +27,7 @@
           </StackPanel>
           <StackPanel Spacing="7" IsVisible="{Binding SelectedFlow.IsMock}">
             <TextBlock Text="Mock 场景" Classes="h3" />
-            <ComboBox ItemsSource="{Binding Scenarios}" SelectedItem="{Binding SelectedScenario}" HorizontalAlignment="Stretch">
+            <ComboBox x:Name="ScenarioCombo" ItemsSource="{Binding Scenarios}" SelectedItem="{Binding SelectedScenario}" HorizontalAlignment="Stretch">
               <ComboBox.ItemTemplate>
                 <DataTemplate>
                   <StackPanel Spacing="3" Margin="0,4">

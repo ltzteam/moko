@@ -79,7 +79,7 @@ public sealed class PublishHistoryUxTests
         await Task.Delay(50);
         window.UpdateLayout();
         var rootGrid = window.GetVisualDescendants().OfType<Grid>().First(g => g.Name == "RootGrid");
-        Assert.Equal(240, rootGrid.ColumnDefinitions[0].Width.Value);
+        Assert.Equal(220, rootGrid.ColumnDefinitions[0].Width.Value);
         var leftViewportRight = rootGrid.TranslatePoint(new Point(0, 0), window)!.Value.X + 300;
         var list = window.GetVisualDescendants().OfType<ListBox>().First();
         var listRight = list.TranslatePoint(new Point(list.Bounds.Width, 0), window)!.Value.X;

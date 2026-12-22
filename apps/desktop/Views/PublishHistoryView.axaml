@@ -60,21 +60,21 @@
     <Border x:Name="DetailCard" Grid.Column="2" Classes="card" IsVisible="{Binding HasFilteredTasks}">
       <Grid RowDefinitions="Auto,*">
         <Border x:Name="DetailToolbarBorder" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="20,14">
-          <Grid x:Name="DetailToolbarGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto">
+          <Grid x:Name="DetailToolbarGrid" ColumnDefinitions="Auto,*" RowDefinitions="Auto">
             <StackPanel x:Name="DetailTabsPanel" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <Button Content="发布内容" MinHeight="32" Classes="tab" Classes.active="{Binding ShowContent}" Command="{Binding ShowContentTabCommand}" />
               <Button Content="执行记录" MinHeight="32" Classes="tab" Classes.active="{Binding ShowTimeline}" Command="{Binding ShowTimelineTabCommand}" />
             </StackPanel>
             <WrapPanel x:Name="DetailActionsPanel" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-              <Button Content="查看原创作" Classes="small" Command="{Binding OpenDraftCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,0" />
-              <Button Content="复制为新创作" Classes="small" Command="{Binding CopyDraftCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,0" />
+              <Button Content="查看原创作" Classes="small" Padding="8,4" Command="{Binding OpenDraftCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,6,0" />
+              <Button Content="复制为新创作" Classes="small" Padding="8,4" Command="{Binding CopyDraftCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,6,0" />
               <Button Content="重新核对发布" Classes="primary small" Command="{Binding RetryPublishCommand}" IsVisible="{Binding SelectedTask.CanRetry}" IsEnabled="{Binding !Busy}" />
             </WrapPanel>
           </Grid>
         </Border>
 
-        <ScrollViewer Grid.Row="1" Padding="24,20,32,20" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="18">
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="24,20,28,20" Spacing="18">
             <StackPanel Spacing="10">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Border Classes="badge" Classes.success="{Binding SelectedTask.IsSubmitted}" Classes.warning="{Binding SelectedTask.IsAttention}" Classes.error="{Binding SelectedTask.IsIncomplete}">

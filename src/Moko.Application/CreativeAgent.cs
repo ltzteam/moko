@@ -124,13 +124,13 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
         }
         catch (OperationCanceledException)
         {
-            assistant = store.UpdateMessage(assistant.Id, response.ToString(), "{}", MessageStatus.Stopped);
+            assistant = store.UpdateMessage(assistant.Id, JoinPartial(response, pendingRound), "{}", MessageStatus.Stopped);
             await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content)).ConfigureAwait(false);
             return new AgentTurnResult(session.Id, assistant);
         }
         catch (Exception error)
         {
-            var partial = response.ToString() + pendingRound;
+            var partial = JoinPartial(response, pendingRound);
             var failureText = string.IsNullOrWhiteSpace(partial)
                 ? $"生成失败：{error.Message}"
                 : $"{partial}\n\n生成失败：{error.Message}";
@@ -139,6 +139,9 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
             throw;
         }
     }
+
+    private static string JoinPartial(StringBuilder completed, StringBuilder pending) =>
+        pending.Length == 0 ? completed.ToString() : completed.Length == 0 ? pending.ToString() : completed + "\n\n" + pending;
 
     private List<ModelMessage> BuildModelMessages(Guid sessionId, Guid excludeMessageId) => store.ListMessages(sessionId)
         .Where(message => message.Id != excludeMessageId && message.Role != ChatRole.Tool && message.Status == MessageStatus.Complete)

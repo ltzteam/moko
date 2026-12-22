@@ -112,6 +112,8 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         _targetCheckCancellation?.Dispose();
         _targetCheckCancellation = new CancellationTokenSource();
         var token = _targetCheckCancellation.Token;
+        EnsureCurrentConfirmationBeforeCheck();
+        if (!CanCheckTarget) return;
         CheckingTarget = true;
         TargetCheckError = "";
         Status = "正在连接 Chrome 并读取已登录的小红书账号…";
@@ -137,6 +139,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
             TargetConfirmed = false;
             TargetName = _confirmation.Target.IsConfirmed ? _confirmation.Target.DisplayName : "当前 Chrome";
             TargetCheckError = error.Message;
+            RecoverStaleConfirmationIfNeeded(error);
             TargetStatusText = TargetStatusTextForCurrentState();
             Status = "发布目标尚未核对成功。修复浏览器连接或登录状态后重新点击核对。";
         }
@@ -168,6 +171,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         {
             Error = error.Message;
             Busy = false;
+            RecoverStaleConfirmationIfNeeded(error);
         }
         UpdateCanConfirm();
     }
@@ -177,8 +181,21 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     {
         if (!CanClose) return;
         _targetCheckCancellation?.Cancel();
-        _publish.Cancel(_confirmation.Id);
+        DiscardPendingConfirmation();
         Closed?.Invoke();
+    }
+
+    public void DisposeNodeResources()
+    {
+        _targetCheckCancellation?.Cancel();
+        _targetCheckCancellation?.Dispose();
+        _targetCheckCancellation = null;
+    }
+
+    public void DiscardPendingConfirmation()
+    {
+        if (Busy || Submitted) return;
+        try { _publish.Cancel(_confirmation.Id); } catch (PublishConfirmationException) { }
     }
 
     public void OnPublishCompleted(PublishTask task)
@@ -203,6 +220,64 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
             TargetStatusText = TargetStatusTextForCurrentState();
         }
         UpdateCanConfirm();
+    }
+
+    private void EnsureCurrentConfirmationBeforeCheck()
+    {
+        var currentDraft = _store.GetDraft(_draft.Id);
+        var latestConfirmation = _store.GetPublishConfirmation(_confirmation.Id);
+        if (currentDraft is not null && currentDraft.Status == DraftStatus.Draft
+            && latestConfirmation?.Status == PublishConfirmationStatus.Pending
+            && latestConfirmation.DraftRevision == currentDraft.Revision) return;
+
+        if (!TryRefreshConfirmationSnapshot())
+            TargetCheckError = "当前草稿已锁定或不存在，请关闭弹窗查看最新状态。";
+        else
+            TargetCheckError = "草稿已更新，已加载最新快照继续核对。";
+    }
+
+    private void RecoverStaleConfirmationIfNeeded(Exception error)
+    {
+        var currentDraft = _store.GetDraft(_draft.Id);
+        var latestConfirmation = _store.GetPublishConfirmation(_confirmation.Id);
+        var isStale = currentDraft is null
+            || _confirmation.DraftRevision != currentDraft.Revision
+            || latestConfirmation?.Status != PublishConfirmationStatus.Pending;
+        if (!isStale) return;
+
+        if (!TryRefreshConfirmationSnapshot())
+        {
+            TargetConfirmed = false;
+            Status = "当前草稿状态已锁定，无法继续本次确认，请关闭弹窗查看最新状态。";
+        }
+        else
+        {
+            TargetCheckError = "草稿或发布快照已更新，已加载最新快照，请确认后继续核对。";
+            Status = "草稿或确认单已变化，已加载最新快照，请重新核对。";
+        }
+        UpdateCanConfirm();
+    }
+
+    private bool TryRefreshConfirmationSnapshot()
+    {
+        var currentDraft = _store.GetDraft(_draft.Id);
+        if (currentDraft is not { Status: DraftStatus.Draft }) { TargetConfirmed = false; UpdateCanConfirm(); return false; }
+        try
+        {
+            _confirmation = _publish.Prepare(_draft.Id, currentDraft.Revision);
+            TargetName = _confirmation.Target.DisplayName;
+            TargetConfirmed = _confirmation.Target.IsConfirmed;
+            ValidateContent();
+            TargetStatusText = TargetStatusTextForCurrentState();
+            return true;
+        }
+        catch (Exception prepareError)
+        {
+            TargetConfirmed = false;
+            Status = "发布状态已变化，请关闭弹窗后重新打开发布前检查。" + prepareError.Message;
+            UpdateCanConfirm();
+            return false;
+        }
     }
 
     private void ValidateContent()

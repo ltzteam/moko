@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:Moko.Desktop.Controls"
              x:Class="Moko.Desktop.Views.PublishNodeView">
-  <Border Classes="card" Padding="0" MaxWidth="520" MaxHeight="680" HorizontalAlignment="Center" VerticalAlignment="Center">
+  <Border Classes="card" Padding="0" MaxWidth="520" MaxHeight="600" HorizontalAlignment="Center" VerticalAlignment="Center">
     <Grid RowDefinitions="Auto,*,Auto">
       <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="24,20,20,0">
         <StackPanel Spacing="6">
@@ -16,7 +16,7 @@
                 Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" ToolTip.Tip="关闭"><controls:IconView IconName="close" Width="14" Height="14" /></Button>
       </Grid>
 
-      <ScrollViewer Grid.Row="1" Margin="24,14,24,0" MaxHeight="440" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <ScrollViewer Grid.Row="1" Margin="24,14,24,0" MaxHeight="380" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="14">
           <Border Classes="paper" Padding="14">
             <Grid ColumnDefinitions="76,14,*">
@@ -34,7 +34,7 @@
           <Border Classes="paper" Padding="14">
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Spacing="3" VerticalAlignment="Center">
+                <StackPanel Spacing="3" VerticalAlignment="Center" Margin="0,0,12,0">
                   <TextBlock Text="发布目标" Classes="h3" />
                   <TextBlock Text="{Binding TargetStatusText}" Classes="caption" TextWrapping="Wrap" />
                 </StackPanel>

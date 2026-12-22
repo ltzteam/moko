@@ -46,6 +46,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         _publish = publish;
         _interactions = interactions;
         _publish.PublishCompleted += OnPublishCompleted;
+        Messages.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ShowEmptyDraftConversationHint));
         Sessions.CollectionChanged += (_, _) => OnPropertyChanged(nameof(VisibleSessions));
         ArchivedSessions.CollectionChanged += (_, _) =>
         {
@@ -62,6 +63,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public void RequestComposerFocus() => FocusComposerRequested?.Invoke();
 
     public bool HasPendingAttachments => PendingAttachments.Count > 0;
+    public bool ShowEmptyDraftConversationHint => HasDraft && Messages.Count == 0;
+    public IReadOnlyList<Guid> PendingImageIds => _pendingEntries.Where(item => item.Asset is not null).Select(item => item.Asset!.Id).ToArray();
     public bool HasStatusMessage => !string.IsNullOrWhiteSpace(StatusMessage);
     public bool IsStatusBannerVisible => HasStatusMessage && StatusKind != "info";
     public bool IsStatusInfoVisible => HasStatusMessage && StatusKind == "info";
@@ -252,7 +255,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         try
         {
             await _agent.RetryAsync(sessionId, OnAgentEventAsync, _turnCancellation.Token);
-            ClearPendingChatEntries();
         }
         catch (Exception error)
         {
@@ -513,6 +515,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(IsEditorEditable));
         OnPropertyChanged(nameof(IsEditorLockedByAgent));
         OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(ShowEmptyDraftConversationHint));
     }
     partial void OnHasDraftChanged(bool value)
     {
@@ -522,6 +525,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(ShowPreview));
         OnPropertyChanged(nameof(ShowFullPreview));
         OnPropertyChanged(nameof(ShowCoverPreview));
+        OnPropertyChanged(nameof(ShowEmptyDraftConversationHint));
         OnPropertyChanged(nameof(IsEditorEditable));
         OnPropertyChanged(nameof(IsEditorLockedByAgent));
         OnPropertyChanged(nameof(CanUndo));
@@ -607,6 +611,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         {
             PublishNode.SettingsRequested -= OpenBrowserSettingsFromPublish;
             PublishNode.Closed -= OnPublishNodeClosed;
+            PublishNode.DiscardPendingConfirmation();
+            PublishNode.DisposeNodeResources();
         }
         PublishNode = null;
         HasPublishNode = false;

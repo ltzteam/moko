@@ -3,7 +3,7 @@
              xmlns:views="clr-namespace:Moko.Desktop.Views"
              xmlns:controls="clr-namespace:Moko.Desktop.Controls"
              x:Class="Moko.Desktop.Views.ConversationView">
-  <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" Margin="24" MaxWidth="920" HorizontalAlignment="Center">
+  <Grid RowDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="24" MaxWidth="920" HorizontalAlignment="Center">
     <StackPanel IsVisible="{Binding IsStarting}" HorizontalAlignment="Center" Margin="0,56,0,24" Spacing="16">
       <Border Width="54" Height="54" CornerRadius="15" Background="{DynamicResource AccentTintBrush}" HorizontalAlignment="Center">
         <controls:IconView IconName="sparkle" Width="28" Height="28" IconBrush="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -42,11 +42,18 @@
         </ItemsControl>
       </ScrollViewer>
 
+      <StackPanel IsVisible="{Binding ShowEmptyDraftConversationHint}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="420">
+        <TextBlock Text="这篇草稿还没有对话记录" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Center" />
+        <TextBlock Text="在下方告诉我你想怎么调整右侧草稿，例如“把标题改得更口语化”或“补充三个话题”。" Classes="secondary" TextWrapping="Wrap" TextAlignment="Center" />
+      </StackPanel>
+
       <Button x:Name="BackToBottomButton" Content="↓ 回到底部" Classes="small" HorizontalAlignment="Center" VerticalAlignment="Bottom"
               Margin="0,0,0,14" IsVisible="False" Click="BackToBottom_Click" />
     </Panel>
 
-    <StackPanel Grid.Row="2" Spacing="6" Margin="0,6,0,0">
+    <views:PublishNodeView Grid.Row="2" DataContext="{Binding PublishNode}" IsVisible="{Binding HasInlinePublishNode}" MaxHeight="380" Margin="0,8,0,0" />
+
+    <StackPanel Grid.Row="3" Spacing="6" Margin="0,6,0,0">
       <TextBlock Text="助手正在思考…" Classes="caption" IsVisible="{Binding Busy}" />
       <Border Classes="status neutral error-status" Classes.error="{Binding IsStatusError}" Classes.warning="{Binding IsStatusWarning}" Padding="10,8" CornerRadius="8" IsVisible="{Binding IsStatusBannerVisible}">
         <TextBlock Text="{Binding StatusMessage}" Classes="status-text" FontSize="12" TextWrapping="Wrap" />
@@ -54,7 +61,7 @@
       <TextBlock Text="{Binding StatusMessage}" Classes="caption" IsVisible="{Binding IsStatusInfoVisible}" TextWrapping="Wrap" />
     </StackPanel>
 
-    <Border x:Name="ComposerDropBorder" Grid.Row="3" Classes="card composer" Padding="14,10" Margin="0,8,0,0" DragDrop.AllowDrop="True">
+    <Border x:Name="ComposerDropBorder" Grid.Row="4" Classes="card composer" Padding="14,10" Margin="0,8,0,0" DragDrop.AllowDrop="True">
       <StackPanel Spacing="8">
         <ItemsControl ItemsSource="{Binding PendingAttachments}" IsVisible="{Binding HasPendingAttachments}">
           <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -75,7 +82,7 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <TextBox x:Name="ComposerBox" Text="{Binding Composer}" Watermark="输入想法、要求，或拖入 / 粘贴图片和参考文档…"
+        <TextBox x:Name="ComposerBox" Text="{Binding Composer}" Watermark="输入想法或拖入图片…（Enter 发送 · ⌘L 聚焦）"
                  AcceptsReturn="True" MinHeight="68" MaxHeight="170" TextWrapping="Wrap"
                  BorderThickness="0" Background="Transparent" />
         <Grid ColumnDefinitions="*,Auto">
@@ -92,6 +99,6 @@
       </StackPanel>
     </Border>
 
-    <TextBlock Grid.Row="4" Text="Enter 发送 · Shift+Enter 换行 · ⌘L 聚焦 · ⌘N 新建对话 · Esc 停止" Classes="caption" Margin="2,6,0,0" TextWrapping="Wrap" />
+    <TextBlock Grid.Row="5" Text="Enter 发送 · Shift+Enter 换行 · ⌘L 聚焦 · ⌘N 新建对话 · Esc 停止" Classes="caption" Margin="2,6,0,0" TextWrapping="Wrap" />
   </Grid>
 </UserControl>

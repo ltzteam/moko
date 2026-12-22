@@ -34,11 +34,12 @@ internal sealed class FakeChatModel(params IReadOnlyList<ChatModelEvent>[] round
 {
     private int _round;
     public List<ChatModelRequest> Requests { get; } = [];
+    public IReadOnlyList<ChatModelEvent>[] Rounds { get; set; } = rounds;
 
     public async IAsyncEnumerable<ChatModelEvent> StreamAsync(ChatModelRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         Requests.Add(request);
-        var round = _round < rounds.Length ? rounds[_round++] : [new TextDelta("完成")];
+        var round = _round < Rounds.Length ? Rounds[_round++] : [new TextDelta("完成")];
         foreach (var item in round)
         {
             cancellationToken.ThrowIfCancellationRequested();
