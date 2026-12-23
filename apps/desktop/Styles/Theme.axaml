@@ -322,21 +322,30 @@
 
   <Style Selector="Border.session-row">
     <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
   </Style>
   <Style Selector="Border.session-row:pointerover">
     <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
   </Style>
   <Style Selector="Border.session-row.active">
-    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+  </Style>
+  <Style Selector="Border.session-row.active:pointerover">
+    <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
   </Style>
   <Style Selector="Button.session-open">
     <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="0" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Padding" Value="9,7" />
     <Setter Property="MinHeight" Value="0" />
+    <Setter Property="CornerRadius" Value="7" />
     <Setter Property="FontWeight" Value="Normal" />
   </Style>
-  <Style Selector="Button.session-open:pointerover">
+  <Style Selector="Button.session-open:pointerover, Button.session-open:focus, Button.session-open:focus-visible">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>

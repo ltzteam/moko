@@ -45,7 +45,7 @@
               <ItemsControl ItemsSource="{Binding Creative.VisibleSessions}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Border Classes="session-row" Classes.active="{Binding IsSelected}" Padding="8,7" Margin="0,0,0,3" CornerRadius="7">
+                    <Border Classes="session-row" Classes.active="{Binding IsSelected}" Padding="0" Margin="0,0,0,3" CornerRadius="8" ClipToBounds="True">
                       <Border.ContextFlyout>
                         <MenuFlyout>
                           <MenuItem Header="重命名" Command="{Binding StartRenameCommand}" />
@@ -55,8 +55,8 @@
                           <MenuItem Header="删除" Command="{Binding DeleteCommand}" />
                         </MenuFlyout>
                       </Border.ContextFlyout>
-                      <Grid ColumnDefinitions="*,24">
-                        <Button Classes="session-open" Command="{Binding OpenCommand}" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" IsVisible="{Binding !IsEditing}">
+                      <Grid ColumnDefinitions="*,28">
+                        <Button Classes="session-open" Command="{Binding OpenCommand}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="9,7" IsVisible="{Binding !IsEditing}">
                           <StackPanel Spacing="4">
                             <TextBlock Text="{Binding Title}" FontWeight="Medium" FontSize="13" TextTrimming="CharacterEllipsis" MaxLines="1" />
                             <TextBlock Text="{Binding Subtitle}" Classes="caption" TextTrimming="CharacterEllipsis" MaxLines="1" />
@@ -77,7 +77,7 @@
                           </StackPanel>
                         </Button>
 
-                        <StackPanel IsVisible="{Binding IsEditing}" Spacing="6" Grid.ColumnSpan="2">
+                        <StackPanel IsVisible="{Binding IsEditing}" Spacing="6" Grid.ColumnSpan="2" Margin="10,8">
                           <TextBox Text="{Binding RenameText}" FontSize="13" Padding="8,5" MinHeight="30" Watermark="输入会话名称" />
                           <WrapPanel>
                             <Button Content="保存" Classes="small primary" MinHeight="26" Padding="9,2" Command="{Binding CommitRenameCommand}" Margin="0,0,6,0" />
@@ -85,7 +85,8 @@
                           </WrapPanel>
                         </StackPanel>
 
-                        <Button Grid.Column="1" Content="⋯" Classes="icon-ghost" Width="24" Height="24" MinHeight="24" Padding="0" VerticalAlignment="Top" IsVisible="{Binding !IsEditing}" ToolTip.Tip="会话更多操作">
+                        <Button Grid.Column="1" Classes="icon-ghost session-more" Width="28" MinHeight="30" Padding="0" Margin="0,4,4,4" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsVisible="{Binding !IsEditing}" ToolTip.Tip="会话更多操作">
+                          <controls:IconView IconName="more" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
                           <Button.Flyout>
                             <MenuFlyout>
                               <MenuItem Header="重命名" Command="{Binding StartRenameCommand}" />
@@ -93,8 +94,6 @@
                               <MenuItem Header="恢复会话" Command="{Binding RestoreCommand}" IsVisible="{Binding IsArchived}" />
                               <Separator />
                               <MenuItem Header="删除" Command="{Binding DeleteCommand}" />
-                          <Separator />
-                          <MenuItem Header="删除" Command="{Binding DeleteCommand}" />
                             </MenuFlyout>
                           </Button.Flyout>
                         </Button>
