@@ -24,6 +24,7 @@ public interface IMokoStore
     Guid? GetActiveCreationId(Guid sessionId);
     Guid? GetPrimaryDraftId(Guid creationId);
     CreationDraft CreateVariant(Guid creationId, DraftContent content, string platformId, Guid? derivedFromDraftId = null, DraftContent? derivedBaseSnapshot = null);
+    CreationDraft ApplyVariantSync(Guid draftId, Guid sourceDraftId, long expectedTargetRevision, DraftContent content, DraftChangeKind kind, string summary, bool trackHistory);
     void SetDraftStatus(Guid draftId, DraftStatus status);
 
     LocalAsset RegisterAsset(string path, string originalName, string mediaType, long byteLength);

@@ -83,6 +83,47 @@ public sealed class CreationService(IMokoStore store, IAssetStorage assets)
 
     public DraftDerivation Derive(Guid draftId, string targetPlatformId) => DeriveVariant(draftId, targetPlatformId);
 
+    public VariantSyncPreview PreviewSync(Guid sourceDraftId, Guid targetDraftId)
+    {
+        var source = store.GetDraft(sourceDraftId) ?? throw new InvalidOperationException("源草稿不存在");
+        var target = store.GetDraft(targetDraftId) ?? throw new InvalidOperationException("目标草稿不存在");
+        if (source.CreationId != target.CreationId) throw new InvalidOperationException("只能在同一作品的平台版本之间同步");
+
+        var changes = new List<VariantFieldChange>();
+        if (!string.Equals(source.Content.Title, target.Content.Title, StringComparison.Ordinal))
+            changes.Add(new VariantFieldChange("title", "标题", target.Content.Title, source.Content.Title));
+        if (!string.Equals(source.Content.Body, target.Content.Body, StringComparison.Ordinal))
+            changes.Add(new VariantFieldChange("body", "正文", target.Content.Body, source.Content.Body));
+        if (!source.Content.Topics.SequenceEqual(target.Content.Topics, StringComparer.Ordinal))
+            changes.Add(new VariantFieldChange("topics", "话题", string.Join("，", target.Content.Topics), string.Join("，", source.Content.Topics)));
+        if (!source.Content.AssetIds.SequenceEqual(target.Content.AssetIds))
+            changes.Add(new VariantFieldChange("asset_ids", "配图", $"{target.Content.AssetIds.Count} 张", $"{source.Content.AssetIds.Count} 张"));
+
+        var hasIndependentEdits = target.DerivedBaseSnapshot is { } baseline && !ContentEquals(target.Content, baseline);
+        return new VariantSyncPreview(sourceDraftId, targetDraftId, hasIndependentEdits, changes.Count > 0, changes);
+    }
+
+    public CreationDraft ApplySync(Guid sourceDraftId, Guid targetDraftId, long expectedTargetRevision, VariantSyncMode mode, DraftContent? adaptedContent = null)
+    {
+        var source = store.GetDraft(sourceDraftId) ?? throw new InvalidOperationException("源草稿不存在");
+        var target = store.GetDraft(targetDraftId) ?? throw new InvalidOperationException("目标草稿不存在");
+        if (source.CreationId != target.CreationId) throw new InvalidOperationException("只能在同一作品的平台版本之间同步");
+
+        if (mode == VariantSyncMode.AdaptedContent)
+        {
+            if (adaptedContent is null) throw new InvalidOperationException("AdaptedContent 同步必须提供改写后的内容");
+            return store.ApplyVariantSync(targetDraftId, sourceDraftId, expectedTargetRevision, adaptedContent, DraftChangeKind.Ai, "AI 同步适配平台版本", true);
+        }
+
+        return store.ApplyVariantSync(targetDraftId, sourceDraftId, expectedTargetRevision, source.Content, DraftChangeKind.Manual, "从主稿同步覆盖", false);
+    }
+
+    private static bool ContentEquals(DraftContent left, DraftContent right) =>
+        string.Equals(left.Title, right.Title, StringComparison.Ordinal)
+        && string.Equals(left.Body, right.Body, StringComparison.Ordinal)
+        && left.Topics.SequenceEqual(right.Topics, StringComparer.Ordinal)
+        && left.AssetIds.SequenceEqual(right.AssetIds);
+
     public DraftDerivation DeriveVariant(Guid draftId, string targetPlatformId)
     {
         if (!PlatformIds.IsAuthoringPlatform(targetPlatformId)) throw new InvalidOperationException($"不支持的平台：{targetPlatformId}");
@@ -97,3 +138,18 @@ public sealed class CreationService(IMokoStore store, IAssetStorage assets)
 }
 
 public sealed record DraftDerivation(CreationDraft Draft, int DroppedImageCount, IReadOnlyList<Guid>? DroppedAssetIds = null);
+
+public enum VariantSyncMode
+{
+    Overwrite,
+    AdaptedContent,
+}
+
+public sealed record VariantFieldChange(string Field, string Label, string Before, string After);
+
+public sealed record VariantSyncPreview(
+    Guid SourceDraftId,
+    Guid TargetDraftId,
+    bool TargetHasIndependentEdits,
+    bool HasSourceUpdates,
+    IReadOnlyList<VariantFieldChange> Changes);

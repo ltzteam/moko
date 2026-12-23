@@ -5,6 +5,27 @@ using Moko.Domain;
 
 namespace Moko.Desktop.ViewModels;
 
+public sealed partial class SyncTargetItemViewModel : ViewModelBase
+{
+    public SyncTargetItemViewModel(Guid draftId, string platformId, string platformLabel, string summaryText, bool hasIndependentEdits, string selectedChoice)
+    {
+        DraftId = draftId;
+        PlatformId = platformId;
+        PlatformLabel = platformLabel;
+        SummaryText = summaryText;
+        HasIndependentEdits = hasIndependentEdits;
+        _selectedChoice = selectedChoice;
+    }
+
+    public Guid DraftId { get; }
+    public string PlatformId { get; }
+    public string PlatformLabel { get; }
+    public string SummaryText { get; }
+    public bool HasIndependentEdits { get; }
+    public string IndependentEditWarning => HasIndependentEdits ? "该版本有独立修改，覆盖前请确认" : "";
+    [ObservableProperty] private string _selectedChoice;
+}
+
 public sealed partial class VariantTabItemViewModel : ViewModelBase
 {
     public VariantTabItemViewModel(Guid draftId, string platformId, string label, string statusText, bool isSelected)

@@ -19,6 +19,16 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             ["topics"] = ArraySchema("结构化话题/标签，不带 #"),
             ["asset_ids"] = ArraySchema("用户已提供且允许用于作品的图片 ID"),
         }, ["title", "body"])),
+        new("upsert_platform_variant", "在当前作品中为指定目标平台生成或改写适配一个平台版本（如长文浓缩为 ≤280 加权字符推文、提炼 ≤20 字小红书标题）。省略的字段按源版本基础整理填入，绝不截断正文；若目标版本已存在则整体更新该版本且支持撤销，已发布/锁定版本拒绝修改。", ObjectSchema(new JsonObject
+        {
+            ["target_platform"] = PlatformSchema("要生成或改写适配的目标平台版本"),
+            ["source_draft_id"] = StringSchema("作为参考源的平台版本 draft_id（可选，默认当前作品主稿）"),
+            ["title"] = StringSchema("改写后的完整标题（可选，省略则沿用基础整理标题）"),
+            ["body"] = StringSchema("改写后的完整正文（可选，省略则沿用源正文不截断）"),
+            ["topics"] = ArraySchema("改写后的完整话题列表（可选）"),
+            ["asset_ids"] = ArraySchema("改写后的完整配图 ID 顺序（可选）"),
+            ["change_summary"] = StringSchema("本次改写摘要（可选）"),
+        }, ["target_platform"])),
         new("get_current_draft", "读取当前会话活动作品的各平台版本（variants）、当前主稿与 revision。", ObjectSchema([], [])),
         new("update_draft", "按用户明确修改要求直接更新指定平台版本。当前作品有多个平台版本时必须传 draft_id 或 platform 指明修改对象；必须携带最新 revision。", ObjectSchema(new JsonObject
         {
@@ -57,6 +67,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             var result = call.Name switch
             {
                 "create_draft" => Create(call.Arguments),
+                "upsert_platform_variant" => UpsertVariant(call.Arguments),
                 "get_current_draft" => Current(),
                 "update_draft" => Update(call.Arguments),
                 "set_draft_assets" => SetAssets(call.Arguments),
@@ -64,6 +75,10 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                 _ => Error("unknown_tool", "工具不存在"),
             };
             return Task.FromResult(result);
+        }
+        catch (DraftLockedException)
+        {
+            return Task.FromResult(Error("draft_locked", "目标平台版本正在发布、需要核对或已经提交，不能直接覆盖。"));
         }
         catch (RevisionConflictException error)
         {
@@ -160,6 +175,77 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         return new DraftValidator(platforms.Adapters).Validate(draft.PlatformId, draft.Content, paths, draft.CreationRevision, draft.Revision)
             .Select(issue => issue.Message).Distinct().ToArray();
     }
+
+    private string UpsertVariant(JsonObject input)
+    {
+        var targetPlatform = input["target_platform"]?.GetValue<string>() ?? throw new InvalidOperationException("缺少 target_platform");
+        if (!PlatformIds.IsAuthoringPlatform(targetPlatform)) throw new InvalidOperationException($"不支持的平台：{targetPlatform}");
+
+        CreationDraft source;
+        if (input["source_draft_id"]?.GetValue<string>() is { Length: > 0 } sourceIdText)
+        {
+            if (!Guid.TryParse(sourceIdText, out var sourceId)) throw new InvalidOperationException("source_draft_id 格式无效");
+            source = store.GetDraft(sourceId) ?? throw new InvalidOperationException("源草稿不存在");
+            if (source.SessionId != sessionId) throw new InvalidOperationException("源草稿不属于当前会话");
+        }
+        else
+        {
+            var activeCreationId = store.GetActiveCreationId(sessionId) ?? throw new InvalidOperationException("当前会话还没有作品可作为源稿");
+            var primaryId = store.GetPrimaryDraftId(activeCreationId) ?? throw new InvalidOperationException("当前作品没有主稿");
+            source = store.GetDraft(primaryId)!;
+        }
+
+        var allowed = allowedAssetIds.Concat(source.Content.AssetIds).ToHashSet();
+        var prepared = VariantContentPreparer.Prepare(source.Content, targetPlatform);
+        var hasTitle = input.TryGetPropertyValue("title", out var titleNode) && titleNode is not null;
+        var hasBody = input.TryGetPropertyValue("body", out var bodyNode) && bodyNode is not null;
+        var hasTopics = input.TryGetPropertyValue("topics", out var topicsNode) && topicsNode is not null;
+        var hasAssets = input.TryGetPropertyValue("asset_ids", out var assetsNode) && assetsNode is not null;
+
+        var content = new DraftContent(
+            hasTitle ? titleNode!.GetValue<string>() : prepared.Content.Title,
+            hasBody ? bodyNode!.GetValue<string>() : prepared.Content.Body,
+            hasTopics ? Strings(input, "topics") : prepared.Content.Topics,
+            hasAssets ? Assets(input, allowed) : prepared.Content.AssetIds).Normalize();
+        var summary = input["change_summary"]?.GetValue<string>() ?? "AI 改写适配平台版本";
+
+        var existing = store.ListDraftsByCreation(source.CreationId).FirstOrDefault(d => d.PlatformId == targetPlatform);
+        CreationDraft result;
+        bool createdFlag;
+        if (existing is null)
+        {
+            result = store.CreateVariant(source.CreationId, prepared.Content, targetPlatform, source.Id, source.Content);
+            createdFlag = true;
+            if (!SameContent(result.Content, content))
+            {
+                result = store.ApplyVariantSync(result.Id, source.Id, result.Revision, content, DraftChangeKind.Ai, summary, true);
+            }
+        }
+        else
+        {
+            if (existing.Status != DraftStatus.Draft) throw new DraftLockedException();
+            result = store.ApplyVariantSync(existing.Id, source.Id, existing.Revision, content, DraftChangeKind.Ai, summary, true);
+            createdFlag = false;
+        }
+
+        return JsonSerializer.Serialize(new
+        {
+            ok = true,
+            draft_id = result.Id,
+            creation_id = result.CreationId,
+            platform_id = result.PlatformId,
+            created = createdFlag,
+            revision = result.Revision,
+            content = result.Content,
+            validation_issues = ValidationMessages(result),
+        });
+    }
+
+    private static bool SameContent(DraftContent a, DraftContent b) =>
+        string.Equals(a.Title, b.Title, StringComparison.Ordinal)
+        && string.Equals(a.Body, b.Body, StringComparison.Ordinal)
+        && a.Topics.SequenceEqual(b.Topics, StringComparer.Ordinal)
+        && a.AssetIds.SequenceEqual(b.AssetIds);
 
     private string Current()
     {

@@ -106,6 +106,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public ObservableCollection<MessageItemViewModel> Messages { get; } = [];
     public ObservableCollection<AssetItemViewModel> Assets { get; } = [];
     public ObservableCollection<VariantTabItemViewModel> VariantTabs { get; } = [];
+    public ObservableCollection<SyncTargetItemViewModel> SyncTargets { get; } = [];
+    public IReadOnlyList<string> SyncChoiceOptions { get; } = ["跳过", "覆盖同步", "AI 融合改写"];
     public ObservableCollection<PendingAttachmentItemViewModel> PendingAttachments { get; } = [];
 
     [ObservableProperty] private Guid? _currentSessionId;
@@ -132,6 +134,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [ObservableProperty] private bool _hasPublishNode;
     [ObservableProperty] private bool _newDraftIncludeXiaohongshu = true;
     [ObservableProperty] private bool _newDraftIncludeTwitter;
+    [ObservableProperty] private bool _syncPanelOpen;
 
     public Guid? CurrentCreationId => _draft?.CreationId;
     public Guid? SelectedVariantDraftId => _draft?.Id;
@@ -294,16 +297,21 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         Busy = true;
         SetStatus("");
         Composer = "";
+        await RunAgentTurnAsync(request, restoreComposerOnError: text);
+    }
+
+    private async Task RunAgentTurnAsync(AgentRequest request, string? restoreComposerOnError = null, bool clearComposerEntries = true)
+    {
         _turnCancellation = new CancellationTokenSource();
         try
         {
             await _agent.SendAsync(request, OnAgentEventAsync, _turnCancellation.Token);
-            ClearPendingChatEntries();
+            if (clearComposerEntries) ClearPendingChatEntries();
             SetStatus("创作与对话已保存在本机。");
         }
         catch (Exception error)
         {
-            if (string.IsNullOrWhiteSpace(Composer)) Composer = text;
+            if (restoreComposerOnError is not null && string.IsNullOrWhiteSpace(Composer)) Composer = restoreComposerOnError;
             SetStatus(error.Message, "error");
         }
         finally
@@ -313,7 +321,150 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             _turnCancellation = null;
             if (CurrentSessionId is { } id) await LoadMessagesAsync(id);
             RefreshSessions();
+            RebuildVariantTabs();
         }
+    }
+
+    public bool ShowAdaptCurrentVariant => HasDraft && FindAdaptSource() is not null;
+    public bool HasMultipleVariantTabs => VariantTabs.Count > 1;
+    public string SyncSourceSummary
+    {
+        get
+        {
+            if (_draft is null) return "";
+            var primaryId = _store.GetPrimaryDraftId(_draft.CreationId);
+            var primary = primaryId is { } pid ? _store.GetDraft(pid) : null;
+            return primary is null ? "" : $"同步源（主稿）：{PlatformIds.ShortName(primary.PlatformId)} · {primary.Content.Title}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task OpenSyncPanelAsync()
+    {
+        if (_draft is null || Busy || VariantTabs.Count < 2) return;
+        if (!await SaveNowAsync()) return;
+        var primaryId = _store.GetPrimaryDraftId(_draft.CreationId);
+        var source = primaryId is { } pid ? _store.GetDraft(pid) : _draft;
+        if (source is null) return;
+
+        SyncTargets.Clear();
+        foreach (var target in _store.ListDraftsByCreation(_draft.CreationId))
+        {
+            if (target.Id == source.Id) continue;
+            var preview = _creations.PreviewSync(source.Id, target.Id);
+            var summary = preview.Changes.Count == 0
+                ? "与主稿内容一致"
+                : "将更新：" + string.Join("、", preview.Changes.Select(change => change.Label));
+            var defaultChoice = preview.HasSourceUpdates && !preview.TargetHasIndependentEdits ? "覆盖同步" : "跳过";
+            SyncTargets.Add(new SyncTargetItemViewModel(target.Id, target.PlatformId, PlatformIds.ShortName(target.PlatformId), summary, preview.TargetHasIndependentEdits, defaultChoice));
+        }
+        OnPropertyChanged(nameof(SyncSourceSummary));
+        SyncPanelOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseSyncPanel() => SyncPanelOpen = false;
+
+    [RelayCommand]
+    private async Task ApplySyncPanelAsync()
+    {
+        if (_draft is null || Busy) return;
+        if (!await SaveNowAsync()) return;
+        var primaryId = _store.GetPrimaryDraftId(_draft.CreationId);
+        var source = primaryId is { } pid ? _store.GetDraft(pid) : null;
+        if (source is null) return;
+
+        var overwritten = 0;
+        var errors = new List<string>();
+        var adaptTargets = new List<SyncTargetItemViewModel>();
+        foreach (var item in SyncTargets.ToArray())
+        {
+            if (item.SelectedChoice == "跳过") continue;
+            var target = _store.GetDraft(item.DraftId);
+            if (target is null || target.Status != DraftStatus.Draft)
+            {
+                errors.Add($"{item.PlatformLabel}版本已锁定或不存在");
+                continue;
+            }
+            if (item.SelectedChoice == "AI 融合改写")
+            {
+                adaptTargets.Add(item);
+                continue;
+            }
+            try
+            {
+                _creations.ApplySync(source.Id, target.Id, target.Revision, VariantSyncMode.Overwrite);
+                overwritten++;
+            }
+            catch (Exception error)
+            {
+                errors.Add($"{item.PlatformLabel}：{error.Message}");
+            }
+        }
+
+        ApplyDraft(_store.GetDraft(_draft.Id), true);
+        RefreshSessions();
+        if (adaptTargets.Count == 0 && errors.Count == 0) SyncPanelOpen = false;
+        var message = $"已同步覆盖 {overwritten} 个平台版本。";
+        if (errors.Count > 0) message += " 未同步：" + string.Join("；", errors);
+        SetStatus(message, errors.Count > 0 ? "warning" : "info");
+
+        if (adaptTargets.Count > 0)
+        {
+            var freshSource = _store.GetDraft(source.Id)!;
+            var lines = adaptTargets.Select(t => $"- target_platform=\"{t.PlatformId}\"（draft_id={t.DraftId}）");
+            var targetLines = string.Join("\n", lines);
+            var prompt = $"""
+                请把主稿融合同步到以下平台版本：保留各版本上有价值的独立润色点，同时满足目标平台的字数、话题和配图限制。
+                请对每个目标分别调用 upsert_platform_variant（传 target_platform、source_draft_id="{freshSource.Id}" 及改写后的完整字段），不要改动其他版本：
+                {targetLines}
+
+                主稿标题：{freshSource.Content.Title}
+                主稿正文：
+                {freshSource.Content.Body}
+                主稿话题：{string.Join("，", freshSource.Content.Topics)}
+                """;
+            Busy = true;
+            await RunAgentTurnAsync(new AgentRequest(CurrentSessionId, prompt, [], freshSource.Content.AssetIds), clearComposerEntries: false);
+        }
+    }
+
+    [RelayCommand]
+    private async Task AdaptCurrentVariantAsync()
+    {
+        if (_draft is null || Busy || !IsEditorEditable) return;
+        if (!await SaveNowAsync()) return;
+        var source = FindAdaptSource();
+        if (source is null)
+        {
+            SetStatus("未找到可作为参考的主稿来源版本。", "warning");
+            return;
+        }
+        var target = _draft;
+        var cap = CurrentCapability;
+        var rules = target.PlatformId == PlatformIds.Twitter
+            ? $"正文与 #话题 合计不超过 {cap?.MaxWeightedBodyLength ?? 280} 个加权字符（中文等宽按 2 计），图片最多 {cap?.MaxMediaCount ?? 4} 张，无需标题。"
+            : $"标题最多 {cap?.MaxTitleUtf16Length ?? 20} 个 UTF-16 码元，正文与话题合计不超过 {cap?.MaxBodyWithTopicsLength ?? 1000} 字，话题最多 {cap?.MaxTopicCount ?? 10} 个，图片 {cap?.MinMediaCount ?? 1}–{cap?.MaxMediaCount ?? 18} 张。";
+        var prompt = $"""
+            请将以下源版本改写适配为适合 {target.PlatformId}（{PlatformIds.ShortName(target.PlatformId)}）的版本：{rules}
+            请直接调用 upsert_platform_variant（target_platform="{target.PlatformId}", source_draft_id="{source.Id}"）写入改写后的完整内容，不要改动源版本。
+
+            源标题：{source.Content.Title}
+            源正文：
+            {source.Content.Body}
+            源话题：{string.Join("，", source.Content.Topics)}
+            """;
+        Busy = true;
+        await RunAgentTurnAsync(new AgentRequest(CurrentSessionId, prompt, [], source.Content.AssetIds), clearComposerEntries: false);
+    }
+
+
+    private CreationDraft? FindAdaptSource()
+    {
+        if (_draft is null) return null;
+        var primaryId = _store.GetPrimaryDraftId(_draft.CreationId);
+        if (primaryId is { } pid && pid != _draft.Id) return _store.GetDraft(pid);
+        return _draft.DerivedFromDraftId is { } derivedId ? _store.GetDraft(derivedId) : null;
     }
 
     private async Task RetryMessageAsync()
@@ -899,6 +1050,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(SelectedVariantDraftId));
         OnPropertyChanged(nameof(CurrentPlatformId));
         OnPropertyChanged(nameof(ShowVariantTabs));
+        OnPropertyChanged(nameof(HasMultipleVariantTabs));
+        OnPropertyChanged(nameof(ShowAdaptCurrentVariant));
         OnPropertyChanged(nameof(CanCopy));
         OnPropertyChanged(nameof(IsEditorEditable));
         OnPropertyChanged(nameof(IsEditorLockedByAgent));
@@ -951,6 +1104,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     private void RebuildVariantTabs()
     {
         VariantTabs.Clear();
+        OnPropertyChanged(nameof(HasMultipleVariantTabs));
         if (_draft is null) return;
         foreach (var variant in _store.ListDraftsByCreation(_draft.CreationId))
         {
@@ -964,6 +1118,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             var status = variant.Id == _draft.Id && LiveValidationIssues.Count > 0 ? $"{baseStatus} · 待完善" : baseStatus;
             VariantTabs.Add(new VariantTabItemViewModel(variant.Id, variant.PlatformId, PlatformIds.ShortName(variant.PlatformId), status, variant.Id == _draft.Id));
         }
+        OnPropertyChanged(nameof(HasMultipleVariantTabs));
     }
 
     public void ApplyRemoteDraft(CreationDraft draft) => ApplyDraft(draft, !HasUnsavedLocalEdits);

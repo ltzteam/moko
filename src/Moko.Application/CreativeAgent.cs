@@ -106,7 +106,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
                 {
                     var result = await tools.ExecuteAsync(call, cancellationToken).ConfigureAwait(false);
                     messages.Add(new ModelMessage("user", result, ToolCallId: call.Id, ToolName: call.Name));
-                    if (call.Name is "create_draft" or "update_draft" or "set_draft_assets")
+                    if (call.Name is "create_draft" or "update_draft" or "set_draft_assets" or "upsert_platform_variant")
                     {
                         var draft = DraftFromToolResult(result, session.Id);
                         if (draft is not null) await onEvent(new AgentEvent(AgentEventType.DraftChanged, session.Id, Draft: draft)).ConfigureAwait(false);

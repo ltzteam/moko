@@ -350,6 +350,65 @@ public sealed class SqliteMokoStore : IMokoStore
         return GetDraft(connection, null, draftId)!;
     }
 
+    public CreationDraft ApplyVariantSync(Guid draftId, Guid sourceDraftId, long expectedTargetRevision, DraftContent content, DraftChangeKind kind, string summary, bool trackHistory)
+    {
+        content = content.Normalize();
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var current = GetDraft(connection, transaction, draftId) ?? throw new InvalidOperationException("创作不存在");
+        var source = GetDraft(connection, transaction, sourceDraftId) ?? throw new InvalidOperationException("源草稿不存在");
+        if (source.CreationId != current.CreationId) throw new InvalidOperationException("源草稿与目标版本不属于同一作品");
+        EnsureEditable(current, expectedTargetRevision);
+        EnsureAssetsExist(connection, transaction, content.AssetIds);
+        var now = DateTimeOffset.UtcNow;
+        var newRevision = current.Revision + 1;
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE platform_drafts SET title=$title,body=$body,tags_json=$topics,revision=$revision,updated_at=$now,derived_from_draft_id=$source,derived_base_snapshot_json=$baseline
+                WHERE id=$draft AND revision=$expected AND status='draft';
+                """;
+            command.Parameters.AddWithValue("$title", content.Title);
+            command.Parameters.AddWithValue("$body", content.Body);
+            command.Parameters.AddWithValue("$topics", Json(content.Topics));
+            command.Parameters.AddWithValue("$now", Text(now));
+            command.Parameters.AddWithValue("$revision", newRevision);
+            command.Parameters.AddWithValue("$draft", draftId.ToString());
+            command.Parameters.AddWithValue("$expected", expectedTargetRevision);
+            command.Parameters.AddWithValue("$source", sourceDraftId.ToString());
+            command.Parameters.AddWithValue("$baseline", Json(source.Content));
+            if (command.ExecuteNonQuery() != 1)
+            {
+                var latest = GetDraft(connection, transaction, draftId);
+                if (latest is not null && latest.Status != DraftStatus.Draft) throw new DraftLockedException();
+                throw new RevisionConflictException(latest?.Revision ?? expectedTargetRevision);
+            }
+        }
+        var isPrimary = GetPrimaryDraftId(connection, transaction, current.CreationId) == draftId;
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = isPrimary
+                ? "UPDATE creations SET title=$title,body=$body,topics_json=$topics,revision=revision+1,updated_at=$now WHERE id=$creation;"
+                : "UPDATE creations SET updated_at=$now WHERE id=$creation;";
+            command.Parameters.AddWithValue("$title", content.Title);
+            command.Parameters.AddWithValue("$body", content.Body);
+            command.Parameters.AddWithValue("$topics", Json(content.Topics));
+            command.Parameters.AddWithValue("$now", Text(now));
+            command.Parameters.AddWithValue("$creation", current.CreationId.ToString());
+            command.ExecuteNonQuery();
+        }
+        ReplaceAssets(connection, transaction, draftId, content.AssetIds);
+        if (trackHistory)
+        {
+            InsertRevision(connection, transaction, draftId, current.Revision, newRevision, kind, summary, current.Content, content, now);
+        }
+        TouchSession(connection, transaction, current.SessionId, "", now);
+        transaction.Commit();
+        return GetDraft(connection, null, draftId)!;
+    }
+
     private static Guid? GetCreationSessionId(SqliteConnection connection, SqliteTransaction? transaction, Guid creationId)
     {
         using var command = connection.CreateCommand();
