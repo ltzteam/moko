@@ -13,11 +13,11 @@
     </StackPanel>
 
     <Panel Grid.Row="1">
-      <ScrollViewer x:Name="MessagesScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
+      <ScrollViewer x:Name="MessagesScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0">
         <ItemsControl x:Name="MessagesItems" ItemsSource="{Binding Messages}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <Grid Margin="0,0,0,16">
+              <Grid Margin="0,0,12,16">
                 <Border Classes="message-user" IsVisible="{Binding IsUser}" HorizontalAlignment="Right" MaxWidth="540" Padding="14,11" CornerRadius="14">
                   <TextBlock Text="{Binding Content}" FontSize="14" LineHeight="23" TextWrapping="Wrap" />
                 </Border>

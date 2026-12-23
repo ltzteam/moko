@@ -16,8 +16,8 @@
                 Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" ToolTip.Tip="关闭"><controls:IconView IconName="close" Width="14" Height="14" /></Button>
       </Grid>
 
-      <ScrollViewer Grid.Row="1" Margin="24,14,24,0" MaxHeight="380" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Spacing="14">
+      <ScrollViewer Grid.Row="1" Margin="0,14,0,0" MaxHeight="380" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="14" Margin="24,0,14,0">
           <StackPanel IsVisible="{Binding !IsBatchItems}" Spacing="14">
           <Border Classes="paper" Padding="14">
             <Grid ColumnDefinitions="76,14,*">
