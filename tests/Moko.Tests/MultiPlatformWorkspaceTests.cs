@@ -69,39 +69,6 @@ public sealed class MultiPlatformWorkspaceTests
         Assert.False(workspace.ReadOnly);
         Assert.True(workspace.IsEditorEditable);
 
-        // 切到 Twitter 后派生小红书按钮切回已有小红书标签而不是报错
-        workspace.Dispose();
-    }
-
-    [AvaloniaFact]
-    public async Task Derive_from_canvas_stays_in_session_preserves_messages_and_switches_existing_tabs()
-    {
-        using var fixture = new TestStore();
-        var workspace = CreateWorkspace(fixture, out _);
-        var source = fixture.Creations.Create(fixture.Store.CreateSession("源笔记").Id, new DraftContent("源标题", "源正文内容", ["咖啡"], []), PlatformIds.Xiaohongshu);
-        fixture.Store.AppendMessage(source.SessionId, ChatRole.User, "请帮我写一篇咖啡笔记", "{}", MessageStatus.Complete);
-
-        await workspace.OpenDraftFromHistoryAsync(source.Id);
-        Dispatcher.UIThread.RunJobs();
-        Assert.Single(workspace.VariantTabs);
-        var messagesBefore = workspace.Messages.Count;
-
-        await workspace.DeriveToTwitterCommand.ExecuteAsync(null);
-        Dispatcher.UIThread.RunJobs();
-
-        Assert.Equal(source.SessionId, workspace.CurrentSessionId);
-        Assert.Equal(source.CreationId, workspace.CurrentCreationId);
-        Assert.Equal(PlatformIds.Twitter, workspace.CurrentPlatformId);
-        Assert.Equal(2, workspace.VariantTabs.Count);
-        Assert.Equal("源正文内容", workspace.EditorBody);
-        Assert.True(workspace.Messages.Count >= messagesBefore);
-
-        // 再点小紅書派生按钮 → 切回已存在的小红书标签
-        await workspace.DeriveToXiaohongshuCommand.ExecuteAsync(null);
-        Dispatcher.UIThread.RunJobs();
-        Assert.Equal(PlatformIds.Xiaohongshu, workspace.CurrentPlatformId);
-        Assert.Equal(2, workspace.VariantTabs.Count);
-
         workspace.Dispose();
     }
 

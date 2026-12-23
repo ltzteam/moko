@@ -38,8 +38,6 @@
         <Button Content="复制为新创作" Classes="small" Command="{Binding CopyDraftCommand}" IsVisible="{Binding CanCopy}" Margin="0,0,6,6" />
         <Button Content="同步主稿到…" Classes="small" Command="{Binding OpenSyncPanelCommand}" IsVisible="{Binding HasMultipleVariantTabs}" IsEnabled="{Binding !Busy}" Margin="0,0,6,6" />
         <Button Content="AI 改写适配到此平台" Classes="small" Command="{Binding AdaptCurrentVariantCommand}" IsVisible="{Binding ShowAdaptCurrentVariant}" IsEnabled="{Binding IsEditorEditable}" Margin="0,0,6,6" />
-        <Button Content="派生为 Twitter 草稿" Classes="small" Command="{Binding DeriveToTwitterCommand}" IsVisible="{Binding ShowDeriveToTwitter}" IsEnabled="{Binding CanDerive}" Margin="0,0,6,6" />
-        <Button Content="派生为小红书草稿" Classes="small" Command="{Binding DeriveToXiaohongshuCommand}" IsVisible="{Binding ShowDeriveToXiaohongshu}" IsEnabled="{Binding CanDerive}" Margin="0,0,6,6" />
         <Button Content="撤销 AI 修改" Classes="small" Command="{Binding UndoCommand}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding CanUndo}" Margin="0,0,6,6" />
         <Button Content="发布前检查" Classes="primary small" Command="{Binding OpenPublishCommand}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding IsEditorEditable}" Margin="0,0,0,6" />
       </WrapPanel>

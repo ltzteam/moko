@@ -77,11 +77,11 @@ public sealed class TwitterDerivationTests
         }).ToArray();
         var source = fixture.Creations.Create(fixture.Store.CreateSession("多图").Id, new DraftContent("标题", "正文", [], ids));
 
-        var result = fixture.Creations.Derive(source.Id, PlatformIds.Twitter);
+        var result = fixture.Creations.DeriveVariant(source.Id, PlatformIds.Twitter);
 
         Assert.Equal(2, result.DroppedImageCount);
         Assert.Equal(4, result.Draft.Content.AssetIds.Count);
-        Assert.Throws<InvalidOperationException>(() => fixture.Creations.Derive(source.Id, PlatformIds.Xiaohongshu));
+        Assert.Throws<InvalidOperationException>(() => fixture.Creations.DeriveVariant(source.Id, PlatformIds.Xiaohongshu));
     }
 }
 
@@ -98,60 +98,21 @@ public sealed class TwitterDerivationWorkspaceTests
     }
 
     [Avalonia.Headless.XUnit.AvaloniaFact]
-    public async Task Derive_to_twitter_command_switches_to_new_draft_and_warns_about_dropped_images()
+    public async Task Note_canvas_never_shows_derive_buttons_on_xiaohongshu_or_twitter_drafts()
     {
-        var (fixture, workspace) = CreateWorkspace();
-        using (fixture)
-        using (workspace)
-        {
-            var ids = Enumerable.Range(0, 6).Select(i =>
-            {
-                var file = Path.Combine(Path.GetTempPath(), $"moko-ws-derive-{Guid.NewGuid()}.png");
-                File.WriteAllBytes(file, [1, 2, 3]);
-                return fixture.Store.RegisterAsset(file, $"p{i}.png", "image/png", 3).Id;
-            }).ToArray();
-            var source = fixture.Creations.Create(fixture.Store.CreateSession("源笔记").Id, new DraftContent("源标题", "源正文", ["话题"], ids));
-            await workspace.OpenDraftFromHistoryAsync(source.Id);
-            Assert.True(workspace.ShowDeriveToTwitter);
-            Assert.False(workspace.ShowDeriveToXiaohongshu);
-            Assert.True(workspace.CanDerive);
-
-            await workspace.DeriveToTwitterCommand.ExecuteAsync(null);
-
-            Assert.True(workspace.IsTwitterDraft);
-            Assert.Equal(source.SessionId, workspace.CurrentSessionId);
-            Assert.Equal(source.CreationId, workspace.CurrentCreationId);
-            Assert.True(workspace.ShowDeriveToXiaohongshu);
-            Assert.False(workspace.ShowDeriveToTwitter);
-            Assert.Equal(4, workspace.Assets.Count);
-            Assert.Equal(6, fixture.Store.GetDraft(source.Id)!.Content.AssetIds.Count); // 原草稿未变
-            Assert.True(workspace.IsStatusWarning);
-            Assert.Contains("2", workspace.StatusMessage, StringComparison.Ordinal);
-        }
-    }
-
-    [Avalonia.Headless.XUnit.AvaloniaFact]
-    public async Task Derive_to_xiaohongshu_from_readonly_twitter_draft_creates_editable_new_draft()
-    {
-        var (fixture, workspace) = CreateWorkspace();
-        using (fixture)
-        using (workspace)
-        {
-            var source = fixture.Store.CreateDraft(fixture.Store.CreateSession("推").Id, new DraftContent("", "已经发过的推文内容", ["热点"], []), PlatformIds.Twitter);
-            fixture.Store.SetDraftStatus(source.Id, DraftStatus.Submitted);
-            await workspace.OpenDraftFromHistoryAsync(source.Id);
-            Assert.True(workspace.ReadOnly);
-            Assert.True(workspace.CanDerive);
-
-            await workspace.DeriveToXiaohongshuCommand.ExecuteAsync(null);
-
-            Assert.False(workspace.IsTwitterDraft);
-            Assert.False(workspace.ReadOnly);
-            Assert.Equal("已经发过的推文内容", workspace.EditorBody);
-            Assert.False(string.IsNullOrWhiteSpace(workspace.EditorTitle));
-            Assert.Contains("临时标题", workspace.StatusMessage, StringComparison.Ordinal);
-            Assert.Equal(PlatformIds.Twitter, fixture.Store.GetDraft(source.Id)!.PlatformId);
-        }
+        using var fixture = new TestStore();
+        var xhs = fixture.Store.CreateDraft(fixture.Store.CreateSession("小红书").Id, new DraftContent("标题", "正文", [], []), PlatformIds.Xiaohongshu);
+        var publish = new PublishService(fixture.Store, new NoopTaskRunner());
+        var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
+            new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load()), publish, new FakeInteractions());
+        var view = new Moko.Desktop.Views.NoteCanvasView { DataContext = workspace };
+        var window = new Avalonia.Controls.Window { Content = view, Width = 960, Height = 640 };
+        window.Show();
+        await workspace.OpenDraftFromHistoryAsync(xhs.Id);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<Avalonia.Controls.Button>(),
+            b => b.Content?.ToString()?.Contains("派生为") == true);
+        window.Close();
     }
 
     private sealed class NoopTaskRunner : IPublishTaskRunner
@@ -187,7 +148,7 @@ public sealed class TwitterPlatformBadgeAndLimitTests
     }
 
     [Avalonia.Headless.XUnit.AvaloniaFact]
-    public async Task Note_canvas_toolbar_shows_derive_action_and_over_limit_brush()
+    public async Task Note_canvas_toolbar_omits_derive_and_keeps_over_limit_brush()
     {
         using var fixture = new TestStore();
         var source = fixture.Store.CreateDraft(fixture.Store.CreateSession("推").Id, new DraftContent("", "短文", [], []), PlatformIds.Twitter);
@@ -200,9 +161,8 @@ public sealed class TwitterPlatformBadgeAndLimitTests
         await workspace.OpenDraftFromHistoryAsync(source.Id);
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
 
-        var deriveButtons = window.GetVisualDescendants().OfType<Avalonia.Controls.Button>()
-            .Where(b => Equals(b.Content, "派生为小红书草稿") && b.IsEffectivelyVisible).ToList();
-        Assert.Single(deriveButtons);
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<Avalonia.Controls.Button>(),
+            b => b.Content?.ToString()?.Contains("派生为") == true);
 
         var counter = window.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>()
             .First(t => t.Classes.Contains("char-count") && t.IsEffectivelyVisible);
@@ -222,7 +182,7 @@ public sealed class TwitterPlatformBadgeAndLimitTests
     }
 
     [Fact]
-    public async Task Creative_agent_system_prompt_includes_multimodal_derivation_guidance()
+    public async Task Creative_agent_system_prompt_omits_removed_derive_buttons_and_uses_platform_variants()
     {
         using var fixture = new TestStore();
         var session = fixture.Store.CreateSession("多平台");
@@ -232,8 +192,9 @@ public sealed class TwitterPlatformBadgeAndLimitTests
         await agent.SendAsync(new AgentRequest(session.Id, "帮我把这篇同步改成小红书版", [], []), _ => Task.CompletedTask, CancellationToken.None);
 
         Assert.NotEmpty(model.Requests);
-        Assert.Contains("派生为 Twitter 草稿", model.Requests[0].SystemPrompt, StringComparison.Ordinal);
-        Assert.Contains("派生为小红书草稿", model.Requests[0].SystemPrompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("派生为 Twitter 草稿", model.Requests[0].SystemPrompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("派生为小红书草稿", model.Requests[0].SystemPrompt, StringComparison.Ordinal);
+        Assert.Contains("平台版本", model.Requests[0].SystemPrompt, StringComparison.Ordinal);
     }
 
     private sealed class InlineNoopRunner : IPublishTaskRunner

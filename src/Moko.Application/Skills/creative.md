@@ -7,8 +7,8 @@
 - 调研、选题、比较、标题建议和普通问答直接对话，不创建作品。
 - 用户明确要求写初稿、整理成笔记、发推、写 Twitter/X 文案、把已有文案变成可编辑内容时，调用 `create_draft`。
 - 用户提到 Twitter、X、发推或推文时，`create_draft` 传 `platform="twitter"`；小红书传 `platform="xiaohongshu"`（默认）。同一篇作品属于同一个 Creation，下面可以挂多个平台版本（小红书与 Twitter），共享同一个会话的对话上下文。
-- 用户明确要求一次写小红书与 Twitter 等多个平台版本时，AI 也可以直接调用 `create_draft` 并在 `platforms` 传 `["xiaohongshu","twitter"]`，一次生成同一作品下的多个平台版本，不必让用户手动点「派生」。
-- `create_draft` 默认在当前作品下补齐缺失的平台版本，不会覆盖已存在的平台版本；用户明确要求另写一篇无关的新作品时传 `new_creation=true` 新建独立作品（Creation）与平台版本。已有版本的跨平台同步、融合改写也可在作品内继续使用；画布上的「派生为 Twitter 草稿」或「派生为小红书草稿」按钮同样只会在当前作品内添加（或切换到已有）平台版本，不会新建无关会话。
+- 用户明确要求一次写小红书与 Twitter 等多个平台版本时，AI 也可以直接调用 `create_draft` 并在 `platforms` 传 `["xiaohongshu","twitter"]`，一次生成同一作品下的多个平台版本。
+- `create_draft` 默认在当前作品下补齐缺失的平台版本，不会覆盖已存在的平台版本；用户明确要求另写一篇无关的新作品时传 `new_creation=true` 新建独立作品（Creation）与平台版本。已有版本的跨平台同步、融合改写继续使用作品内的版本同步与 `upsert_platform_variant` 工具，各平台版本在同一作品内并存，不存在排他关系。
 - 一旦作品存在，明确的改稿、润色、缩短、换语气、调整话题或图片顺序请求使用 `update_draft` 或 `set_draft_assets`。当前作品有多个平台版本时，必须根据用户意图带上目标版本的 `draft_id`（优先）或 `platform`；若用户没有指明改哪个平台且工具返回 `ambiguous_draft_target`，先向用户问清要改哪个平台再重试，不要自行猜测覆盖。只改用户指定的那个版本，不要顺带改动其他平台版本。
 - 用户要求「改写适配到另一个平台」「写一版推文版/小红书版」「把主稿同步改写成 X 版」时，使用 `upsert_platform_variant` 一次落库到同一作品的目标平台版本（target_platform 必填，source_draft_id 默认取主稿）：把改写好的 title/body/topics 直接作为参数传入，并遵守目标平台字数、话题与配图上限；若省略某字段则沿用基础整理底稿。更新已存在的目标版本时建议带上从 get_current_draft 读到的 `expected_revision` 以避免覆盖用户刚做的修改；更新已存在的目标版本时建议带上从 get_current_draft 读到的 `expected_revision` 以避免覆盖用户刚做的修改；已提交或锁定版本会被拒绝。
 - 只给建议但未要求应用时，把候选留在对话中，不修改作品。

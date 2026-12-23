@@ -81,8 +81,6 @@ public sealed class CreationService(IMokoStore store, IAssetStorage assets)
 
     public CreationDraft Copy(Guid draftId) => store.CopyDraft(draftId);
 
-    public DraftDerivation Derive(Guid draftId, string targetPlatformId) => DeriveVariant(draftId, targetPlatformId);
-
     public VariantSyncPreview PreviewSync(Guid sourceDraftId, Guid targetDraftId)
     {
         var source = store.GetDraft(sourceDraftId) ?? throw new InvalidOperationException("源草稿不存在");

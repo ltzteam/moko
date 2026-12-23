@@ -155,9 +155,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public PlatformCapability? CurrentCapability => _draft is not null && _platforms.TryGet(_draft.PlatformId, out var adapter) ? adapter.Capability : null;
     public bool ShowTitleField => CurrentCapability?.SupportsTitle ?? true;
     public bool ShowCoverLabel => !IsTwitterDraft;
-    public bool ShowDeriveToTwitter => HasDraft && !IsTwitterDraft;
-    public bool ShowDeriveToXiaohongshu => HasDraft && IsTwitterDraft;
-    public bool CanDerive => HasDraft && !Busy;
     public bool ShowXhsFullPreview => ShowFullPreview && !IsTwitterDraft;
     public bool ShowTwitterPreview => ShowFullPreview && IsTwitterDraft;
     public string CoverPreviewFooter => IsTwitterDraft ? "实际展示以 Twitter 为准" : "实际展示以小红书为准";
@@ -758,56 +755,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         catch (Exception error) { StatusMessage = error.Message; }
     }
 
-    [RelayCommand]
-    private Task DeriveToTwitterAsync() => DeriveAsync(PlatformIds.Twitter);
-
-    [RelayCommand]
-    private Task DeriveToXiaohongshuAsync() => DeriveAsync(PlatformIds.Xiaohongshu);
-
-    private async Task DeriveAsync(string platformId)
-    {
-        if (_draft is null || Busy) return;
-        if (!await SaveNowAsync()) return;
-        var sourceId = _draft.Id;
-        var sourceHadTitle = !string.IsNullOrWhiteSpace(_draft.Content.Title);
-        var targetLabel = PlatformIds.ShortName(platformId);
-        try
-        {
-            var existingVariant = _store.ListDraftsByCreation(_draft.CreationId).FirstOrDefault(d => d.PlatformId == platformId);
-            if (existingVariant is not null)
-            {
-                ClearPublishNode();
-                ApplyDraft(existingVariant, true);
-                RefreshSessions();
-                SetStatus($"已切换到当前作品已有的{targetLabel}版本。", "info");
-                return;
-            }
-
-            var result = _creations.DeriveVariant(sourceId, platformId);
-            var draft = result.Draft;
-            ClearPublishNode();
-            ApplyDraft(draft, true);
-            RefreshSessions();
-            if (result.DroppedImageCount > 0)
-            {
-                SetStatus($"已在当前作品中添加{targetLabel}版本：超出 {PlatformIds.MaxImages(draft.PlatformId)} 张上限的 {result.DroppedImageCount} 张配图未带入（已保留前 {draft.Content.AssetIds.Count} 张），正文未截断，原版本保持不变。", "warning");
-            }
-            else if (draft.PlatformId == PlatformIds.Xiaohongshu && !sourceHadTitle)
-            {
-                SetStatus($"已在当前作品中添加小红书版本（原版本未改动），已按正文首行生成临时标题，请核对并补充适合小红书的标题（最多 20 字）。", "info");
-            }
-            else
-            {
-                SetStatus($"已在当前作品中添加{targetLabel}版本，原版本保持不变；超出平台限制的内容请按需改写。", draft.Content.Body.Length > 0 ? "warning" : "info");
-            }
-            SessionNavigationRequested?.Invoke();
-        }
-        catch (Exception error)
-        {
-            SetStatus(error.Message, "error");
-        }
-    }
-
     public async Task OpenDraftFromHistoryAsync(Guid draftId)
     {
         var draft = _store.GetDraft(draftId) ?? throw new InvalidOperationException("原创作不存在或已被移除");
@@ -926,9 +873,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(IsTwitterDraft));
         OnPropertyChanged(nameof(ShowTitleField));
         OnPropertyChanged(nameof(ShowCoverLabel));
-        OnPropertyChanged(nameof(ShowDeriveToTwitter));
-        OnPropertyChanged(nameof(ShowDeriveToXiaohongshu));
-        OnPropertyChanged(nameof(CanDerive));
         OnPropertyChanged(nameof(ShowCoverToggle));
         OnPropertyChanged(nameof(ShowXhsFullPreview));
         OnPropertyChanged(nameof(ShowTwitterPreview));
@@ -957,7 +901,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     }
     partial void OnBusyChanged(bool value)
     {
-        OnPropertyChanged(nameof(CanDerive));
         OnPropertyChanged(nameof(IsEditorEditable));
         OnPropertyChanged(nameof(IsEditorLockedByAgent));
         OnPropertyChanged(nameof(CanUndo));
