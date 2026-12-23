@@ -61,7 +61,7 @@ public partial class App : Avalonia.Application
             _publish = new PublishService(store, taskRunner);
 
             var interactions = new AvaloniaUserInteractions(window);
-            _workspace = new CreativeWorkspaceViewModel(store, creations, assets, agent, _publish, interactions, platforms: platforms);
+            _workspace = new CreativeWorkspaceViewModel(store, creations, assets, agent, _publish, interactions, platforms: platforms, initialSidebarWidth: UiPreferences.LoadSidebarWidth(), saveSidebarWidth: w => UiPreferences.SaveSidebarWidth(w));
             _main = new MainViewModel(
                 _workspace,
                 new PublishHistoryViewModel(store, _publish, interactions),

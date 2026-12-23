@@ -20,6 +20,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     private readonly CreativeAgent _agent;
     private readonly PublishService _publish;
     private readonly IUserInteractions _interactions;
+    private readonly Action<double>? _saveSidebarWidth;
+    private double _sidebarPixelWidth;
     private readonly Moko.Desktop.Services.IBitmapFileSaver _bitmapSaver;
     private readonly PlatformRegistry _platforms;
     private readonly DraftValidator _validator;
@@ -41,7 +43,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         PublishService publish,
         IUserInteractions interactions,
         Moko.Desktop.Services.IBitmapFileSaver? bitmapSaver = null,
-        PlatformRegistry? platforms = null)
+        PlatformRegistry? platforms = null,
+        double initialSidebarWidth = 232,
+        Action<double>? saveSidebarWidth = null)
     {
         _bitmapSaver = bitmapSaver ?? new Moko.Desktop.Services.SkiaBitmapFileSaver();
         _platforms = platforms ?? PlatformCatalog.Shared;
@@ -52,6 +56,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         _agent = agent;
         _publish = publish;
         _interactions = interactions;
+        _saveSidebarWidth = saveSidebarWidth;
+        _sidebarPixelWidth = Math.Clamp(initialSidebarWidth, 200, 420);
         _publish.PublishCompleted += OnPublishCompleted;
         Messages.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ShowEmptyDraftConversationHint));
         Sessions.CollectionChanged += (_, _) => OnPropertyChanged(nameof(VisibleSessions));
@@ -226,7 +232,28 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     }
 
     public IEnumerable<SessionItemViewModel> VisibleSessions => ShowArchived ? ArchivedSessions : Sessions;
-    public GridLength SidebarColumnWidth => HistoryCollapsed ? new GridLength(0) : new GridLength(232);
+    public GridLength SidebarColumnWidth
+    {
+        get => HistoryCollapsed ? new GridLength(0) : new GridLength(_sidebarPixelWidth);
+        set
+        {
+            if (!HistoryCollapsed && value.IsAbsolute && value.Value >= 1) SidebarPixelWidth = value.Value;
+        }
+    }
+
+    public double SidebarPixelWidth
+    {
+        get => _sidebarPixelWidth;
+        set
+        {
+            var clamped = Math.Clamp(value, 200, 420);
+            if (Math.Abs(clamped - _sidebarPixelWidth) < 0.01) return;
+            _sidebarPixelWidth = clamped;
+            OnPropertyChanged(nameof(SidebarPixelWidth));
+            OnPropertyChanged(nameof(SidebarColumnWidth));
+            _saveSidebarWidth?.Invoke(clamped);
+        }
+    }
     public string SidebarHeaderText => ShowArchived ? "已归档会话" : "最近创作";
     public string ArchivedToggleText => ShowArchived ? "返回" : "归档";
     public bool ShowArchivedEmptyHint => ShowArchived && ArchivedSessions.Count == 0;

@@ -388,4 +388,7 @@
   <Style Selector="Expander">
     <Setter Property="Foreground" Value="{DynamicResource SecondaryBrush}" />
   </Style>
+  <Style Selector="GridSplitter.sidebar-resizer:pointerover">
+    <Setter Property="Background" Value="{DynamicResource BorderHoverBrush}" />
+  </Style>
 </Styles>
