@@ -521,15 +521,15 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     private void Cancel()
     {
         if (!CanClose) return;
-                DiscardPendingConfirmation();
+        DiscardPendingConfirmation();
         Closed?.Invoke();
     }
 
     public void DisposeNodeResources()
     {
         _publish.BatchProgressChanged -= OnBatchProgressChanged;
-                _publish.TaskProgressed -= OnTaskProgressedLive;
-            }
+        _publish.TaskProgressed -= OnTaskProgressedLive;
+    }
 
     public void DiscardPendingConfirmation()
     {

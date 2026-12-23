@@ -95,9 +95,9 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <TextBox x:Name="ComposerBox" Text="{Binding Composer}" Watermark="输入想法或拖入图片…（Enter 发送 · ⌘L 聚焦）"
+        <TextBox x:Name="ComposerBox" Classes="composer-input" Text="{Binding Composer}" Watermark="输入想法或拖入图片…（Enter 发送 · ⌘L 聚焦）"
                  AcceptsReturn="True" MinHeight="68" MaxHeight="170" TextWrapping="Wrap"
-                 BorderThickness="0" Background="Transparent" />
+                 BorderThickness="0" Padding="0" Background="Transparent" />
         <Grid ColumnDefinitions="*,Auto">
           <WrapPanel>
             <Button Content="图片" Classes="small" Command="{Binding AddChatImagesCommand}" Margin="0,0,6,4" ToolTip.Tip="作为本条消息的参考图片发给 AI" />

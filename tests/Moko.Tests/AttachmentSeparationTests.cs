@@ -129,7 +129,7 @@ public sealed class AttachmentSeparationTests
         Assert.Equal(2, chips.Length);
         Assert.NotNull(chips[0].GetVisualDescendants().OfType<Image>().FirstOrDefault(i => i.IsVisible));
 
-        var removeButton = chips[1].GetVisualDescendants().OfType<Button>().First(b => Equals(b.Content, "×"));
+        var removeButton = chips[1].GetVisualDescendants().OfType<Button>().First(b => b.GetVisualDescendants().OfType<Moko.Desktop.Controls.IconView>().Any(i => i.IconName == "close"));
         Assert.NotNull(removeButton.Command);
         removeButton.Command!.Execute(removeButton.CommandParameter);
         Dispatcher.UIThread.RunJobs();

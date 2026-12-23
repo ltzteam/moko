@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Moko.Desktop.ViewModels;
 
 namespace Moko.Desktop.Views;
@@ -25,6 +26,19 @@ public partial class ConversationView : UserControl
         ComposerDropBorder.AddHandler(DragDrop.DragOverEvent, OnComposerDragOver, RoutingStrategies.Bubble, handledEventsToo: true);
         ComposerDropBorder.AddHandler(DragDrop.DragLeaveEvent, OnComposerDragLeave, RoutingStrategies.Bubble, handledEventsToo: true);
         ComposerDropBorder.AddHandler(DragDrop.DropEvent, OnComposerDrop, RoutingStrategies.Bubble, handledEventsToo: true);
+        ComposerDropBorder.AddHandler(PointerPressedEvent, OnComposerBorderPointerPressed, RoutingStrategies.Bubble);
+    }
+
+    private void OnComposerBorderPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source is Control source)
+        {
+            if (source is Button || source.GetVisualAncestors().OfType<Button>().Any()) return;
+            if (source is TextBox || source.GetVisualAncestors().OfType<TextBox>().Any()) return;
+        }
+        ComposerBox.Focus();
+        ComposerBox.CaretIndex = ComposerBox.Text?.Length ?? 0;
+        e.Handled = true;
     }
 
     private void OnComposerDragOver(object? sender, DragEventArgs e)

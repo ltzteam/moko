@@ -1,5 +1,40 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
+  <Styles.Resources>
+    <ControlTemplate x:Key="MokoTextBoxTemplate" TargetType="TextBox">
+      <Border x:Name="MokoTextBoxBorder"
+              Background="{TemplateBinding Background}"
+              BorderBrush="{TemplateBinding BorderBrush}"
+              BorderThickness="{TemplateBinding BorderThickness}"
+              CornerRadius="{TemplateBinding CornerRadius}"
+              Padding="{TemplateBinding Padding}">
+        <ScrollViewer x:Name="PART_ScrollViewer"
+                      HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                      VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+          <Grid>
+            <TextBlock x:Name="PART_Watermark" Classes="moko-watermark"
+                       Text="{Binding Watermark, RelativeSource={RelativeSource TemplatedParent}}"
+                       Foreground="{DynamicResource MutedBrush}"
+                       FontFamily="{Binding FontFamily, RelativeSource={RelativeSource TemplatedParent}}"
+                       FontSize="{Binding FontSize, RelativeSource={RelativeSource TemplatedParent}}"
+                       LineHeight="{Binding LineHeight, RelativeSource={RelativeSource TemplatedParent}}"
+                       TextWrapping="{Binding TextWrapping, RelativeSource={RelativeSource TemplatedParent}}"
+                       HorizontalAlignment="Left" VerticalAlignment="Top"
+                       IsHitTestVisible="False" />
+            <TextPresenter x:Name="PART_TextPresenter"
+                           Text="{Binding Text, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"
+                           LineHeight="{Binding LineHeight, RelativeSource={RelativeSource TemplatedParent}}"
+                           CaretBrush="{Binding CaretBrush, RelativeSource={RelativeSource TemplatedParent}}"
+                           PasswordChar="{Binding PasswordChar, RelativeSource={RelativeSource TemplatedParent}}"
+                           RevealPassword="{Binding RevealPassword, RelativeSource={RelativeSource TemplatedParent}}"
+                           TextWrapping="{Binding TextWrapping, RelativeSource={RelativeSource TemplatedParent}}"
+                           HorizontalAlignment="Left" VerticalAlignment="Top" />
+          </Grid>
+        </ScrollViewer>
+      </Border>
+    </ControlTemplate>
+  </Styles.Resources>
+
 
   <Style Selector="Window">
     <Setter Property="Background" Value="{DynamicResource WindowBrush}" />
@@ -149,10 +184,12 @@
   </Style>
 
   <Style Selector="TextBox">
+    <Setter Property="Template" Value="{StaticResource MokoTextBoxTemplate}" />
     <Setter Property="FocusAdorner" Value="{x:Null}" />
     <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}" />
     <Setter Property="CornerRadius" Value="7" />
     <Setter Property="Padding" Value="10,7" />
@@ -163,7 +200,13 @@
     <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}" />
   </Style>
   <Style Selector="TextBox:focus">
-    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}" />
+  </Style>
+  <Style Selector="TextBlock.moko-watermark">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="TextBox:not(:empty) TextBlock.moko-watermark">
+    <Setter Property="IsVisible" Value="False" />
   </Style>
   <Style Selector="ComboBox">
     <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
@@ -192,7 +235,7 @@
     <Setter Property="CornerRadius" Value="10" />
   </Style>
   <Style Selector="Border.card.composer:focus-within">
-    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}" />
   </Style>
   <Style Selector="Border.paper">
     <Setter Property="Background" Value="{DynamicResource PaperBrush}" />
