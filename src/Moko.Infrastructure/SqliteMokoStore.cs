@@ -882,6 +882,56 @@ public sealed class SqliteMokoStore : IMokoStore
         return result;
     }
 
+    public PublishTask? GetLatestPublishTaskForDraft(Guid draftId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = TaskSelectColumns + " WHERE draft_id=$draft ORDER BY created_at DESC, rowid DESC LIMIT 1;";
+        command.Parameters.AddWithValue("$draft", draftId.ToString());
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadTask(reader) : null;
+    }
+
+    public IReadOnlyList<PublishTask> CancelUnstartedBatchTasks(Guid batchId, IReadOnlyList<Guid> taskIds)
+    {
+        if (taskIds.Count == 0) return [];
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var now = DateTimeOffset.UtcNow;
+        foreach (var taskId in taskIds.Distinct())
+        {
+            Guid? draftId = null;
+            using (var query = connection.CreateCommand())
+            {
+                query.Transaction = transaction;
+                query.CommandText = "SELECT draft_id FROM publish_tasks WHERE id=$id AND batch_id=$batch AND status='queued';";
+                query.Parameters.AddWithValue("$id", taskId.ToString());
+                query.Parameters.AddWithValue("$batch", batchId.ToString());
+                draftId = query.ExecuteScalar()?.ToString() is { Length: > 0 } d ? System.Guid.Parse(d) : null;
+            }
+            if (draftId is null) continue;
+
+            using (var updateTask = connection.CreateCommand())
+            {
+                updateTask.Transaction = transaction;
+                updateTask.CommandText = "UPDATE publish_tasks SET status='cancelled',message='已取消未开始的平台任务',updated_at=$now WHERE id=$id AND status='queued';";
+                updateTask.Parameters.AddWithValue("$now", Text(now));
+                updateTask.Parameters.AddWithValue("$id", taskId.ToString());
+                updateTask.ExecuteNonQuery();
+            }
+            using (var updateDraft = connection.CreateCommand())
+            {
+                updateDraft.Transaction = transaction;
+                updateDraft.CommandText = "UPDATE platform_drafts SET status='draft',updated_at=$now WHERE id=$draft AND status='publishing';";
+                updateDraft.Parameters.AddWithValue("$now", Text(now));
+                updateDraft.Parameters.AddWithValue("$draft", draftId.Value.ToString());
+                updateDraft.ExecuteNonQuery();
+            }
+        }
+        transaction.Commit();
+        return ListPublishTasksByBatch(batchId).Where(t => taskIds.Contains(t.Id) && t.Status == PublishRunStatus.Cancelled).ToArray();
+    }
+
     public IReadOnlyList<PublishTask> ConfirmBatchPublish(Guid batchId, IReadOnlyList<Guid> confirmationIds)
     {
         using var connection = Open();

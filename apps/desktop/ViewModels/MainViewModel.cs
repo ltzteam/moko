@@ -35,6 +35,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         History.OpenDraftRequested = OpenCreativeActionAsync(Creative.OpenDraftFromHistoryAsync);
         History.CopyDraftRequested = OpenCreativeActionAsync(Creative.CopyDraftFromHistoryAsync);
         History.RetryPublishRequested = OpenCreativeActionAsync(Creative.RetryPublishFromHistoryAsync);
+        History.RetryUnsuccessfulBatchRequested = OpenCreativeActionAsync(Creative.RetryUnsuccessfulFromHistoryAsync);
         Creative.SettingsRequested += () => Navigate(AppPage.Settings);
         Creative.SessionNavigationRequested += () => Navigate(AppPage.Creative);
     }

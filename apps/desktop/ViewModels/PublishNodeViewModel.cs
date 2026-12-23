@@ -75,6 +75,9 @@ public sealed partial class PublishBatchItemViewModel : ViewModelBase
     [ObservableProperty] private bool _isSelected;
     [ObservableProperty] private bool _isExpanded;
     [ObservableProperty] private string _itemStatus = "待确认";
+    [ObservableProperty] private bool _requiresHumanVerification;
+    [ObservableProperty] private bool _humanVerified;
+    public string HumanVerificationText => "我已在平台核对发布结果，确认未发布或可以重发";
 
     public bool HasIssues => Issues.Count > 0;
     public bool CanSelectItem => HasConfirmation && Issues.Count == 0 && DraftStatus == DraftStatus.Draft;
@@ -107,6 +110,7 @@ public sealed partial class PublishBatchItemViewModel : ViewModelBase
         _onChanged();
     }
     partial void OnIsExpandedChanged(bool value) => OnPropertyChanged(nameof(ExpandButtonText));
+    partial void OnHumanVerifiedChanged(bool value) => _onChanged();
     partial void OnTargetCheckErrorChanged(string value) => OnPropertyChanged(nameof(HasTargetCheckError));
 
     [RelayCommand]
@@ -138,8 +142,17 @@ public sealed partial class PublishBatchItemViewModel : ViewModelBase
         OnPropertyChanged(nameof(ImageCount));
         OnPropertyChanged(nameof(TopicsText));
         DraftStatus = store.GetDraft(Confirmation.DraftId)?.Status ?? DraftStatus.Draft;
+        RefreshHumanVerification(store);
         RefreshTargetsAfterState();
         OnPropertyChanged(nameof(CanSelectItem));
+        _onChanged();
+    }
+
+    public void RefreshHumanVerification(IMokoStore store)
+    {
+        var latest = store.GetLatestPublishTaskForDraft(DraftId);
+        RequiresHumanVerification = HasConfirmation && DraftStatus == DraftStatus.Draft && latest is { CommitAttempted: true };
+        if (!RequiresHumanVerification) HumanVerified = false;
         _onChanged();
     }
 
@@ -168,16 +181,18 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     private readonly CreationDraft _draft;
     private readonly DraftValidator _validator;
     private readonly PlatformRegistry _platforms;
+    private readonly IUserInteractions? _interactions;
     private CancellationTokenSource? _targetCheckCancellation;
     private readonly HashSet<Guid> _expectedTaskIds = [];
     private readonly HashSet<Guid> _completedTaskIds = [];
     private Guid? _runningBatchId;
 
-    public PublishNodeViewModel(PublishService publish, IMokoStore store, CreationDraft draft, PublishConfirmation confirmation, PlatformRegistry? platforms = null)
+    public PublishNodeViewModel(PublishService publish, IMokoStore store, CreationDraft draft, PublishConfirmation confirmation, PlatformRegistry? platforms = null, IUserInteractions? interactions = null)
     {
         _publish = publish;
         _store = store;
         _draft = draft;
+        _interactions = interactions;
         _platforms = platforms ?? PlatformCatalog.Shared;
         _validator = new DraftValidator(_platforms.Adapters);
         Items.Add(CreateItem(confirmation));
@@ -189,11 +204,12 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         UpdateCanConfirm();
     }
 
-    public PublishNodeViewModel(PublishService publish, IMokoStore store, CreationDraft primaryDraft, PublishBatchResult prepared, PlatformRegistry? platforms = null)
+    public PublishNodeViewModel(PublishService publish, IMokoStore store, CreationDraft primaryDraft, PublishBatchResult prepared, PlatformRegistry? platforms = null, IUserInteractions? interactions = null)
     {
         _publish = publish;
         _store = store;
         _draft = primaryDraft;
+        _interactions = interactions;
         _platforms = platforms ?? PlatformCatalog.Shared;
         _validator = new DraftValidator(_platforms.Adapters);
         foreach (var confirmation in prepared.Confirmations)
@@ -225,6 +241,22 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     {
         foreach (var item in Items) AttachItem(item);
         _publish.BatchProgressChanged += OnBatchProgressChanged;
+        _publish.TargetChecked += OnTargetChecked;
+    }
+
+    private void OnTargetChecked(PublishConfirmation updated)
+    {
+        void Apply()
+        {
+            var item = Items.FirstOrDefault(i => i.Confirmation?.Id == updated.Id);
+            if (item is null) return;
+            item.Confirmation = updated;
+            item.RefreshTargetsAfterState();
+            SyncMirrorProperties();
+            UpdateCanConfirm();
+        }
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Apply();
+        else Avalonia.Threading.Dispatcher.UIThread.Post(Apply);
     }
 
     private void AttachItem(PublishBatchItemViewModel item) => item.PropertyChanged += (_, e) =>
@@ -296,7 +328,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     public event Action? Closed;
     public event Action? SettingsRequested;
 
-    partial void OnBusyChanged(bool value) { OnPropertyChanged(nameof(CanClose)); UpdateCanConfirm(); }
+    partial void OnBusyChanged(bool value) { OnPropertyChanged(nameof(CanClose)); OnPropertyChanged(nameof(CanCancelRemaining)); UpdateCanConfirm(); }
     partial void OnCheckingTargetChanged(bool value) { OnPropertyChanged(nameof(CanCheckTarget)); OnPropertyChanged(nameof(CheckTargetButtonText)); UpdateCanConfirm(); }
     partial void OnTargetConfirmedChanged(bool value) { OnPropertyChanged(nameof(TargetStatusText)); OnPropertyChanged(nameof(TargetHintText)); OnPropertyChanged(nameof(CheckTargetButtonText)); UpdateCanConfirm(); }
     partial void OnIssuesChanged(IReadOnlyList<string> value) { OnPropertyChanged(nameof(HasIssues)); UpdateCanConfirm(); }
@@ -387,6 +419,57 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         }
     }
 
+    [RelayCommand]
+    private async Task CheckAllTargetsAsync()
+    {
+        if (!CanCheckTarget) return;
+        CheckingTarget = true;
+        TargetCheckError = "";
+        Status = "正在按顺序核对各平台发布账号…";
+        try
+        {
+            var ids = Items.Where(i => i.HasConfirmation).Select(i => i.Confirmation!.Id).ToArray();
+            await _publish.CheckBatchTargetsAsync(ids);
+            foreach (var item in Items.Where(i => i.HasConfirmation && i.IsSelected && !i.TargetConfirmed))
+            {
+                item.IsSelected = false;
+            }
+            var confirmedCount = Items.Count(i => i.IsSelected && i.TargetConfirmed);
+            Status = $"已完成账号核对：{confirmedCount} 个平台已就绪可确认发布。";
+        }
+        catch (Exception error)
+        {
+            TargetCheckError = error.Message;
+        }
+        finally
+        {
+            CheckingTarget = false;
+            SyncMirrorProperties();
+            UpdateCanConfirm();
+        }
+    }
+
+    public bool CanCancelRemaining => Busy;
+
+    [RelayCommand]
+    private async Task CancelRemainingAsync()
+    {
+        if (!Busy) return;
+        if (_interactions is not null)
+        {
+            var ok = await _interactions.ConfirmAsync(
+                "取消剩余发布任务？",
+                "尚未开始的平台将不再执行；如果当前平台已进入最终提交动作，中断只会进入「需人工核对」而绝不会自动重试。",
+                "确认取消剩余任务");
+            if (!ok) return;
+        }
+
+        var batchId = _runningBatchId ?? Items.Select(i => i.Confirmation?.BatchId).FirstOrDefault(id => id is not null);
+        if (batchId is { } id) await _publish.CancelBatchAsync(id);
+        else _publish.CancelActiveRuns();
+        Status = "已请求取消剩余任务，等待当前平台安全收尾…";
+    }
+
     private async Task CheckItemTargetAsync(PublishBatchItemViewModel item)
     {
         if (item.Confirmation is null || item.CheckingTarget || Busy || Submitted) return;
@@ -437,9 +520,13 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         try
         {
             var selected = Items.Where(i => i.IsSelected && i.Confirmation is not null).ToArray();
+            var verifiedIds = selected.Where(i => i.HumanVerified).Select(i => i.Confirmation!.Id).ToArray();
             if (!IsBatchItems)
             {
-                await _publish.ConfirmAsync(selected[0].Confirmation!.Id);
+                if (selected[0].Confirmation!.BatchId is { } singleBatchId)
+                    await _publish.ConfirmBatchAsync(singleBatchId, [selected[0].Confirmation!.Id], verifiedIds);
+                else
+                    await _publish.ConfirmAsync(selected[0].Confirmation!.Id);
                 Status = "已确认，正在激活 Chrome 并准备内容…";
                 selected[0].ItemStatus = "发布中";
             }
@@ -447,7 +534,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
             {
                 _expectedTaskIds.Clear();
                 _completedTaskIds.Clear();
-                var tasks = await _publish.ConfirmBatchAsync(selected[0].Confirmation!.BatchId ?? throw new InvalidOperationException("批次确认缺少批次标识"), selected.Select(i => i.Confirmation!.Id).ToArray());
+                var tasks = await _publish.ConfirmBatchAsync(selected[0].Confirmation!.BatchId ?? throw new InvalidOperationException("批次确认缺少批次标识"), selected.Select(i => i.Confirmation!.Id).ToArray(), verifiedIds);
                 foreach (var t in tasks) _expectedTaskIds.Add(t.Id);
                 _runningBatchId = tasks[0].BatchId;
                 foreach (var item in selected) item.ItemStatus = "排队中";
@@ -491,6 +578,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     public void DisposeNodeResources()
     {
         _publish.BatchProgressChanged -= OnBatchProgressChanged;
+        _publish.TargetChecked -= OnTargetChecked;
         _targetCheckCancellation?.Cancel();
         _targetCheckCancellation?.Dispose();
         _targetCheckCancellation = null;
@@ -679,7 +767,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     {
         var selected = Items.Where(i => i.IsSelected).ToArray();
         CanConfirm = !Busy && !CheckingTarget && !Submitted && selected.Length >= 1
-            && selected.All(i => i.HasConfirmation && i.Issues.Count == 0 && i.TargetConfirmed);
+            && selected.All(i => i.HasConfirmation && i.Issues.Count == 0 && i.TargetConfirmed && (!i.RequiresHumanVerification || i.HumanVerified));
         OnPropertyChanged(nameof(CanCheckTarget));
         OnPropertyChanged(nameof(BatchSummaryText));
         OnPropertyChanged(nameof(DialogTitle));

@@ -58,7 +58,10 @@
           </StackPanel>
 
           <StackPanel IsVisible="{Binding IsBatchItems}" Spacing="12">
-            <TextBlock Text="{Binding BatchSummaryText}" FontSize="14" FontWeight="SemiBold" />
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="{Binding BatchSummaryText}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Content="核对全部平台账号" Classes="small" Command="{Binding CheckAllTargetsCommand}" IsEnabled="{Binding CanCheckTarget}" />
+            </Grid>
             <ItemsControl x:Name="BatchItemsControl" ItemsSource="{Binding Items}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -86,6 +89,7 @@
                         <Button Grid.Column="1" Content="{Binding CheckTargetButtonText}" Classes="small" Command="{Binding CheckTargetCommand}" IsEnabled="{Binding CanSelectItem}" />
                       </Grid>
                       <TextBlock Text="{Binding TargetCheckError}" Classes="error" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding HasTargetCheckError}" />
+                      <CheckBox Content="{Binding HumanVerificationText}" IsChecked="{Binding HumanVerified}" IsVisible="{Binding RequiresHumanVerification}" FontSize="12" />
                     </StackPanel>
                   </Border>
                 </DataTemplate>
@@ -121,6 +125,7 @@
         <StackPanel Spacing="8">
           <TextBlock Text="核对真实发布账号并解决所有内容问题后才能确认。" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !CanConfirm}" />
           <WrapPanel HorizontalAlignment="Right">
+            <Button Content="取消剩余任务" Classes="small" Command="{Binding CancelRemainingCommand}" IsEnabled="{Binding CanCancelRemaining}" IsVisible="{Binding Busy}" Margin="0,0,8,0" />
             <Button Content="返回编辑" Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" Margin="0,0,8,0" />
             <Button Content="确认发布" Classes="primary" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirm}" MinWidth="112" />
           </WrapPanel>

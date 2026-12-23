@@ -824,6 +824,25 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         RefreshSessions();
     }
 
+    public async Task RetryUnsuccessfulFromHistoryAsync(Guid draftId)
+    {
+        if (Busy) return;
+        await OpenDraftFromHistoryAsync(draftId);
+        if (_draft is null || Busy) return;
+        var creationId = _draft.CreationId;
+        var retryDraftIds = _store.ListDraftsByCreation(creationId)
+            .Where(d => d.Status == DraftStatus.Draft)
+            .Where(d => _store.GetLatestPublishTaskForDraft(d.Id)?.Status is PublishRunStatus.Failed or PublishRunStatus.Cancelled or PublishRunStatus.NeedsHuman)
+            .Select(d => d.Id).ToArray();
+        if (retryDraftIds.Length == 0)
+        {
+            SetStatus("当前作品没有处于可编辑状态且未成功发布的平台版本。", "warning");
+            return;
+        }
+        var prepared = _publish.PrepareBatch(creationId, retryDraftIds);
+        SetBatchPublishNode(prepared, true);
+    }
+
     public async Task RetryPublishFromHistoryAsync(Guid draftId)
     {
         await OpenDraftFromHistoryAsync(draftId);
@@ -848,7 +867,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         if (_draft is null) return;
         PublishNode?.Closed -= OnPublishNodeClosed;
         PublishNode?.DisposeNodeResources();
-        PublishNode = new PublishNodeViewModel(_publish, _store, _draft, prepared, _platforms);
+        PublishNode = new PublishNodeViewModel(_publish, _store, _draft, prepared, _platforms, _interactions);
         PublishNode.SettingsRequested += OpenBrowserSettingsFromPublish;
         HasPublishNode = true;
         PublishNode.Closed += OnPublishNodeClosed;
@@ -1025,7 +1044,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         }
         PublishNode?.Closed -= OnPublishNodeClosed;
         PublishNode?.DisposeNodeResources();
-        PublishNode = new PublishNodeViewModel(_publish, _store, _draft, confirmation, _platforms);
+        PublishNode = new PublishNodeViewModel(_publish, _store, _draft, confirmation, _platforms, _interactions);
         PublishNode.SettingsRequested += OpenBrowserSettingsFromPublish;
         HasPublishNode = true;
         PublishNode.Closed += OnPublishNodeClosed;

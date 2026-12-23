@@ -45,6 +45,8 @@ public interface IMokoStore
     void SavePublishBatch(PublishBatch batch);
     IReadOnlyList<PublishConfirmation> ListPublishConfirmationsByBatch(Guid batchId);
     IReadOnlyList<PublishTask> ListPublishTasksByBatch(Guid batchId);
+    PublishTask? GetLatestPublishTaskForDraft(Guid draftId);
+    IReadOnlyList<PublishTask> CancelUnstartedBatchTasks(Guid batchId, IReadOnlyList<Guid> taskIds);
     IReadOnlyList<PublishTask> ConfirmBatchPublish(Guid batchId, IReadOnlyList<Guid> confirmationIds);
 }
 

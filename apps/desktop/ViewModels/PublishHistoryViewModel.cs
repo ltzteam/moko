@@ -62,6 +62,7 @@ public sealed partial class PublishHistoryViewModel : ViewModelBase, IDisposable
     public Func<Guid, Task>? OpenDraftRequested { get; set; }
     public Func<Guid, Task>? CopyDraftRequested { get; set; }
     public Func<Guid, Task>? RetryPublishRequested { get; set; }
+    public Func<Guid, Task>? RetryUnsuccessfulBatchRequested { get; set; }
 
     [RelayCommand]
     private void Refresh()
@@ -108,6 +109,17 @@ public sealed partial class PublishHistoryViewModel : ViewModelBase, IDisposable
                     "已核对，打开发布检查")) return;
             if (RetryPublishRequested is not null) await RetryPublishRequested(task.DraftId);
         }
+        catch (Exception error) { ActionError = error.Message; }
+        finally { Busy = false; }
+    }
+
+    [RelayCommand]
+    private async Task RetryUnsuccessfulBatchAsync()
+    {
+        if (SelectedTask is not { CanRetry: true } task || Busy || RetryUnsuccessfulBatchRequested is null) return;
+        Busy = true;
+        ActionError = "";
+        try { await RetryUnsuccessfulBatchRequested(task.DraftId); }
         catch (Exception error) { ActionError = error.Message; }
         finally { Busy = false; }
     }

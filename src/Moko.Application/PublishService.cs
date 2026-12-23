@@ -13,15 +13,19 @@ public interface IPublishTaskRunner
     Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken);
 }
 
+public sealed record BatchTargetCheckResult(Guid ConfirmationId, bool Confirmed, string? DisplayName, string? Error);
+
 public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
 {
     private readonly object _runLock = new();
     private readonly Dictionary<Guid, CancellationTokenSource> _active = new();
     private readonly Dictionary<Guid, CancellationTokenSource> _batchCancellations = new();
     private readonly SemaphoreSlim _batchLoopGate = new(1, 1);
+    private readonly SemaphoreSlim _browserOperationGate = new(1, 1);
 
     public event Action<PublishTask>? PublishCompleted;
     public event Action<PublishBatch>? BatchProgressChanged;
+    public event Action<PublishConfirmation>? TargetChecked;
 
     public PublishBatchResult PrepareBatch(Guid creationId, IReadOnlyList<Guid> draftIds) => store.PrepareBatch(creationId, draftIds);
 
@@ -38,8 +42,41 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
         var confirmation = store.GetPublishConfirmation(confirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
         var draft = store.GetDraft(confirmation.DraftId) ?? throw new InvalidOperationException("创作不存在");
         if (draft.Revision != confirmation.DraftRevision) throw new PublishConfirmationException("草稿已变化，请重新发起发布");
-        var target = await runnerPreflight(draft, cancellationToken).ConfigureAwait(false);
-        return store.BindPublishTarget(confirmationId, target);
+
+        await _browserOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var target = await runnerPreflight(draft, cancellationToken).ConfigureAwait(false);
+            return store.BindPublishTarget(confirmationId, target);
+        }
+        finally
+        {
+            _browserOperationGate.Release();
+        }
+    }
+
+    public async Task<IReadOnlyList<BatchTargetCheckResult>> CheckBatchTargetsAsync(IReadOnlyList<Guid> confirmationIds, CancellationToken cancellationToken = default)
+    {
+        var results = new List<BatchTargetCheckResult>(confirmationIds.Count);
+        foreach (var confirmationId in confirmationIds.Distinct())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var updated = await CheckTargetAsync(confirmationId, cancellationToken).ConfigureAwait(false);
+                results.Add(new BatchTargetCheckResult(confirmationId, updated.Target.IsConfirmed, updated.Target.DisplayName, null));
+                TargetChecked?.Invoke(updated);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception error)
+            {
+                results.Add(new BatchTargetCheckResult(confirmationId, false, null, error.Message));
+            }
+        }
+        return results;
     }
 
     private Func<CreationDraft, CancellationToken, Task<PublishTarget>>? _preflight;
@@ -71,13 +108,60 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
         return tasks.Single();
     }
 
-    public Task<IReadOnlyList<PublishTask>> ConfirmBatchAsync(Guid batchId, IReadOnlyList<Guid> confirmationIds)
+    public Task<IReadOnlyList<PublishTask>> ConfirmBatchAsync(Guid batchId, IReadOnlyList<Guid> confirmationIds, IReadOnlyCollection<Guid>? humanVerifiedConfirmationIds = null)
     {
+        foreach (var confirmationId in confirmationIds.Distinct())
+        {
+            var confirmation = store.GetPublishConfirmation(confirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
+            var latestTask = store.GetLatestPublishTaskForDraft(confirmation.DraftId);
+            if (latestTask is { CommitAttempted: true } && (humanVerifiedConfirmationIds is null || !humanVerifiedConfirmationIds.Contains(confirmationId)))
+            {
+                var platformName = PlatformIds.ShortName(store.GetDraft(confirmation.DraftId)?.PlatformId ?? "");
+                throw new PublishConfirmationException($"{platformName}上次发布任务已尝试最终提交，请先在平台核对发布结果并勾选人工确认后再重试。");
+            }
+        }
+
         var tasks = store.ConfirmBatchPublish(batchId, confirmationIds);
         var batchCts = new CancellationTokenSource();
         lock (_runLock) _batchCancellations[batchId] = batchCts;
         _ = RunBatchLoopAsync(batchId, tasks, batchCts);
         return Task.FromResult(tasks);
+    }
+
+    public Task CancelBatchAsync(Guid batchId)
+    {
+        CancellationTokenSource? batchCts;
+        List<PublishTask> tasks;
+        IReadOnlyList<PublishTask> cancelledUnstarted;
+        lock (_runLock)
+        {
+            _batchCancellations.TryGetValue(batchId, out batchCts);
+            tasks = store.ListPublishTasksByBatch(batchId).ToList();
+            var unstartedIds = tasks.Where(t => t.Status == PublishRunStatus.Queued && !_active.ContainsKey(t.Id)).Select(t => t.Id).ToArray();
+            batchCts?.Cancel();
+            cancelledUnstarted = store.CancelUnstartedBatchTasks(batchId, unstartedIds);
+        }
+
+        foreach (var cancelledTask in cancelledUnstarted) PublishCompleted?.Invoke(cancelledTask);
+
+        // 若批次尚在排队等待互斥门而未进入运行循环，也确保不会漏写终态
+        var batch = store.GetPublishBatch(batchId);
+        if (batch is { Status: PublishBatchStatus.Queued } && (batchCts is null || batchCts.IsCancellationRequested))
+        {
+            var latestTasks = store.ListPublishTasksByBatch(batchId);
+            if (latestTasks.All(t => t.Status is PublishRunStatus.Cancelled or PublishRunStatus.Submitted or PublishRunStatus.Failed or PublishRunStatus.NeedsHuman))
+            {
+                var updated = batch with
+                {
+                    Status = latestTasks.Any(t => t.Status == PublishRunStatus.Submitted) ? PublishBatchStatus.PartiallyCompleted : PublishBatchStatus.Cancelled,
+                    SucceededCount = latestTasks.Count(t => t.Status == PublishRunStatus.Submitted),
+                    FinishedAt = DateTimeOffset.UtcNow,
+                };
+                store.SavePublishBatch(updated);
+                BatchProgressChanged?.Invoke(updated);
+            }
+        }
+        return Task.CompletedTask;
     }
 
     public void CancelActiveRuns()
@@ -95,6 +179,16 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
         try
         {
             var batch = store.GetPublishBatch(batchId) ?? throw new InvalidOperationException("发布批次不存在");
+            if (batchCts.IsCancellationRequested)
+            {
+                var remaining = store.ListPublishTasksByBatch(batchId);
+                var stillToCancel = remaining.Where(t => t.Status == PublishRunStatus.Queued).Select(t => t.Id).ToArray();
+                store.CancelUnstartedBatchTasks(batchId, stillToCancel);
+                batch = batch with { Status = PublishBatchStatus.Cancelled, StartedAt = DateTimeOffset.UtcNow, FinishedAt = DateTimeOffset.UtcNow };
+                store.SavePublishBatch(batch);
+                BatchProgressChanged?.Invoke(batch);
+                return;
+            }
             batch = batch with { Status = PublishBatchStatus.Running, StartedAt = DateTimeOffset.UtcNow };
             store.SavePublishBatch(batch);
             BatchProgressChanged?.Invoke(batch);
@@ -107,7 +201,7 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
                 {
                     break;
                 }
-                var taskCts = new CancellationTokenSource();
+                var taskCts = CancellationTokenSource.CreateLinkedTokenSource(batchCts.Token);
                 lock (_runLock) _active[task.Id] = taskCts;
 
                 PublishTask completed;
@@ -150,8 +244,11 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
     {
         PublishTaskResult? result = null;
         var committed = false;
+        var gateHeld = false;
         try
         {
+            await _browserOperationGate.WaitAsync(cancellation.Token).ConfigureAwait(false);
+            gateHeld = true;
             result = await runner.ExecuteAsync(task, cancellation.Token).ConfigureAwait(false);
             var status = result.Status switch
             {
@@ -168,7 +265,7 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
         catch (Exception error)
         {
             var platformSucceeded = result?.Status == PublishTaskStatus.Succeeded;
-            var status = platformSucceeded ? PublishRunStatus.RecordFailed : committed ? PublishRunStatus.NeedsHuman : PublishRunStatus.Failed;
+            var status = platformSucceeded ? PublishRunStatus.RecordFailed : error is OperationCanceledException ? PublishRunStatus.Cancelled : committed ? PublishRunStatus.NeedsHuman : PublishRunStatus.Failed;
             var message = platformSucceeded ? $"平台已确认提交，但本地归档失败，请勿重复发布：{error.Message}" : error.Message;
             var state = result is null ? "{}" : MokoJson.Serialize(result.State);
             var events = result?.Events.Select(item => new AuditEventRecord(item.Sequence, item.Timestamp, item.Kind, item.Detail.ToJsonString())).ToArray() ?? [];
@@ -176,6 +273,7 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
         }
         finally
         {
+            if (gateHeld) _browserOperationGate.Release();
             lock (_runLock)
             {
                 _active.Remove(task.Id);
