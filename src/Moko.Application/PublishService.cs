@@ -17,10 +17,21 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
 {
     private readonly object _runLock = new();
     private readonly Dictionary<Guid, CancellationTokenSource> _active = new();
+    private readonly Dictionary<Guid, CancellationTokenSource> _batchCancellations = new();
+    private readonly SemaphoreSlim _batchLoopGate = new(1, 1);
 
     public event Action<PublishTask>? PublishCompleted;
+    public event Action<PublishBatch>? BatchProgressChanged;
 
-    public PublishConfirmation Prepare(Guid draftId, long expectedRevision) => store.PreparePublish(draftId, expectedRevision);
+    public PublishBatchResult PrepareBatch(Guid creationId, IReadOnlyList<Guid> draftIds) => store.PrepareBatch(creationId, draftIds);
+
+    public PublishConfirmation Prepare(Guid draftId, long expectedRevision)
+    {
+        var draft = store.GetDraft(draftId) ?? throw new InvalidOperationException("创作不存在");
+        if (draft.Status != DraftStatus.Draft) throw new DraftLockedException();
+        if (draft.Revision != expectedRevision) throw new RevisionConflictException(draft.Revision);
+        return PrepareBatch(draft.CreationId, [draftId]).Confirmations.Single();
+    }
 
     public async Task<PublishConfirmation> CheckTargetAsync(Guid confirmationId, CancellationToken cancellationToken)
     {
@@ -42,6 +53,11 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
     public Task<PublishTask> ConfirmAsync(Guid confirmationId)
     {
         var confirmation = store.GetPublishConfirmation(confirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
+        if (confirmation.BatchId is { } batchId)
+        {
+            return ConfirmSingleFromBatchAsync(batchId, confirmationId);
+        }
+
         var task = store.ConfirmPublish(confirmationId, confirmation.DraftRevision, confirmation.Target.Fingerprint);
         var cancellation = new CancellationTokenSource();
         lock (_runLock) _active[task.Id] = cancellation;
@@ -49,15 +65,88 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
         return Task.FromResult(task);
     }
 
+    private async Task<PublishTask> ConfirmSingleFromBatchAsync(Guid batchId, Guid confirmationId)
+    {
+        var tasks = await ConfirmBatchAsync(batchId, [confirmationId]).ConfigureAwait(false);
+        return tasks.Single();
+    }
+
+    public Task<IReadOnlyList<PublishTask>> ConfirmBatchAsync(Guid batchId, IReadOnlyList<Guid> confirmationIds)
+    {
+        var tasks = store.ConfirmBatchPublish(batchId, confirmationIds);
+        var batchCts = new CancellationTokenSource();
+        lock (_runLock) _batchCancellations[batchId] = batchCts;
+        _ = RunBatchLoopAsync(batchId, tasks, batchCts);
+        return Task.FromResult(tasks);
+    }
+
     public void CancelActiveRuns()
     {
         lock (_runLock)
         {
             foreach (var cancellation in _active.Values) cancellation.Cancel();
+            foreach (var batch in _batchCancellations.Values) batch.Cancel();
         }
     }
 
-    private async Task ExecuteAndComplete(PublishTask task, CancellationTokenSource cancellation)
+    private async Task RunBatchLoopAsync(Guid batchId, IReadOnlyList<PublishTask> tasks, CancellationTokenSource batchCts)
+    {
+        await _batchLoopGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var batch = store.GetPublishBatch(batchId) ?? throw new InvalidOperationException("发布批次不存在");
+            batch = batch with { Status = PublishBatchStatus.Running, StartedAt = DateTimeOffset.UtcNow };
+            store.SavePublishBatch(batch);
+            BatchProgressChanged?.Invoke(batch);
+
+            var succeeded = 0;
+            var completedCount = 0;
+            foreach (var task in tasks)
+            {
+                if (batchCts.IsCancellationRequested)
+                {
+                    break;
+                }
+                var taskCts = new CancellationTokenSource();
+                lock (_runLock) _active[task.Id] = taskCts;
+
+                PublishTask completed;
+                try
+                {
+                    completed = await ExecuteAndComplete(task, taskCts).ConfigureAwait(false);
+                }
+                catch (Exception error)
+                {
+                    completed = task with { Status = PublishRunStatus.Failed, Message = error.Message };
+                }
+                completedCount++;
+                if (completed.Status == PublishRunStatus.Submitted) succeeded++;
+                batch = batch with { SucceededCount = succeeded, TotalCount = tasks.Count };
+                store.SavePublishBatch(batch);
+                BatchProgressChanged?.Invoke(batch);
+            }
+
+            var finalStatus = batchCts.IsCancellationRequested
+                ? (succeeded > 0 ? PublishBatchStatus.PartiallyCompleted : PublishBatchStatus.Cancelled)
+                : succeeded == tasks.Count
+                    ? PublishBatchStatus.Completed
+                    : succeeded > 0 ? PublishBatchStatus.PartiallyCompleted : PublishBatchStatus.Failed;
+            batch = batch with { Status = finalStatus, FinishedAt = DateTimeOffset.UtcNow };
+            store.SavePublishBatch(batch);
+            BatchProgressChanged?.Invoke(batch);
+        }
+        finally
+        {
+            lock (_runLock)
+            {
+                _batchCancellations.Remove(batchId);
+                batchCts.Dispose();
+            }
+            _batchLoopGate.Release();
+        }
+    }
+
+    private async Task<PublishTask> ExecuteAndComplete(PublishTask task, CancellationTokenSource cancellation)
     {
         PublishTaskResult? result = null;
         var committed = false;
@@ -92,8 +181,9 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
                 _active.Remove(task.Id);
                 cancellation.Dispose();
             }
-            var completed = store.ListPublishTasks(500).FirstOrDefault(item => item.Id == task.Id);
-            if (completed is not null) PublishCompleted?.Invoke(completed);
         }
+        var completed = store.ListPublishTasks(500).FirstOrDefault(item => item.Id == task.Id) ?? task;
+        PublishCompleted?.Invoke(completed);
+        return completed;
     }
 }

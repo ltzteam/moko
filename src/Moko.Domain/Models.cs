@@ -64,6 +64,35 @@ public enum DraftChangeKind
     Copied,
 }
 
+public enum PublishBatchStatus
+{
+    Pending,
+    Queued,
+    Running,
+    Completed,
+    PartiallyCompleted,
+    Cancelled,
+    Failed,
+}
+
+public sealed record PublishBatch(
+    Guid Id,
+    Guid CreationId,
+    PublishBatchStatus Status,
+    int TotalCount,
+    int SucceededCount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? StartedAt,
+    DateTimeOffset? FinishedAt);
+
+public sealed record ExcludedBatchVariant(Guid DraftId, string Reason);
+
+public sealed record PublishBatchResult(
+    Guid BatchId,
+    PublishBatch Batch,
+    IReadOnlyList<PublishConfirmation> Confirmations,
+    IReadOnlyList<ExcludedBatchVariant> Excluded);
+
 public enum PublishConfirmationStatus
 {
     Pending,
@@ -192,7 +221,8 @@ public sealed record PublishConfirmation(
     PublishTarget Target,
     PublishConfirmationStatus Status,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? ResolvedAt);
+    DateTimeOffset? ResolvedAt,
+    Guid? BatchId = null);
 
 public sealed record PublishTask(
     Guid Id,
@@ -204,7 +234,9 @@ public sealed record PublishTask(
     string? Message,
     bool CommitAttempted,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    Guid? BatchId = null,
+    int BatchOrdinal = 0);
 
 public sealed record PublishTaskOverview(
     PublishTask Task,

@@ -833,13 +833,26 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [RelayCommand]
     private async Task OpenPublishAsync()
     {
-        if (_draft is null || ReadOnly || Busy || !await SaveNowAsync()) return;
+        if (_draft is null || Busy || !await SaveNowAsync()) return;
         try
         {
-            var confirmation = _publish.Prepare(_draft.Id, _draft.Revision);
-            SetPublishNode(confirmation, true);
+            var allDraftIds = _store.ListDraftsByCreation(_draft.CreationId).Select(d => d.Id).ToArray();
+            var prepared = _publish.PrepareBatch(_draft.CreationId, allDraftIds);
+            SetBatchPublishNode(prepared, true);
         }
         catch (Exception error) { StatusMessage = error.Message; }
+    }
+
+    private void SetBatchPublishNode(PublishBatchResult prepared, bool manual)
+    {
+        if (_draft is null) return;
+        PublishNode?.Closed -= OnPublishNodeClosed;
+        PublishNode?.DisposeNodeResources();
+        PublishNode = new PublishNodeViewModel(_publish, _store, _draft, prepared, _platforms);
+        PublishNode.SettingsRequested += OpenBrowserSettingsFromPublish;
+        HasPublishNode = true;
+        PublishNode.Closed += OnPublishNodeClosed;
+        ManualPublishOpen = manual;
     }
 
     [RelayCommand] private void ShowEditMode() { CanvasIsPreview = false; OnPropertyChanged(nameof(ShowEdit)); OnPropertyChanged(nameof(ShowPreview)); }
@@ -996,13 +1009,30 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     private void SetPublishNode(PublishConfirmation confirmation, bool manual)
     {
         if (_draft is null) return;
+        if (confirmation.BatchId is { } batchId)
+        {
+            var confirmations = _store.ListPublishConfirmationsByBatch(batchId);
+            if (confirmations.Count > 0)
+            {
+                var confDraftIds = confirmations.Select(c => c.DraftId).ToHashSet();
+                var otherDrafts = _store.ListDraftsByCreation(ConfirmationCreationIdOf(confirmations[0]))
+                    .Where(d => !confDraftIds.Contains(d.Id))
+                    .Select(d => new ExcludedBatchVariant(d.Id, "不在本次 AI 核对范围或已锁定"))
+                    .ToList();
+                SetBatchPublishNode(new PublishBatchResult(batchId, _store.GetPublishBatch(batchId)!, confirmations, otherDrafts), manual);
+                return;
+            }
+        }
         PublishNode?.Closed -= OnPublishNodeClosed;
-        PublishNode = new PublishNodeViewModel(_publish, _store, _draft, confirmation);
+        PublishNode?.DisposeNodeResources();
+        PublishNode = new PublishNodeViewModel(_publish, _store, _draft, confirmation, _platforms);
         PublishNode.SettingsRequested += OpenBrowserSettingsFromPublish;
         HasPublishNode = true;
         PublishNode.Closed += OnPublishNodeClosed;
         ManualPublishOpen = manual;
     }
+
+    private Guid ConfirmationCreationIdOf(PublishConfirmation confirmation) => _store.GetDraft(confirmation.DraftId)?.CreationId ?? _draft!.CreationId;
 
     private void OpenBrowserSettingsFromPublish()
     {

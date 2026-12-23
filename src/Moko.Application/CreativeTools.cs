@@ -48,12 +48,13 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             ["expected_revision"] = new JsonObject { ["type"] = "integer" },
             ["asset_ids"] = ArraySchema("完整图片 ID 顺序"),
         }, ["expected_revision", "asset_ids"])),
-        new("prepare_publish", "用户明确要求发布时为目标平台版本创建发布核对卡。此工具只准备确认，不会也不能提交发布。", ObjectSchema(new JsonObject
+        new("prepare_publish", "用户明确要求发布时创建多平台批次发布核对卡（也可只针对指定平台子集）。此工具只准备确认，不会也不能提交发布。", ObjectSchema(new JsonObject
         {
-            ["draft_id"] = StringSchema("目标版本草稿 ID（可选，多版本时建议指定）"),
-            ["platform"] = PlatformSchema("目标版本平台（可选，多版本时建议指定）"),
-            ["expected_revision"] = new JsonObject { ["type"] = "integer" },
-        }, ["expected_revision"])),
+            ["platforms"] = PlatformArraySchema("要纳入核对卡的平台版本列表（可选，缺省为当前作品全部平台版本）"),
+            ["draft_id"] = StringSchema("仅准备某一个平台版本时传草稿 ID（可选）"),
+            ["platform"] = PlatformSchema("仅准备某一个平台版本时传平台（可选）"),
+            ["expected_revision"] = new JsonObject { ["type"] = "integer", ["description"] = "单稿准备时的预期 revision（批次准备时可带主稿 revision）" },
+        }, [])),
     ];
 
     private static JsonObject PlatformSchema(string description) => new() { ["type"] = "string", ["enum"] = new JsonArray("xiaohongshu", "twitter"), ["description"] = description };
@@ -310,19 +311,60 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
 
     private string Prepare(JsonObject input)
     {
-        var (draft, ambiguous) = ResolveTarget(input);
-        if (ambiguous is not null) return ambiguous;
-        var confirmation = store.PreparePublish(draft.Id, Revision(input));
+        var hasExplicitSingle = input["draft_id"]?.GetValue<string>() is { Length: > 0 } || input["platform"]?.GetValue<string>() is { Length: > 0 };
+        if (hasExplicitSingle)
+        {
+            var (draft, ambiguous) = ResolveTarget(input);
+            if (ambiguous is not null) return ambiguous;
+            var expected = input["expected_revision"] is null ? draft.Revision : Revision(input);
+            if (draft.Revision != expected) throw new RevisionConflictException(draft.Revision);
+            var batch = store.PrepareBatch(draft.CreationId, [draft.Id]);
+            return SerializeBatchCard(batch);
+        }
+
+        var activeCreationId = store.GetActiveCreationId(sessionId) ?? throw new InvalidOperationException("当前会话还没有作品可准备发布");
+        var variants = store.ListDraftsByCreation(activeCreationId);
+        if (input["platforms"] is JsonArray requestedArray && requestedArray.Count > 0)
+        {
+            var requestedPlatforms = requestedArray.Select(node => node?.GetValue<string>() ?? "").ToArray();
+            foreach (var p in requestedPlatforms)
+            {
+                if (!PlatformIds.IsAuthoringPlatform(p)) throw new InvalidOperationException($"不支持的平台：{p}");
+            }
+            var wanted = variants.Where(v => requestedPlatforms.Contains(v.PlatformId)).ToList();
+            if (wanted.Count == 0) throw new InvalidOperationException("当前作品没有包含所请求的平台版本");
+            var prepared = store.PrepareBatch(activeCreationId, wanted.Select(v => v.Id).ToArray());
+            return SerializeBatchCard(prepared);
+        }
+
+        var allPrepared = store.PrepareBatch(activeCreationId, variants.Select(v => v.Id).ToArray());
+        return SerializeBatchCard(allPrepared);
+    }
+
+    private static string SerializeBatchCard(PublishBatchResult batch)
+    {
+        var first = batch.Confirmations[0];
         return JsonSerializer.Serialize(new
         {
             ok = true,
-            confirmation_id = confirmation.Id,
-            draft_id = draft.Id,
-            platform_id = draft.PlatformId,
-            revision = confirmation.DraftRevision,
-            title = confirmation.Snapshot.Title,
-            image_count = confirmation.Snapshot.AssetIds.Count,
+            batch_id = batch.Batch.Id,
+            confirmation_id = first.Id,
+            confirmation_ids = batch.Confirmations.Select(c => c.Id).ToArray(),
+            draft_id = first.DraftId,
+            revision = first.DraftRevision,
+            title = first.Snapshot.Title,
+            image_count = first.Snapshot.AssetIds.Count,
             requires_user_confirmation = true,
+            confirmations = batch.Confirmations.Select(c => new
+            {
+                confirmation_id = c.Id,
+                draft_id = c.DraftId,
+                revision = c.DraftRevision,
+                title = c.Snapshot.Title,
+                image_count = c.Snapshot.AssetIds.Count,
+                requires_user_confirmation = true,
+            }).ToArray(),
+            excluded = batch.Excluded.Select(e => new { draft_id = e.DraftId, reason = e.Reason }).ToArray(),
         });
     }
 

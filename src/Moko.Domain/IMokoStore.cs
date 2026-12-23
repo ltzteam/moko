@@ -40,6 +40,12 @@ public interface IMokoStore
     PublishTaskDetail? GetPublishTaskDetail(Guid taskId);
     void RecoverInterruptedPublishTasks();
     void CompletePublish(PublishCompletion completion);
+    PublishBatchResult PrepareBatch(Guid creationId, IReadOnlyList<Guid> draftIds);
+    PublishBatch? GetPublishBatch(Guid batchId);
+    void SavePublishBatch(PublishBatch batch);
+    IReadOnlyList<PublishConfirmation> ListPublishConfirmationsByBatch(Guid batchId);
+    IReadOnlyList<PublishTask> ListPublishTasksByBatch(Guid batchId);
+    IReadOnlyList<PublishTask> ConfirmBatchPublish(Guid batchId, IReadOnlyList<Guid> confirmationIds);
 }
 
 public sealed class RevisionConflictException(long actualRevision) : InvalidOperationException("草稿已被修改，请基于最新内容重试。")

@@ -27,6 +27,20 @@ public sealed class SqliteMokoStore : IMokoStore
         MigrateLegacyDraftTablesIfNeeded(connection);
         EnsureColumn(connection, "creative_sessions", "archived", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn(connection, "creative_sessions", "title_customized", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn(connection, "publish_confirmations", "batch_id", "TEXT");
+        EnsureColumn(connection, "publish_tasks", "batch_id", "TEXT");
+        EnsureColumn(connection, "publish_tasks", "batch_ordinal", "INTEGER NOT NULL DEFAULT 0");
+        using (var batchIndex = connection.CreateCommand())
+        {
+            batchIndex.CommandText = """
+                CREATE TABLE IF NOT EXISTS publish_batches(
+                    id TEXT PRIMARY KEY,creation_id TEXT NOT NULL,status TEXT NOT NULL,total_count INTEGER NOT NULL,
+                    succeeded_count INTEGER NOT NULL,created_at TEXT NOT NULL,started_at TEXT,finished_at TEXT);
+                CREATE INDEX IF NOT EXISTS idx_publish_tasks_batch ON publish_tasks(batch_id,batch_ordinal);
+                CREATE INDEX IF NOT EXISTS idx_confirmations_batch ON publish_confirmations(batch_id);
+                """;
+            batchIndex.ExecuteNonQuery();
+        }
     }
 
     public static string DefaultDatabasePath()
@@ -725,11 +739,236 @@ public sealed class SqliteMokoStore : IMokoStore
         return task;
     }
 
+    public PublishBatchResult PrepareBatch(Guid creationId, IReadOnlyList<Guid> draftIds)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var drafts = new List<CreationDraft>();
+        var seenDrafts = new HashSet<Guid>();
+        var excluded = new List<ExcludedBatchVariant>();
+        foreach (var draftId in draftIds)
+        {
+            if (!seenDrafts.Add(draftId)) continue;
+            var draft = GetDraft(connection, transaction, draftId);
+            if (draft is null) { excluded.Add(new ExcludedBatchVariant(draftId, "草稿不存在")); continue; }
+            if (draft.CreationId != creationId) throw new InvalidOperationException("不同作品的平台版本不能混入同一个批次");
+            if (draft.Status != DraftStatus.Draft)
+            {
+                excluded.Add(new ExcludedBatchVariant(draft.Id, draft.Status switch
+                {
+                    DraftStatus.Submitted => "该平台版本已提交并锁定",
+                    DraftStatus.Publishing => "该平台版本正在发布中",
+                    DraftStatus.NeedsHuman => "该平台版本处于需人工核对锁定状态",
+                    _ => "该平台版本当前不可发布",
+                }));
+                continue;
+            }
+            drafts.Add(draft);
+        }
+        if (drafts.Count == 0) throw new InvalidOperationException("没有可纳入批次发布的平台版本");
+
+        var now = DateTimeOffset.UtcNow;
+        var batch = new PublishBatch(Guid.NewGuid(), creationId, PublishBatchStatus.Pending, drafts.Count, 0, now, null, null);
+        using (var insertBatch = connection.CreateCommand())
+        {
+            insertBatch.Transaction = transaction;
+            insertBatch.CommandText = "INSERT INTO publish_batches(id,creation_id,status,total_count,succeeded_count,created_at,started_at,finished_at) VALUES($id,$creation,'pending',$total,0,$now,NULL,NULL);";
+            insertBatch.Parameters.AddWithValue("$id", batch.Id.ToString());
+            insertBatch.Parameters.AddWithValue("$creation", creationId.ToString());
+            insertBatch.Parameters.AddWithValue("$total", batch.TotalCount);
+            insertBatch.Parameters.AddWithValue("$now", Text(now));
+            insertBatch.ExecuteNonQuery();
+        }
+
+        var confirmations = new List<PublishConfirmation>();
+        foreach (var draft in drafts)
+        {
+            using (var expire = connection.CreateCommand())
+            {
+                expire.Transaction = transaction;
+                expire.CommandText = "UPDATE publish_confirmations SET status='expired',resolved_at=$now WHERE draft_id=$draft AND status='pending';";
+                expire.Parameters.AddWithValue("$now", Text(now));
+                expire.Parameters.AddWithValue("$draft", draft.Id.ToString());
+                expire.ExecuteNonQuery();
+            }
+            var confirmation = new PublishConfirmation(Guid.NewGuid(), draft.Id, draft.Revision, draft.Content, PublishTarget.Unconfirmed, PublishConfirmationStatus.Pending, now, null, batch.Id);
+            using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = """
+                    INSERT INTO publish_confirmations(id,draft_id,draft_revision,snapshot_json,target_fingerprint,target_name,account_id,status,created_at,resolved_at,batch_id)
+                    VALUES($id,$draft,$revision,$snapshot,$fingerprint,$name,NULL,'pending',$created,NULL,$batch);
+                    """;
+                command.Parameters.AddWithValue("$id", confirmation.Id.ToString());
+                command.Parameters.AddWithValue("$draft", confirmation.DraftId.ToString());
+                command.Parameters.AddWithValue("$revision", confirmation.DraftRevision);
+                command.Parameters.AddWithValue("$snapshot", Json(confirmation.Snapshot));
+                command.Parameters.AddWithValue("$fingerprint", confirmation.Target.Fingerprint);
+                command.Parameters.AddWithValue("$name", confirmation.Target.DisplayName);
+                command.Parameters.AddWithValue("$created", Text(confirmation.CreatedAt));
+                command.Parameters.AddWithValue("$batch", batch.Id.ToString());
+                command.ExecuteNonQuery();
+            }
+            confirmations.Add(confirmation);
+        }
+        TouchCreationUpdatedAt(connection, transaction, creationId, now);
+        transaction.Commit();
+        return new PublishBatchResult(batch.Id, batch, confirmations, excluded);
+    }
+
+    private static void TouchCreationUpdatedAt(SqliteConnection connection, SqliteTransaction transaction, Guid creationId, DateTimeOffset now)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE creations SET updated_at=$now WHERE id=$creation;";
+        command.Parameters.AddWithValue("$now", Text(now));
+        command.Parameters.AddWithValue("$creation", creationId.ToString());
+        command.ExecuteNonQuery();
+    }
+
+    public PublishBatch? GetPublishBatch(Guid batchId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id,creation_id,status,total_count,succeeded_count,created_at,started_at,finished_at FROM publish_batches WHERE id=$id;";
+        command.Parameters.AddWithValue("$id", batchId.ToString());
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        return new PublishBatch(ReadGuid(reader, 0), ReadGuid(reader, 1), Enum.Parse<PublishBatchStatus>(reader.GetString(2), true), reader.GetInt32(3), reader.GetInt32(4), Date(reader, 5), reader.IsDBNull(6) ? null : Date(reader, 6), reader.IsDBNull(7) ? null : Date(reader, 7));
+    }
+
+    public void SavePublishBatch(PublishBatch batch)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE publish_batches SET status=$status,total_count=$total,succeeded_count=$succeeded,started_at=$started,finished_at=$finished WHERE id=$id;";
+        command.Parameters.AddWithValue("$status", batch.Status.ToString().ToLowerInvariant());
+        command.Parameters.AddWithValue("$total", batch.TotalCount);
+        command.Parameters.AddWithValue("$succeeded", batch.SucceededCount);
+        command.Parameters.AddWithValue("$started", batch.StartedAt is { } s ? Text(s) : DBNull.Value);
+        command.Parameters.AddWithValue("$finished", batch.FinishedAt is { } f ? Text(f) : DBNull.Value);
+        command.Parameters.AddWithValue("$id", batch.Id.ToString());
+        command.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<PublishConfirmation> ListPublishConfirmationsByBatch(Guid batchId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id FROM publish_confirmations WHERE batch_id=$batch ORDER BY rowid;";
+        command.Parameters.AddWithValue("$batch", batchId.ToString());
+        var ids = new List<Guid>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read()) ids.Add(ReadGuid(reader, 0));
+        }
+        var result = new List<PublishConfirmation>();
+        foreach (var id in ids)
+        {
+            if (GetConfirmation(connection, null, id) is { } confirmation) result.Add(confirmation);
+        }
+        return result;
+    }
+
+    public IReadOnlyList<PublishTask> ListPublishTasksByBatch(Guid batchId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = TaskSelectColumns + " WHERE batch_id=$batch ORDER BY batch_ordinal;";
+        command.Parameters.AddWithValue("$batch", batchId.ToString());
+        var result = new List<PublishTask>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) result.Add(ReadTask(reader));
+        return result;
+    }
+
+    public IReadOnlyList<PublishTask> ConfirmBatchPublish(Guid batchId, IReadOnlyList<Guid> confirmationIds)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var batch = GetPublishBatchForUpdate(connection, transaction, batchId) ?? throw new PublishConfirmationException("发布批次不存在");
+        if (batch.Status != PublishBatchStatus.Pending) throw new PublishConfirmationException("这次批次确认已处理，请重新发起");
+        if (confirmationIds.Count == 0) throw new PublishConfirmationException("请至少勾选一个要发布的平台版本");
+
+        var now = DateTimeOffset.UtcNow;
+        var tasks = new List<PublishTask>();
+        var ordinal = 0;
+        foreach (var confirmationId in confirmationIds.Distinct())
+        {
+            ordinal++;
+            var confirmation = GetConfirmation(connection, transaction, confirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
+            if (confirmation.BatchId != batchId) throw new PublishConfirmationException("确认单不属于当前批次");
+            if (confirmation.Status != PublishConfirmationStatus.Pending) throw new PublishConfirmationException("这次发布确认已处理，请重新发起");
+            var draft = GetDraft(connection, transaction, confirmation.DraftId) ?? throw new InvalidOperationException("创作不存在");
+            if (draft.Revision != confirmation.DraftRevision || draft.Status != DraftStatus.Draft)
+                throw new PublishConfirmationException("草稿已变化或已锁定，请重新核对后发起发布");
+
+            using (var updateConfirmation = connection.CreateCommand())
+            {
+                updateConfirmation.Transaction = transaction;
+                updateConfirmation.CommandText = "UPDATE publish_confirmations SET status='accepted',resolved_at=$now WHERE id=$id AND status='pending';";
+                updateConfirmation.Parameters.AddWithValue("$now", Text(now));
+                updateConfirmation.Parameters.AddWithValue("$id", confirmationId.ToString());
+                if (updateConfirmation.ExecuteNonQuery() != 1) throw new PublishConfirmationException("这次发布确认已处理，请重新发起");
+            }
+            using (var updateDraft = connection.CreateCommand())
+            {
+                updateDraft.Transaction = transaction;
+                updateDraft.CommandText = "UPDATE platform_drafts SET status='publishing',updated_at=$now WHERE id=$draft AND status='draft' AND revision=$revision;";
+                updateDraft.Parameters.AddWithValue("$now", Text(now));
+                updateDraft.Parameters.AddWithValue("$draft", draft.Id.ToString());
+                updateDraft.Parameters.AddWithValue("$revision", confirmation.DraftRevision);
+                if (updateDraft.ExecuteNonQuery() != 1) throw new PublishConfirmationException("草稿已变化，请重新核对后发起发布");
+            }
+
+            var task = new PublishTask(Guid.NewGuid(), draft.Id, confirmationId, draft.PlatformId, PublishRunStatus.Queued, "{}", null, false, now, now, batchId, ordinal);
+            using (var insertTask = connection.CreateCommand())
+            {
+                insertTask.Transaction = transaction;
+                insertTask.CommandText = """
+                    INSERT INTO publish_tasks(id,draft_id,confirmation_id,platform_id,status,adapter_state_json,message,commit_attempted,created_at,updated_at,batch_id,batch_ordinal)
+                    VALUES($id,$draft,$confirmation,$platform,'queued','{}',NULL,0,$now,$now,$batch,$ordinal);
+                    """;
+                insertTask.Parameters.AddWithValue("$id", task.Id.ToString());
+                insertTask.Parameters.AddWithValue("$draft", task.DraftId.ToString());
+                insertTask.Parameters.AddWithValue("$confirmation", task.ConfirmationId.ToString());
+                insertTask.Parameters.AddWithValue("$platform", task.PlatformId);
+                insertTask.Parameters.AddWithValue("$now", Text(now));
+                insertTask.Parameters.AddWithValue("$batch", batchId.ToString());
+                insertTask.Parameters.AddWithValue("$ordinal", ordinal);
+                insertTask.ExecuteNonQuery();
+            }
+            tasks.Add(task);
+        }
+
+        using (var updateBatch = connection.CreateCommand())
+        {
+            updateBatch.Transaction = transaction;
+            updateBatch.CommandText = "UPDATE publish_batches SET status='queued',total_count=$total WHERE id=$id;";
+            updateBatch.Parameters.AddWithValue("$total", tasks.Count);
+            updateBatch.Parameters.AddWithValue("$id", batchId.ToString());
+            updateBatch.ExecuteNonQuery();
+        }
+        transaction.Commit();
+        return tasks;
+    }
+
+    private static PublishBatch? GetPublishBatchForUpdate(SqliteConnection connection, SqliteTransaction transaction, Guid batchId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT id,creation_id,status,total_count,succeeded_count,created_at,started_at,finished_at FROM publish_batches WHERE id=$id;";
+        command.Parameters.AddWithValue("$id", batchId.ToString());
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        return new PublishBatch(ReadGuid(reader, 0), ReadGuid(reader, 1), Enum.Parse<PublishBatchStatus>(reader.GetString(2), true), reader.GetInt32(3), reader.GetInt32(4), Date(reader, 5), reader.IsDBNull(6) ? null : Date(reader, 6), reader.IsDBNull(7) ? null : Date(reader, 7));
+    }
+
     public IReadOnlyList<PublishTask> ListPublishTasks(int limit)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT id,draft_id,confirmation_id,platform_id,status,adapter_state_json,message,commit_attempted,created_at,updated_at FROM publish_tasks ORDER BY created_at DESC LIMIT $limit;";
+        command.CommandText = TaskSelectColumns + " ORDER BY created_at DESC LIMIT $limit;";
         command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
         var result = new List<PublishTask>();
         using var reader = command.ExecuteReader();
@@ -907,7 +1146,7 @@ public sealed class SqliteMokoStore : IMokoStore
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT id,draft_id,draft_revision,snapshot_json,target_fingerprint,target_name,account_id,status,created_at,resolved_at FROM publish_confirmations WHERE id=$id;";
+        command.CommandText = "SELECT id,draft_id,draft_revision,snapshot_json,target_fingerprint,target_name,account_id,status,created_at,resolved_at,batch_id FROM publish_confirmations WHERE id=$id;";
         command.Parameters.AddWithValue("$id", id.ToString());
         using var reader = command.ExecuteReader();
         if (!reader.Read()) return null;
@@ -915,7 +1154,8 @@ public sealed class SqliteMokoStore : IMokoStore
         return new PublishConfirmation(
             ReadGuid(reader, 0), ReadGuid(reader, 1), reader.GetInt64(2),
             JsonSerializer.Deserialize<DraftContent>(reader.GetString(3), JsonOptions) ?? DraftContent.Empty,
-            target, Enum.Parse<PublishConfirmationStatus>(reader.GetString(7), true), Date(reader, 8), reader.IsDBNull(9) ? null : Date(reader, 9));
+            target, Enum.Parse<PublishConfirmationStatus>(reader.GetString(7), true), Date(reader, 8), reader.IsDBNull(9) ? null : Date(reader, 9),
+            reader.IsDBNull(10) ? null : ReadGuid(reader, 10));
     }
 
     private static string SessionTitleFor(DraftContent content) =>
@@ -1070,9 +1310,12 @@ public sealed class SqliteMokoStore : IMokoStore
         JsonSerializer.Deserialize<DraftContent>(reader.GetString(6), JsonOptions) ?? DraftContent.Empty,
         JsonSerializer.Deserialize<DraftContent>(reader.GetString(7), JsonOptions) ?? DraftContent.Empty, Date(reader, 8));
 
-    private static PublishTask ReadTask(SqliteDataReader reader) => new(
+    private const string TaskSelectColumns = "SELECT id,draft_id,confirmation_id,platform_id,status,adapter_state_json,message,commit_attempted,created_at,updated_at,batch_id,batch_ordinal FROM publish_tasks";
+
+    private static PublishTask ReadTask(SqliteDataReader reader, int batchIdIndex = 10, int batchOrdinalIndex = 11) => new(
         ReadGuid(reader, 0), ReadGuid(reader, 1), ReadGuid(reader, 2), reader.GetString(3), Enum.Parse<PublishRunStatus>(reader.GetString(4), true),
-        reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetInt64(7) != 0, Date(reader, 8), Date(reader, 9));
+        reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetInt64(7) != 0, Date(reader, 8), Date(reader, 9),
+        reader.IsDBNull(batchIdIndex) ? null : ReadGuid(reader, batchIdIndex), reader.GetInt32(batchOrdinalIndex));
 
     private static PublishTaskOverview ReadOverview(SqliteDataReader reader)
     {
@@ -1081,7 +1324,7 @@ public sealed class SqliteMokoStore : IMokoStore
             ReadGuid(reader, 11), ReadGuid(reader, 12), reader.GetInt64(13),
             JsonSerializer.Deserialize<DraftContent>(reader.GetString(14), JsonOptions) ?? DraftContent.Empty,
             target, Enum.Parse<PublishConfirmationStatus>(reader.GetString(18), true), Date(reader, 19), reader.IsDBNull(20) ? null : Date(reader, 20));
-        return new PublishTaskOverview(ReadTask(reader), ReadGuid(reader, 10), confirmation);
+        return new PublishTaskOverview(ReadTask(reader, 21, 22), ReadGuid(reader, 10), confirmation);
     }
 
     private static string Text(DateTimeOffset value) => value.ToUniversalTime().ToString("O");
@@ -1092,7 +1335,8 @@ public sealed class SqliteMokoStore : IMokoStore
     private const string OverviewSelect = """
         SELECT t.id,t.draft_id,t.confirmation_id,t.platform_id,t.status,t.adapter_state_json,t.message,t.commit_attempted,t.created_at,t.updated_at,
                c.session_id,
-               p.id,p.draft_id,p.draft_revision,p.snapshot_json,p.target_fingerprint,p.target_name,p.account_id,p.status,p.created_at,p.resolved_at
+               p.id,p.draft_id,p.draft_revision,p.snapshot_json,p.target_fingerprint,p.target_name,p.account_id,p.status,p.created_at,p.resolved_at,
+               t.batch_id,t.batch_ordinal
         FROM publish_tasks t
         JOIN publish_confirmations p ON p.id=t.confirmation_id
         JOIN platform_drafts d ON d.id=t.draft_id
@@ -1231,6 +1475,9 @@ public sealed class SqliteMokoStore : IMokoStore
             id TEXT PRIMARY KEY,draft_id TEXT NOT NULL REFERENCES platform_drafts(id) ON DELETE CASCADE,
             confirmation_id TEXT NOT NULL REFERENCES publish_confirmations(id),platform_id TEXT NOT NULL,status TEXT NOT NULL,
             adapter_state_json TEXT NOT NULL,message TEXT,commit_attempted INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS publish_batches(
+            id TEXT PRIMARY KEY,creation_id TEXT NOT NULL,status TEXT NOT NULL,total_count INTEGER NOT NULL,
+            succeeded_count INTEGER NOT NULL,created_at TEXT NOT NULL,started_at TEXT,finished_at TEXT);
         CREATE TABLE IF NOT EXISTS audit_events(
             task_id TEXT NOT NULL REFERENCES publish_tasks(id) ON DELETE CASCADE,sequence INTEGER NOT NULL,kind TEXT NOT NULL,
             detail_json TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(task_id,sequence));
