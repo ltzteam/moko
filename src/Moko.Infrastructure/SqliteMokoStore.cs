@@ -114,6 +114,43 @@ public sealed class SqliteMokoStore : IMokoStore
         if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("对话不存在");
     }
 
+    public void DeleteSession(Guid sessionId)
+    {
+        using var connection = Open();
+        using var tx = connection.BeginTransaction();
+        using (var check = connection.CreateCommand())
+        {
+            check.Transaction = tx;
+            check.CommandText = "SELECT COUNT(*) FROM creative_sessions WHERE id=$id;";
+            check.Parameters.AddWithValue("$id", sessionId.ToString());
+            if (Convert.ToInt32(check.ExecuteScalar()) == 0) throw new InvalidOperationException("对话不存在");
+        }
+        const string draftIds = "SELECT d.id FROM platform_drafts d JOIN creations c ON c.id=d.creation_id WHERE c.session_id=$id";
+        using (var guard = connection.CreateCommand())
+        {
+            guard.Transaction = tx;
+            guard.CommandText = $"SELECT COUNT(*) FROM publish_tasks WHERE draft_id IN ({draftIds}) AND lower(status) IN ('queued','running');";
+            guard.Parameters.AddWithValue("$id", sessionId.ToString());
+            if (Convert.ToInt32(guard.ExecuteScalar()) > 0)
+                throw new InvalidOperationException("该作品有正在排队或执行中的发布任务，请先取消或等待完成后再删除");
+        }
+        foreach (var sql in new[]
+        {
+            $"DELETE FROM publish_tasks WHERE draft_id IN ({draftIds});",
+            $"DELETE FROM publish_confirmations WHERE draft_id IN ({draftIds});",
+            "DELETE FROM publish_batches WHERE creation_id IN (SELECT id FROM creations WHERE session_id=$id);",
+            "DELETE FROM creative_sessions WHERE id=$id;"
+        })
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = tx;
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$id", sessionId.ToString());
+            command.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
     private static string? ComputeSessionAggregateKind(SqliteConnection connection, Guid sessionId, out DraftStatus? aggregateStatus)
     {
         aggregateStatus = null;

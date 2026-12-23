@@ -50,6 +50,8 @@
                           <MenuItem Header="重命名" Command="{Binding StartRenameCommand}" />
                           <MenuItem Header="归档会话" Command="{Binding ArchiveCommand}" IsVisible="{Binding !IsArchived}" />
                           <MenuItem Header="恢复会话" Command="{Binding RestoreCommand}" IsVisible="{Binding IsArchived}" />
+                          <Separator />
+                          <MenuItem Header="删除" Command="{Binding DeleteCommand}" />
                         </MenuFlyout>
                       </Border.ContextFlyout>
                       <Grid ColumnDefinitions="*,24">
@@ -88,6 +90,10 @@
                               <MenuItem Header="重命名" Command="{Binding StartRenameCommand}" />
                               <MenuItem Header="归档会话" Command="{Binding ArchiveCommand}" IsVisible="{Binding !IsArchived}" />
                               <MenuItem Header="恢复会话" Command="{Binding RestoreCommand}" IsVisible="{Binding IsArchived}" />
+                              <Separator />
+                              <MenuItem Header="删除" Command="{Binding DeleteCommand}" />
+                          <Separator />
+                          <MenuItem Header="删除" Command="{Binding DeleteCommand}" />
                             </MenuFlyout>
                           </Button.Flyout>
                         </Button>

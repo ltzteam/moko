@@ -6,6 +6,7 @@ public interface IMokoStore
     IReadOnlyList<CreativeSessionSummary> ListArchivedSessions();
     void RenameSession(Guid sessionId, string title);
     void SetSessionArchived(Guid sessionId, bool archived);
+    void DeleteSession(Guid sessionId);
     CreativeSession? GetSession(Guid sessionId);
     CreativeSession CreateSession(string title);
     ChatMessage AppendMessage(Guid sessionId, ChatRole role, string content, string contentJson, MessageStatus status);

@@ -108,6 +108,7 @@ public sealed partial class SessionItemViewModel : ViewModelBase
     private readonly Action<SessionItemViewModel, string> _rename;
     private readonly Func<SessionItemViewModel, Task> _archive;
     private readonly Func<SessionItemViewModel, Task> _restore;
+    private readonly Func<SessionItemViewModel, Task>? _delete;
     private CreativeSessionSummary _summary;
 
     public SessionItemViewModel(
@@ -115,17 +116,20 @@ public sealed partial class SessionItemViewModel : ViewModelBase
         AsyncRelayCommand openCommand,
         Action<SessionItemViewModel, string> rename,
         Func<SessionItemViewModel, Task> archive,
-        Func<SessionItemViewModel, Task> restore)
+        Func<SessionItemViewModel, Task> restore,
+        Func<SessionItemViewModel, Task>? delete = null)
     {
         _summary = summary;
         _rename = rename;
         _archive = archive;
         _restore = restore;
+        _delete = delete;
         _title = summary.Title;
         _renameText = summary.Title;
         OpenCommand = openCommand;
         ArchiveCommand = new AsyncRelayCommand(() => _archive(this));
         RestoreCommand = new AsyncRelayCommand(() => _restore(this));
+        DeleteCommand = new AsyncRelayCommand(() => _delete?.Invoke(this) ?? Task.CompletedTask);
         StartRenameCommand = new RelayCommand(() => { RenameText = Title; IsEditing = true; });
         CancelRenameCommand = new RelayCommand(() => { RenameText = Title; IsEditing = false; });
         CommitRenameCommand = new RelayCommand(() => _rename(this, RenameText));
@@ -134,6 +138,7 @@ public sealed partial class SessionItemViewModel : ViewModelBase
     public AsyncRelayCommand OpenCommand { get; }
     public IAsyncRelayCommand ArchiveCommand { get; }
     public IAsyncRelayCommand RestoreCommand { get; }
+    public IAsyncRelayCommand DeleteCommand { get; }
     public IRelayCommand StartRenameCommand { get; }
     public IRelayCommand CancelRenameCommand { get; }
     public IRelayCommand CommitRenameCommand { get; }

@@ -1271,7 +1271,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
                 item.UpdateSummary(summary);
                 return item;
             }
-            return new SessionItemViewModel(summary, new AsyncRelayCommand(() => SelectSessionAsync(summary.Id)), RenameSessionItem, ArchiveSessionItemAsync, RestoreSessionItemAsync);
+            return new SessionItemViewModel(summary, new AsyncRelayCommand(() => SelectSessionAsync(summary.Id)), RenameSessionItem, ArchiveSessionItemAsync, RestoreSessionItemAsync, DeleteSessionItemAsync);
         }).ToList();
 
         for (var i = target.Count - 1; i >= 0; i--)
@@ -1314,6 +1314,34 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         }
         _store.SetSessionArchived(item.Id, true);
         RefreshSessions();
+    }
+
+    private async Task DeleteSessionItemAsync(SessionItemViewModel item)
+    {
+        if (Busy)
+        {
+            SetStatus("助手正在生成回复，请稍候或先停止后再删除作品。", "warning");
+            return;
+        }
+        if (!await CanLeaveAsync("删除当前作品")) return;
+        var confirmed = await _interactions.ConfirmAsync(
+            "删除这篇创作？",
+            $"将从本机永久删除「{item.Title}」及其全部对话、平台版本、修订快照与本地发布记录，删除后不可恢复。此操作不会撤回或删除已发布到外部平台的内容。",
+            "永久删除");
+        if (!confirmed) return;
+        try
+        {
+            var wasCurrent = item.Id == CurrentSessionId;
+            _store.DeleteSession(item.Id);
+            if (wasCurrent) ClearWorkspace();
+            RefreshSessions();
+            SetStatus("已删除本地创作与相关记录（外部平台已发布内容不受影响）。", "info");
+            RequestComposerFocus();
+        }
+        catch (Exception error)
+        {
+            SetStatus("删除失败：" + error.Message, "error");
+        }
     }
 
     private Task RestoreSessionItemAsync(SessionItemViewModel item)
