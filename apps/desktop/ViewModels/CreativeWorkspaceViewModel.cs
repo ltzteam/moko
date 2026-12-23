@@ -283,43 +283,65 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         SessionNavigationRequested?.Invoke();
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task SendAsync()
     {
-        if (Busy || (string.IsNullOrWhiteSpace(Composer) && _pendingEntries.Count == 0)) return;
+        if (string.IsNullOrWhiteSpace(Composer) && _pendingEntries.Count == 0) return;
         if (!await SaveNowAsync()) return;
         var text = Composer;
         var request = new AgentRequest(CurrentSessionId, text,
             _pendingEntries.Where(item => item.Reference is not null).Select(item => item.Reference!).ToArray(),
             _pendingEntries.Where(item => item.Asset is not null).Select(item => item.Asset!.Id).ToArray());
-        Busy = true;
         SetStatus("");
         Composer = "";
-        await RunAgentTurnAsync(request, restoreComposerOnError: text);
+        ClearPendingChatEntries();
+
+        // 流式输入：生成中发送新消息时取消当前正在进行的轮次，等它安全退出工具循环后再执行新消息。
+        if (Busy) _turnCancellation?.Cancel();
+        await RunAgentTurnAsync(request, restoreComposerOnError: text, clearComposerEntries: false);
     }
+
+    private readonly SemaphoreSlim _turnExecutionGate = new(1, 1);
+    private int _activeOrQueuedTurns;
 
     private async Task RunAgentTurnAsync(AgentRequest request, string? restoreComposerOnError = null, bool clearComposerEntries = true)
     {
-        _turnCancellation = new CancellationTokenSource();
+        _activeOrQueuedTurns++;
+        Busy = true;
+        await _turnExecutionGate.WaitAsync();
+        CancellationTokenSource? turnCts = null;
         try
         {
-            await _agent.SendAsync(request, OnAgentEventAsync, _turnCancellation.Token);
-            if (clearComposerEntries) ClearPendingChatEntries();
-            SetStatus("创作与对话已保存在本机。");
-        }
-        catch (Exception error)
-        {
-            if (restoreComposerOnError is not null && string.IsNullOrWhiteSpace(Composer)) Composer = restoreComposerOnError;
-            SetStatus(error.Message, "error");
+            turnCts = new CancellationTokenSource();
+            _turnCancellation = turnCts;
+            try
+            {
+                await _agent.SendAsync(request, OnAgentEventAsync, turnCts.Token);
+                if (!turnCts.IsCancellationRequested)
+                {
+                    if (clearComposerEntries) ClearPendingChatEntries();
+                    SetStatus("创作与对话已保存在本机。");
+                }
+            }
+            catch (Exception error)
+            {
+                if (restoreComposerOnError is not null && string.IsNullOrWhiteSpace(Composer)) Composer = restoreComposerOnError;
+                SetStatus(error.Message, "error");
+            }
+            finally
+            {
+                if (ReferenceEquals(_turnCancellation, turnCts)) _turnCancellation = null;
+                turnCts.Dispose();
+                if (CurrentSessionId is { } id) await LoadMessagesAsync(id);
+                RefreshSessions();
+                RebuildVariantTabs();
+            }
         }
         finally
         {
-            Busy = false;
-            _turnCancellation?.Dispose();
-            _turnCancellation = null;
-            if (CurrentSessionId is { } id) await LoadMessagesAsync(id);
-            RefreshSessions();
-            RebuildVariantTabs();
+            _turnExecutionGate.Release();
+            _activeOrQueuedTurns--;
+            if (_activeOrQueuedTurns == 0) Busy = false;
         }
     }
 

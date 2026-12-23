@@ -110,7 +110,7 @@
           </WrapPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
             <Button Content="停止" Classes="small" Command="{Binding StopCommand}" IsVisible="{Binding Busy}" />
-            <Button Content="发送" Classes="primary small" Command="{Binding SendCommand}" IsEnabled="{Binding !Busy}" MinWidth="64" />
+            <Button Content="发送" Classes="primary small" Command="{Binding SendCommand}" MinWidth="64" ToolTip.Tip="生成中发送将打断当前回复并接着处理你的新消息" />
           </StackPanel>
         </Grid>
       </StackPanel>

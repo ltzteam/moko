@@ -217,7 +217,7 @@ public partial class ConversationView : UserControl
         if (e.Key == Key.Enter && (e.KeyModifiers & KeyModifiers.Shift) == 0)
         {
             e.Handled = true;
-            if (_viewModel is { Busy: false } workspace) workspace.SendCommand.Execute(null);
+            if (_viewModel is { } workspace) workspace.SendCommand.Execute(null);
         }
     }
 }
