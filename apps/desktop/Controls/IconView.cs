@@ -6,12 +6,13 @@ using Avalonia.Media;
 
 namespace Moko.Desktop.Controls;
 
-public sealed class IconView : Avalonia.Controls.Shapes.Path
+public sealed class IconView : Avalonia.Controls.Decorator
 {
     private static readonly Dictionary<string, string> Paths = new(StringComparer.OrdinalIgnoreCase)
     {
         ["trash"] = "M3 6h18 M8 6V4h8v2 M6 6l1 14h10l1-14 M10 11v6 M14 11v6",
         ["close"] = "M18 6L6 18 M6 6l12 12",
+        ["more"] = "M6 12h.01 M12 12h.01 M18 12h.01",
         ["sparkle"] = "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z",
         ["chat"] = "M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z",
         ["publish"] = "M22 2L11 13 M22 2l-7 20-4-9-9-4 20-7z",
@@ -30,6 +31,8 @@ public sealed class IconView : Avalonia.Controls.Shapes.Path
 
     public static readonly StyledProperty<string> IconNameProperty = AvaloniaProperty.Register<IconView, string>(nameof(IconName), "sparkle");
     public static readonly StyledProperty<IBrush?> IconBrushProperty = AvaloniaProperty.Register<IconView, IBrush?>(nameof(IconBrush));
+
+    private readonly Avalonia.Controls.Shapes.Path _path;
 
     public string IconName
     {
@@ -52,13 +55,28 @@ public sealed class IconView : Avalonia.Controls.Shapes.Path
 
     public IconView()
     {
-        Stretch = Stretch.Uniform;
-        StrokeThickness = 1.6;
-        StrokeLineCap = PenLineCap.Round;
-        StrokeJoin = PenLineJoin.Round;
-        Fill = Brushes.Transparent;
+        // 固定 24×24 逻辑网格 + 不做按外框归一化的缩放，保证不同图标同尺寸下视觉大小与线宽一致。
+        _path = new Avalonia.Controls.Shapes.Path
+        {
+            Width = 24,
+            Height = 24,
+            Stretch = Stretch.None,
+            StrokeThickness = 1.8,
+            StrokeLineCap = PenLineCap.Round,
+            StrokeJoin = PenLineJoin.Round,
+            Fill = Brushes.Transparent,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+        };
+        var viewbox = new Avalonia.Controls.Viewbox
+        {
+            Stretch = Stretch.Uniform,
+            Child = _path,
+        };
+        Child = viewbox;
         this.Bind(IconBrushProperty, new DynamicResourceExtension("SecondaryBrush"));
         UpdateData();
+        ApplyBrush();
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -67,11 +85,7 @@ public sealed class IconView : Avalonia.Controls.Shapes.Path
         if (change.Property == IconNameProperty) UpdateData();
     }
 
-    private void UpdateData()
-    {
-        Data = Geometry.Parse(Paths.TryGetValue(IconName ?? "", out var path) ? path : Paths["sparkle"]);
-        ApplyBrush();
-    }
+    private void UpdateData() => _path.Data = Geometry.Parse(Paths.TryGetValue(IconName ?? "", out var path) ? path : Paths["sparkle"]);
 
-    private void ApplyBrush() => Stroke = IconBrush;
+    private void ApplyBrush() => _path.Stroke = IconBrush;
 }

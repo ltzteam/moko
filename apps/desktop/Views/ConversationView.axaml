@@ -58,7 +58,7 @@
           <TextBlock Grid.Column="1" Text="{Binding PublishNode.DialogTitle}" Classes="caption" Margin="10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           <Button Grid.Column="2" Content="展开核对" Classes="small" Command="{Binding ToggleInlinePublishExpandedCommand}" IsVisible="{Binding !InlinePublishExpanded}" Margin="0,0,6,0" />
           <Button Grid.Column="2" Content="收起（保留核对）" Classes="small" Command="{Binding ToggleInlinePublishExpandedCommand}" IsVisible="{Binding InlinePublishExpanded}" Margin="0,0,6,0" />
-          <Button Grid.Column="3" Content="×" Classes="chip-remove" Width="24" Height="24" MinHeight="24" Padding="0" Command="{Binding PublishNode.CancelCommand}" IsEnabled="{Binding PublishNode.CanClose}" ToolTip.Tip="取消这次核对" />
+          <Button Grid.Column="3" Classes="icon-ghost" Width="24" Height="24" MinHeight="24" Padding="0" Command="{Binding PublishNode.CancelCommand}" IsEnabled="{Binding PublishNode.CanClose}" ToolTip.Tip="取消这次核对"><controls:IconView IconName="close" Width="13" Height="13" /></Button>
         </Grid>
       </Border>
       <Grid IsVisible="{Binding InlinePublishExpanded}" MaxHeight="320">
@@ -89,7 +89,7 @@
                     <TextBlock Text="文" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </Border>
                   <TextBlock Text="{Binding Name}" FontSize="12" MaxWidth="160" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                  <Button Content="×" Classes="chip-remove" Width="20" Height="20" MinHeight="20" Padding="0" Command="{Binding RemoveCommand}" ToolTip.Tip="移除附件" />
+                  <Button Classes="chip-remove" Width="20" Height="20" MinHeight="20" Padding="0" Command="{Binding RemoveCommand}" ToolTip.Tip="移除附件"><controls:IconView IconName="close" Width="11" Height="11" /></Button>
                 </StackPanel>
               </Border>
             </DataTemplate>

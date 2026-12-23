@@ -227,7 +227,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
 
     public IEnumerable<SessionItemViewModel> VisibleSessions => ShowArchived ? ArchivedSessions : Sessions;
     public GridLength SidebarColumnWidth => HistoryCollapsed ? new GridLength(0) : new GridLength(232);
-    public string SidebarToggleGlyph => HistoryCollapsed ? "»" : "«";
     public string SidebarHeaderText => ShowArchived ? "已归档会话" : "最近创作";
     public string ArchivedToggleText => ShowArchived ? "返回" : "归档";
     public bool ShowArchivedEmptyHint => ShowArchived && ArchivedSessions.Count == 0;
@@ -235,7 +234,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     partial void OnHistoryCollapsedChanged(bool value)
     {
         OnPropertyChanged(nameof(SidebarColumnWidth));
-        OnPropertyChanged(nameof(SidebarToggleGlyph));
     }
 
     partial void OnShowArchivedChanged(bool value)
