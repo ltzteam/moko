@@ -63,28 +63,6 @@ public sealed class TwitterIntegrationTests
     }
 
     [Fact]
-    public async Task Preflight_opens_platform_specific_url_and_returns_account_target()
-    {
-        using var fixture = new TestStore();
-        var twitterDraft = fixture.Creations.Create(fixture.Store.CreateSession("推").Id, new DraftContent("", "正文", [], []), PlatformIds.Twitter);
-        var profile = new ElementSnapshot { Key = "twitter.profile_link", Bounds = new Rect(0, 0, 100, 30), Visible = true, Enabled = true, Attributes = new Dictionary<string, string> { ["href"] = "/creator_x" } };
-        var transport = new StaticTransport(observation =>
-        {
-            return observation with { Elements = [profile.DeepCopy()] };
-        });
-        var input = new RecordingInput();
-        var preflight = new BrowserPublishTargetPreflight(transport, input);
-
-        var target = await preflight.CheckAsync(twitterDraft, CancellationToken.None);
-
-        Assert.Equal(["https://x.com/home"], input.OpenedUrls);
-        Assert.Equal("creator_x", target.AccountId);
-        Assert.Equal("@creator_x", target.DisplayName);
-        Assert.Equal("default-chrome:twitter:creator_x", target.Fingerprint);
-        Assert.True(target.IsConfirmed);
-    }
-
-    [Fact]
     public async Task Publish_task_runner_dispatches_twitter_tasks_to_twitter_adapter()
     {
         using var fixture = new TestStore();

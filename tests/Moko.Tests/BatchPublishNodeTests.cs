@@ -51,10 +51,7 @@ public sealed class BatchPublishNodeTests
         var fullTextBlocks = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Name == "FullBodyTextBlock" && t.IsEffectivelyVisible).ToList();
         Assert.NotEmpty(fullTextBlocks);
 
-        Assert.False(node.CanConfirm); // 未核对账号
-        await xhsItem.CheckTargetCommand.ExecuteAsync(null);
-        Assert.True(xhsItem.TargetConfirmed);
-        Assert.True(node.CanConfirm); // 只勾选通过校验且已核对账号的小红书即可确认
+        Assert.True(node.CanConfirm, string.Join("|", node.Items.Select(i => $"sel={i.IsSelected},canSel={i.CanSelectItem},iss=[{string.Join(";", i.Issues)}],status={i.DraftStatus},hv={i.HumanVerified}/req={i.RequiresHumanVerification}")));
 
         node.CancelCommand.Execute(null);
         window.Close();
@@ -78,7 +75,6 @@ public sealed class BatchPublishNodeTests
         Assert.Equal(2, node.Items.Count);
         Assert.True(node.Items.All(i => i.IsSelected));
 
-        foreach (var item in node.Items.ToArray()) await item.CheckTargetCommand.ExecuteAsync(null);
         Assert.True(node.CanConfirm);
 
         await node.ConfirmCommand.ExecuteAsync(null);
@@ -111,7 +107,6 @@ public sealed class BatchPublishNodeTests
     private static (CreativeWorkspaceViewModel, MainWindow, PublishService) CreateShell(TestStore fixture, IPublishTaskRunner runner)
     {
         var publish = new PublishService(fixture.Store, runner);
-        publish.SetPreflight(new FakePreflight());
         var interactions = new FakeInteractions();
         var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
             new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load()), publish, interactions);
@@ -126,12 +121,6 @@ public sealed class BatchPublishNodeTests
     {
         private int _n;
         public Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken) => Task.FromResult(fn(task, _n++));
-    }
-
-    private sealed class FakePreflight : IPublishTargetPreflight
-    {
-        public Task<PublishTarget> CheckAsync(CreationDraft draft, CancellationToken cancellationToken) =>
-            Task.FromResult(new PublishTarget("fp:" + draft.PlatformId, "已核对账号", "acc-" + draft.PlatformId));
     }
 
     private sealed class NullTransport : IObservationTransport

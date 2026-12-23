@@ -10,7 +10,7 @@
             <TextBlock Text="发布前最后核对" FontSize="11" FontWeight="SemiBold" />
           </Border>
           <TextBlock Text="{Binding DialogTitle}" Classes="h2" FontSize="22" />
-          <TextBlock Text="确认后才会操作当前 Chrome。请核对内容快照与发布目标。" Classes="secondary" TextWrapping="Wrap" />
+          <TextBlock Text="确认后才会操作当前 Chrome 并以其当前登录账号发布。请核对内容快照。" Classes="secondary" TextWrapping="Wrap" />
         </StackPanel>
         <Button Grid.Column="1" Classes="icon-ghost" Width="30" Height="28" Padding="0" Margin="8,0,0,0" VerticalAlignment="Top"
                 Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" ToolTip.Tip="关闭"><controls:IconView IconName="close" Width="14" Height="14" /></Button>
@@ -37,12 +37,11 @@
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto">
                 <StackPanel Spacing="3" VerticalAlignment="Center" Margin="0,0,12,0">
-                  <TextBlock Text="发布目标" Classes="h3" />
+                  <TextBlock Text="发布方式" Classes="h3" />
                   <TextBlock Text="{Binding TargetStatusText}" Classes="caption" TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                  <Button Content="核对全部平台账号" Classes="small" Command="{Binding CheckAllTargetsCommand}" IsEnabled="{Binding CanCheckTarget}" />
-                  <Button Content="{Binding CheckTargetButtonText}" Classes="small" Command="{Binding CheckTargetCommand}" IsEnabled="{Binding CanCheckTarget}" />
+
                 </StackPanel>
               </Grid>
               <StackPanel Spacing="3">
@@ -50,12 +49,6 @@
                 <TextBlock Text="{Binding TargetHintText}" Classes="caption" TextWrapping="Wrap" />
               </StackPanel>
               <CheckBox Content="{Binding Items[0].HumanVerificationText}" IsChecked="{Binding SingleHumanVerified}" IsVisible="{Binding SingleRequiresHumanVerification}" FontSize="12" />
-              <Border Classes="status warning" IsVisible="{Binding HasPreflightError}" Padding="12">
-                <StackPanel Spacing="8">
-                  <TextBlock Text="{Binding TargetCheckError}" Classes="error" FontSize="13" />
-                  <Button Content="去设置检查浏览器组件" Classes="small" HorizontalAlignment="Left" Command="{Binding OpenSettingsCommand}" />
-                </StackPanel>
-              </Border>
             </StackPanel>
           </Border>
 
@@ -64,7 +57,6 @@
           <StackPanel IsVisible="{Binding IsBatchItems}" Spacing="12">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Text="{Binding BatchSummaryText}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <Button Grid.Column="1" Content="核对全部平台账号" Classes="small" Command="{Binding CheckAllTargetsCommand}" IsEnabled="{Binding CanCheckTarget}" />
             </Grid>
             <ItemsControl x:Name="BatchItemsControl" ItemsSource="{Binding Items}">
               <ItemsControl.ItemTemplate>
@@ -88,10 +80,7 @@
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
-                      <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasConfirmation}">
-                        <TextBlock Text="{Binding TargetStatusText}" FontSize="12" Classes="secondary" VerticalAlignment="Center" TextWrapping="Wrap" />
-                        <Button Grid.Column="1" Content="{Binding CheckTargetButtonText}" Classes="small" Command="{Binding CheckTargetCommand}" IsEnabled="{Binding CanSelectItem}" />
-                      </Grid>
+                      <TextBlock Text="{Binding TargetStatusText}" FontSize="12" Classes="secondary" TextWrapping="Wrap" />
                       <TextBlock Text="{Binding TargetCheckError}" Classes="error" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding HasTargetCheckError}" />
                       <CheckBox Content="{Binding HumanVerificationText}" IsChecked="{Binding HumanVerified}" IsVisible="{Binding RequiresHumanVerification}" FontSize="12" />
                     </StackPanel>
@@ -127,7 +116,7 @@
 
       <Border Grid.Row="2" Padding="24,14,24,20" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Margin="0,14,0,0">
         <StackPanel Spacing="8">
-          <TextBlock Text="核对真实发布账号并解决所有内容问题后才能确认。" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !CanConfirm}" />
+          <TextBlock Text="请解决所有内容问题并勾选需要的人工核对项后确认发布。" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !CanConfirm}" />
           <WrapPanel HorizontalAlignment="Right">
             <Button Content="查看发布记录" Classes="small" Command="{Binding ViewHistoryCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,0" />
             <Button Content="取消剩余任务" Classes="small" Command="{Binding CancelRemainingCommand}" IsEnabled="{Binding CanCancelRemaining}" IsVisible="{Binding Busy}" Margin="0,0,8,0" />

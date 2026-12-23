@@ -28,7 +28,6 @@ public sealed class EndToEndWalkthroughTests
 
         var runner = new MutableRunner(PublishTaskStatus.NeedsHuman);
         var publish = new PublishService(fixture.Store, runner);
-        publish.SetPreflight(new DemoPreflight());
         var interactions = new FakeInteractions();
         var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets, new CreativeAgent(fixture.Store, fixture.Creations, model, CreativeSkill.Load()), publish, interactions);
         var history = new PublishHistoryViewModel(fixture.Store, publish, interactions);
@@ -63,12 +62,8 @@ public sealed class EndToEndWalkthroughTests
         await workspace.OpenPublishCommand.ExecuteAsync(null);
         Assert.True(main.Creative.ManualPublishOpen);
         var node = main.Creative.PublishNode!;
-        Assert.False(node.CanConfirm);
-
-        // 3. Explicit target precheck binds real account.
-        await node.CheckTargetCommand.ExecuteAsync(null);
-        Assert.True(node.TargetConfirmed);
-        Assert.Equal("手冲爱好者小M", node.TargetName);
+        // 3. 内容有效即可直接确认，无需单独核对账号
+        Assert.True(node.CanConfirm);
         Assert.True(node.CanConfirm);
         Assert.Equal("修改后：水温 90 度，粉水比 1:16。", fixture.Store.GetPublishConfirmation(node.ConfirmationId)!.Snapshot.Body);
 
@@ -139,12 +134,6 @@ public sealed class EndToEndWalkthroughTests
             Calls++;
             return Task.FromResult(new PublishTaskResult(task.Id, task.PlatformId, Status, AdapterState.Create("done"), "模拟需人工核对", [], []));
         }
-    }
-
-    private sealed class DemoPreflight : IPublishTargetPreflight
-    {
-        public Task<PublishTarget> CheckAsync(CreationDraft draft, CancellationToken cancellationToken)
-            => Task.FromResult(new PublishTarget("default-chrome:coffee-user", "手冲爱好者小M", "coffee-user"));
     }
 
     private sealed class FakeKeyStore : IApiKeyStore

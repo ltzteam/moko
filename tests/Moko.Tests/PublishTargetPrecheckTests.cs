@@ -1,10 +1,11 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Moko.Application;
-using Moko.Desktop;
 using Moko.Desktop.ViewModels;
+using Moko.Desktop.Views;
 using Moko.Domain;
-using Moko.Infrastructure;
 using Moko.Publishing;
 using Xunit;
 
@@ -13,116 +14,52 @@ namespace Moko.Tests;
 public sealed class PublishTargetPrecheckTests
 {
     [AvaloniaFact]
-    public async Task Failed_preflight_shows_guidance_and_open_settings_closes_modal_and_navigates()
+    public async Task Publish_card_has_no_account_precheck_ui_and_confirm_runs_directly()
     {
         using var fixture = new TestStore();
-        var session = fixture.Store.CreateSession("创作");
-        var draft = fixture.Creations.Create(session.Id, TestData.Content());
-        var publish = new PublishService(fixture.Store, new InlineRunner());
-        publish.SetPreflight(new FailingPreflight("浏览器扩展未连接，请先在设置中检查组件"));
-        var interactions = new FakeInteractions();
-        var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
-            new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load()), publish, interactions);
-        var main = new MainViewModel(
-            workspace,
-            new PublishHistoryViewModel(fixture.Store, publish, interactions),
-            new SettingsViewModel(new KeychainSecretStore(), new NullTransport(), interactions),
-            new DiagnosticsViewModel(new SerialRunner(), new NullExecutor(), interactions));
-
-        await workspace.OpenDraftFromHistoryAsync(draft.Id);
-        await workspace.OpenPublishCommand.ExecuteAsync(null);
-        Assert.True(main.Creative.ManualPublishOpen);
-        var node = main.Creative.PublishNode!;
-        Assert.False(node.TargetConfirmed);
-        Assert.False(node.CanConfirm);
-
-        await node.CheckTargetCommand.ExecuteAsync(null);
-
-        Assert.False(node.TargetConfirmed);
-        Assert.False(node.CanConfirm);
-        Assert.True(node.HasPreflightError);
-        Assert.Contains("浏览器扩展未连接", node.TargetCheckError, StringComparison.Ordinal);
-
-        node.OpenSettingsCommand.Execute(null);
-
-        Assert.False(main.Creative.ManualPublishOpen);
-        Assert.True(main.IsSettings);
-        Assert.Equal(PublishConfirmationStatus.Cancelled, fixture.Store.GetPublishConfirmation(node.ConfirmationId)!.Status);
-    }
-
-    [AvaloniaFact]
-    public async Task Stale_revision_cannot_be_checked_or_confirmed()
-    {
-        using var fixture = new TestStore();
-        var session = fixture.Store.CreateSession("创作");
-        var draft = fixture.Creations.Create(session.Id, TestData.Content());
-        var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
-        var publish = new PublishService(fixture.Store, new InlineRunner());
-        publish.SetPreflight(new CountingPreflight());
-        var node = new PublishNodeViewModel(publish, fixture.Store, draft, confirmation);
-
-        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={fixture.DatabasePath}"))
+        var session = fixture.Store.CreateSession("直接发布");
+        var img = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".png");
+        await File.WriteAllBytesAsync(img, [1]);
+        var assetId = fixture.Store.RegisterAsset(img, "a.png", "image/png", 1).Id;
+        var draft = fixture.Creations.Create(session.Id, TestData.Content("有效标题", "有效正文内容") with { AssetIds = [assetId] }, PlatformIds.Xiaohongshu);
+        var ran = 0;
+        var publish = new PublishService(fixture.Store, new InlineRunner(t =>
         {
-            connection.Open();
-            using var command = connection.CreateCommand();
-            command.CommandText = "UPDATE publish_confirmations SET draft_revision = draft_revision + 1 WHERE id=$id;";
-            command.Parameters.AddWithValue("$id", confirmation.Id.ToString());
-            command.ExecuteNonQuery();
-        }
+            Interlocked.Increment(ref ran);
+            return new PublishTaskResult(t.Id, t.PlatformId, PublishTaskStatus.Succeeded, AdapterState.Create("done"), "已提交", [], []);
+        }));
+        var node = new PublishNodeViewModel(publish, fixture.Store, draft, publish.Prepare(draft.Id, draft.Revision));
+        publish.PublishCompleted += node.OnPublishCompleted;
+        var window = new Window { Content = new PublishNodeView { DataContext = node }, Width = 640, Height = 800 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        Assert.True(node.CanConfirm, string.Join("|", node.Items.Select(i => $"sel={i.IsSelected},canSel={i.CanSelectItem},iss=[{string.Join(";", i.Issues)}],status={i.DraftStatus},confStatus={i.Confirmation?.Status}")));
+        Assert.False(node.TargetConfirmed);
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b =>
+            b.IsEffectivelyVisible && b.Content?.ToString()?.Contains("核对账号") == true);
 
         await node.ConfirmCommand.ExecuteAsync(null);
-
-        Assert.False(node.CanConfirm);
-        Assert.False(node.TargetConfirmed);
+        for (var i = 0; i < 200 && node.Busy; i++) { await Task.Delay(20); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+        Assert.Equal(1, Volatile.Read(ref ran));
+        Assert.Equal(DraftStatus.Submitted, fixture.Store.GetDraft(draft.Id)!.Status);
+        Assert.True(node.Submitted);
+        window.Close();
     }
 
-    [AvaloniaFact]
-    public void Already_bound_target_can_confirm_without_rechecking()
+    [Fact]
+    public void Preflight_account_check_surface_is_removed_from_publish_service()
     {
-        using var fixture = new TestStore();
-        var image = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".jpg");
-        File.WriteAllBytes(image, [1, 2, 3]);
-        var asset = fixture.Store.RegisterAsset(image, "a.jpg", "image/jpeg", 3);
-        var session = fixture.Store.CreateSession("创作");
-        var draft = fixture.Creations.Create(session.Id, TestData.Content() with { AssetIds = [asset.Id] });
-        var confirmation = fixture.Store.PreparePublish(draft.Id, draft.Revision);
-        fixture.Store.BindPublishTarget(confirmation.Id, new PublishTarget("default-chrome:acc-9", "小红书号 abc", "acc-9"));
-        var publish = new PublishService(fixture.Store, new InlineRunner());
-        var bound = fixture.Store.GetPublishConfirmation(confirmation.Id)!;
-        var node = new PublishNodeViewModel(publish, fixture.Store, draft, bound);
-
-        Assert.True(node.TargetConfirmed);
-        Assert.Equal("小红书号 abc", node.TargetName);
-        Assert.True(node.CanConfirm);
+        Assert.Null(typeof(PublishService).GetMethod("SetPreflight"));
+        Assert.Null(typeof(PublishService).GetMethod("CheckTargetAsync"));
+        Assert.Null(typeof(PublishService).GetMethod("CheckBatchTargetsAsync"));
+        Assert.Null(typeof(PublishNodeViewModel).GetMethod("CheckTargetCommand"));
+        Assert.Null(typeof(PublishNodeViewModel).GetMethod("CheckAllTargetsCommand"));
     }
 
-    private sealed class FailingPreflight(string message) : IPublishTargetPreflight
+    private sealed class InlineRunner(Func<PublishTask, PublishTaskResult> fn) : IPublishTaskRunner
     {
-        public Task<PublishTarget> CheckAsync(CreationDraft draft, CancellationToken cancellationToken) => throw new PublishConfirmationException(message);
-    }
-
-    private sealed class CountingPreflight : IPublishTargetPreflight
-    {
-        public Task<PublishTarget> CheckAsync(CreationDraft draft, CancellationToken cancellationToken)
-            => Task.FromResult(new PublishTarget("default-chrome:a", "A", "a"));
-    }
-
-    private sealed class InlineRunner : IPublishTaskRunner
-    {
-        public Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken)
-            => Task.FromResult(new PublishTaskResult(task.Id, task.PlatformId, PublishTaskStatus.Succeeded, AdapterState.Create("done"), "已提交", [], []));
-    }
-
-    private sealed class NullTransport : IObservationTransport
-    {
-        public bool IsConnected => false;
-        public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<bool> VerifyTargetAsync(ObservationQuery query, string target, double x, double y, CancellationToken cancellationToken) => throw new NotSupportedException();
-    }
-
-    private sealed class NullExecutor : IEffectExecutor
-    {
-        public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task ExecuteAsync(BrowserAction action, Observation observation, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken) => Task.FromResult(fn(task));
     }
 }

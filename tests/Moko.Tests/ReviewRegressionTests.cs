@@ -74,16 +74,14 @@ public sealed class ReviewRegressionTests
     }
 
     [AvaloniaFact]
-    public async Task Stale_confirmation_after_external_edit_recovers_and_can_recheck()
+    public async Task Stale_confirmation_after_external_edit_recovers_with_latest_snapshot()
     {
         using var fixture = new TestStore();
         var (workspace, _, publish) = CreateShell(fixture, new FakeChatModel());
-        publish.SetPreflight(new SimplePreflight());
         var draft = SeedImageDraft(fixture);
         await workspace.OpenDraftFromHistoryAsync(draft.Id);
         await workspace.OpenPublishCommand.ExecuteAsync(null);
         var node = workspace.PublishNode!;
-        await node.CheckTargetCommand.ExecuteAsync(null);
         Assert.True(node.CanConfirm);
         var oldConfirmationId = node.ConfirmationId;
 
@@ -93,10 +91,6 @@ public sealed class ReviewRegressionTests
         await node.ConfirmCommand.ExecuteAsync(null);
 
         Assert.NotEqual(oldConfirmationId, node.ConfirmationId);
-        Assert.False(node.TargetConfirmed);
-        Assert.False(node.CanConfirm);
-
-        await node.CheckTargetCommand.ExecuteAsync(null);
         Assert.True(node.CanConfirm);
         Assert.Equal("外部修改后的新标题", fixture.Store.GetPublishConfirmation(node.ConfirmationId)!.Snapshot.Title);
     }
@@ -221,12 +215,6 @@ public sealed class ReviewRegressionTests
     {
         public Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken)
             => Task.FromResult(new PublishTaskResult(task.Id, task.PlatformId, PublishTaskStatus.Failed, AdapterState.Create("x"), "fail", [], []));
-    }
-
-    private sealed class SimplePreflight : IPublishTargetPreflight
-    {
-        public Task<PublishTarget> CheckAsync(CreationDraft draft, CancellationToken cancellationToken)
-            => Task.FromResult(new PublishTarget("default-chrome:u1", "账号一号", "u1"));
     }
 
     private sealed class FakeKeyStore : IApiKeyStore

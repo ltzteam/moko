@@ -70,9 +70,7 @@ public sealed class PublishNodeModalTests
         await main.Creative.OpenPublishCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();
         var node = main.Creative.PublishNode!;
-        Assert.False(node.CanConfirm);
-        await node.CheckTargetCommand.ExecuteAsync(null);
-        Assert.True(node.CanConfirm);
+        Assert.True(node.CanConfirm, string.Join("|", node.Items.Select(i => $"sel={i.IsSelected},canSel={i.CanSelectItem},iss=[{string.Join(";", i.Issues)}],status={i.DraftStatus},hv={i.HumanVerified}/req={i.RequiresHumanVerification}")));
 
         await node.ConfirmCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();
@@ -138,7 +136,6 @@ public sealed class PublishNodeModalTests
     private static (MainViewModel Main, MainWindow Window, PublishService Publish) CreateShell(TestStore fixture, IPublishTaskRunner? runner = null)
     {
         var publish = new PublishService(fixture.Store, runner ?? new GatedPublishRunner(null));
-        publish.SetPreflight(new StubPreflight());
         var agent = new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load());
         var interactions = new FakeInteractions();
         var creative = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets, agent, publish, interactions);
@@ -148,12 +145,6 @@ public sealed class PublishNodeModalTests
         var main = new MainViewModel(creative, history, settings, diagnostics);
         var window = new MainWindow { DataContext = main, Width = 1440, Height = 872 };
         return (main, window, publish);
-    }
-
-    private sealed class StubPreflight : IPublishTargetPreflight
-    {
-        public Task<PublishTarget> CheckAsync(CreationDraft draft, CancellationToken cancellationToken)
-            => Task.FromResult(new PublishTarget("default-chrome:test-account", "测试账号", "test-account"));
     }
 
     private sealed class DisconnectedTransportStub : IObservationTransport

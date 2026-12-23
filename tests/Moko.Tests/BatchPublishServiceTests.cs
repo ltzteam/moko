@@ -14,10 +14,8 @@ public sealed class BatchPublishServiceTests
         var (xhs, tw) = SeedTwoVariants(fixture);
         var runner = new ScriptedRunner((task, _) => Task.FromResult(OkResult(task)), gated: true);
         var service = new PublishService(fixture.Store, runner);
-        service.SetPreflight(new StubPreflight());
 
         var prepared = service.PrepareBatch(xhs.CreationId, [xhs.Id, tw.Id]);
-        foreach (var c in prepared.Confirmations) await service.CheckTargetAsync(c.Id, CancellationToken.None);
 
         var accepted = await service.ConfirmBatchAsync(prepared.Batch.Id, prepared.Confirmations.Select(c => c.Id).ToArray());
         Assert.Equal(2, accepted.Count);
@@ -46,10 +44,8 @@ public sealed class BatchPublishServiceTests
         var runner = new ScriptedRunner((task, _) => Task.FromResult(
             task.PlatformId == PlatformIds.Xiaohongshu ? OkResult(task) : FailResult(task)));
         var service = new PublishService(fixture.Store, runner);
-        service.SetPreflight(new StubPreflight());
 
         var prepared = service.PrepareBatch(xhs.CreationId, [tw.Id, xhs.Id]); // 故意调换顺序验证按确认顺序执行
-        foreach (var c in prepared.Confirmations) await service.CheckTargetAsync(c.Id, CancellationToken.None);
         await service.ConfirmBatchAsync(prepared.Batch.Id, prepared.Confirmations.Select(c => c.Id).ToArray());
 
         await WaitUntilAsync(() =>
@@ -78,10 +74,8 @@ public sealed class BatchPublishServiceTests
         var (xhs, tw) = SeedTwoVariants(fixture);
         var runner = new ScriptedRunner((task, _) => Task.FromResult(OkResult(task)));
         var service = new PublishService(fixture.Store, runner);
-        service.SetPreflight(new StubPreflight());
 
         var prepared = service.PrepareBatch(xhs.CreationId, [xhs.Id, tw.Id]);
-        foreach (var c in prepared.Confirmations) await service.CheckTargetAsync(c.Id, CancellationToken.None);
         await service.ConfirmBatchAsync(prepared.Batch.Id, prepared.Confirmations.Select(c => c.Id).ToArray());
 
         await Assert.ThrowsAsync<PublishConfirmationException>(() => service.ConfirmBatchAsync(prepared.Batch.Id, prepared.Confirmations.Select(c => c.Id).ToArray()));
@@ -92,7 +86,6 @@ public sealed class BatchPublishServiceTests
         var fresh = fixture.Creations.Create(fixture.Store.CreateSession("单平台").Id, TestData.Content("单发标题", "单发正文") with { AssetIds = [] }, PlatformIds.Twitter);
         var singleConf = service.Prepare(fresh.Id, fresh.Revision);
         Assert.NotNull(singleConf.BatchId);
-        await service.CheckTargetAsync(singleConf.Id, CancellationToken.None);
         var singleTask = await service.ConfirmAsync(singleConf.Id);
         Assert.NotNull(singleTask.BatchId);
         await WaitUntilAsync(() => fixture.Store.GetPublishBatch(singleConf.BatchId!.Value)!.Status == PublishBatchStatus.Completed);
@@ -122,12 +115,6 @@ public sealed class BatchPublishServiceTests
 
     private static PublishTaskResult FailResult(PublishTask task) =>
         new(task.Id, task.PlatformId, PublishTaskStatus.Failed, AdapterState.Create("fail"), "模拟发布失败", [], []);
-
-    private sealed class StubPreflight : IPublishTargetPreflight
-    {
-        public Task<PublishTarget> CheckAsync(CreationDraft draft, CancellationToken cancellationToken) =>
-            Task.FromResult(new PublishTarget("test:" + draft.PlatformId, "账号-" + draft.PlatformId, "acc1"));
-    }
 
     private sealed class ScriptedRunner(Func<PublishTask, int, Task<PublishTaskResult>> script, bool gated = false) : IPublishTaskRunner
     {

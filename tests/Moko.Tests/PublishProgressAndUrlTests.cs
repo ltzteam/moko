@@ -112,11 +112,8 @@ public sealed class PublishProgressAndUrlTests
         var service = new PublishService(fixture.Store, taskRunner);
         var progressEvents = new List<PublishTask>();
         service.TaskProgressed += t => progressEvents.Add(t);
-        var preflight = new InlinePreflight();
-        service.SetPreflight(preflight);
 
         var prepared = service.PrepareBatch(draft.CreationId, [draft.Id]);
-        await service.CheckTargetAsync(prepared.Confirmations[0].Id, CancellationToken.None);
         await service.ConfirmBatchAsync(prepared.Batch.Id, prepared.Confirmations.Select(c => c.Id).ToArray());
 
         for (var i = 0; i < 200; i++)
@@ -135,12 +132,6 @@ public sealed class PublishProgressAndUrlTests
         Assert.Equal("555566667777888899", savedDraft.PlatformContentId);
         Assert.NotNull(savedDraft.PublishedAt);
         Assert.True(fixture.Store.GetPublishTaskDetail(task.Id)!.Events.Count > 0);
-    }
-
-    private sealed class InlinePreflight : IPublishTargetPreflight
-    {
-        public Task<PublishTarget> CheckAsync(CreationDraft draft, CancellationToken cancellationToken) =>
-            Task.FromResult(new PublishTarget("fp", "creator", "creator"));
     }
 
     private sealed class SyncProgress<T>(Action<T> action) : IProgress<T>

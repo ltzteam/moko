@@ -59,7 +59,6 @@ public partial class App : Avalonia.Application
             var runner = new SerialRunner();
             var taskRunner = new PublishTaskRunner(store, runner, executor, platforms.Adapters);
             _publish = new PublishService(store, taskRunner);
-            _publish.SetPreflight(new BrowserPublishTargetPreflight(transport, input, platforms));
 
             var interactions = new AvaloniaUserInteractions(window);
             _workspace = new CreativeWorkspaceViewModel(store, creations, assets, agent, _publish, interactions, platforms: platforms);

@@ -63,7 +63,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         RefreshSessions();
     }
 
-    public event Action? SettingsRequested;
     public event Action? FocusComposerRequested;
     public event Action? SessionNavigationRequested;
     public event Action? ViewPublishHistoryRequested;
@@ -818,7 +817,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         PublishNode?.ViewHistoryRequested -= OnNodeViewHistoryRequested;
         PublishNode?.DisposeNodeResources();
         PublishNode = new PublishNodeViewModel(_publish, _store, _draft, prepared, _platforms, _interactions);
-        PublishNode.SettingsRequested += OpenBrowserSettingsFromPublish;
         PublishNode.ViewHistoryRequested += OnNodeViewHistoryRequested;
         HasPublishNode = true;
         PublishNode.Closed += OnPublishNodeClosed;
@@ -995,7 +993,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         PublishNode?.ViewHistoryRequested -= OnNodeViewHistoryRequested;
         PublishNode?.DisposeNodeResources();
         PublishNode = new PublishNodeViewModel(_publish, _store, _draft, confirmation, _platforms, _interactions);
-        PublishNode.SettingsRequested += OpenBrowserSettingsFromPublish;
         PublishNode.ViewHistoryRequested += OnNodeViewHistoryRequested;
         HasPublishNode = true;
         PublishNode.Closed += OnPublishNodeClosed;
@@ -1016,17 +1013,10 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         ViewPublishHistoryRequested?.Invoke();
     }
 
-    private void OpenBrowserSettingsFromPublish()
-    {
-        PublishNode?.CancelCommand.Execute(null);
-        SettingsRequested?.Invoke();
-    }
-
     private void OnPublishNodeClosed()
     {
         if (PublishNode is not null)
         {
-            PublishNode.SettingsRequested -= OpenBrowserSettingsFromPublish;
             PublishNode.Closed -= OnPublishNodeClosed;
         }
         ClearPublishNode();
@@ -1035,7 +1025,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     {
         if (PublishNode is not null)
         {
-            PublishNode.SettingsRequested -= OpenBrowserSettingsFromPublish;
             PublishNode.Closed -= OnPublishNodeClosed;
             PublishNode.DiscardPendingConfirmation();
             PublishNode.DisposeNodeResources();

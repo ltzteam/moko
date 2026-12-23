@@ -11,7 +11,6 @@ namespace Moko.Desktop.ViewModels;
 
 public sealed partial class PublishBatchItemViewModel : ViewModelBase
 {
-    private readonly Func<PublishBatchItemViewModel, Task> _checkTarget;
     private readonly Action _onChanged;
 
     public PublishBatchItemViewModel(
@@ -20,10 +19,8 @@ public sealed partial class PublishBatchItemViewModel : ViewModelBase
         IReadOnlyList<string> issues,
         string? excludedReason,
         PlatformRegistry registry,
-        Func<PublishBatchItemViewModel, Task> checkTarget,
         Action onChanged)
     {
-        _checkTarget = checkTarget;
         _onChanged = onChanged;
         Confirmation = confirmation;
         DraftIdValue = confirmation?.DraftId ?? draft?.Id ?? Guid.Empty;
@@ -43,7 +40,7 @@ public sealed partial class PublishBatchItemViewModel : ViewModelBase
         _issues = issues;
         _targetName = confirmation?.Target.DisplayName ?? "当前 Chrome";
         _targetConfirmed = confirmation?.Target.IsConfirmed ?? false;
-        _targetStatusText = TargetConfirmed ? $"已核对发布账号：{_targetName}" : $"尚未核对当前 Chrome 实际登录的{PlatformShortName}账号";
+        _targetStatusText = TargetConfirmed ? $"目标账号：{_targetName}" : $"将使用当前 Chrome 已登录的{PlatformShortName}账号";
         _isSelected = confirmation is not null && excludedReason is null && issues.Count == 0 && DraftStatus == DraftStatus.Draft;
         _itemStatus = excludedReason is not null ? "不可纳入" : "待确认";
         if (excludedReason is not null) _issues = [excludedReason];
@@ -71,7 +68,6 @@ public sealed partial class PublishBatchItemViewModel : ViewModelBase
     [ObservableProperty] private string _targetStatusText = "";
     [ObservableProperty] private string _targetCheckError = "";
     [ObservableProperty] private bool _targetConfirmed;
-    [ObservableProperty] private bool _checkingTarget;
     [ObservableProperty] private bool _isSelected;
     [ObservableProperty] private bool _isExpanded;
     [ObservableProperty] private string _itemStatus = "待确认";
@@ -83,7 +79,6 @@ public sealed partial class PublishBatchItemViewModel : ViewModelBase
     public bool CanSelectItem => HasConfirmation && Issues.Count == 0 && DraftStatus == DraftStatus.Draft;
     public string ExpandButtonText => IsExpanded ? "收起全文" : "展开全文";
     public bool HasTargetCheckError => !string.IsNullOrWhiteSpace(TargetCheckError);
-    public string CheckTargetButtonText => CheckingTarget ? "正在核对…" : TargetConfirmed ? "重新核对账号" : "核对账号";
 
     partial void OnIssuesChanged(IReadOnlyList<string> value)
     {
@@ -104,21 +99,9 @@ public sealed partial class PublishBatchItemViewModel : ViewModelBase
     }
 
     partial void OnTargetConfirmedChanged(bool value) => _onChanged();
-    partial void OnCheckingTargetChanged(bool value)
-    {
-        OnPropertyChanged(nameof(CheckTargetButtonText));
-        _onChanged();
-    }
     partial void OnIsExpandedChanged(bool value) => OnPropertyChanged(nameof(ExpandButtonText));
     partial void OnHumanVerifiedChanged(bool value) => _onChanged();
     partial void OnTargetCheckErrorChanged(string value) => OnPropertyChanged(nameof(HasTargetCheckError));
-
-    [RelayCommand]
-    private async Task CheckTargetAsync()
-    {
-        if (CheckingTarget || !HasConfirmation) return;
-        await _checkTarget(this);
-    }
 
     [RelayCommand]
     private void ToggleExpand() => IsExpanded = !IsExpanded;
@@ -158,12 +141,11 @@ public sealed partial class PublishBatchItemViewModel : ViewModelBase
 
     public void RefreshTargetsAfterState()
     {
-        TargetName = Confirmation?.Target.DisplayName ?? TargetName;
         TargetConfirmed = Confirmation?.Target.IsConfirmed ?? false;
+        TargetName = TargetConfirmed ? Confirmation!.Target.DisplayName : "当前 Chrome";
         TargetStatusText = TargetConfirmed
-            ? $"已核对发布账号：{Confirmation!.Target.DisplayName}"
-            : $"尚未核对当前 Chrome 实际登录的{PlatformShortName}账号";
-        OnPropertyChanged(nameof(CheckTargetButtonText));
+            ? $"绑定账号：{Confirmation!.Target.DisplayName}"
+            : $"使用当前 Chrome 已登录的{PlatformShortName}账号";
     }
 
     public static Bitmap? LoadCover(IMokoStore store, IReadOnlyList<Guid> assetIds)
@@ -182,7 +164,6 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     private readonly DraftValidator _validator;
     private readonly PlatformRegistry _platforms;
     private readonly IUserInteractions? _interactions;
-    private CancellationTokenSource? _targetCheckCancellation;
     private readonly HashSet<Guid> _expectedTaskIds = [];
     private readonly HashSet<Guid> _completedTaskIds = [];
     private Guid? _runningBatchId;
@@ -199,7 +180,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         InitializeSubscriptions();
         ValidateAllContent();
         TargetStatusText = TargetStatusTextForCurrentState();
-        Status = Issues.Count > 0 ? "请先修复以上问题后再确认发布。" : TargetStatusText;
+        Status = Issues.Count > 0 ? "请先修复以上问题后再确认发布。" : "确认后使用当前 Chrome 已登录账号发布。";
         SyncMirrorProperties();
         UpdateCanConfirm();
     }
@@ -219,7 +200,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         foreach (var excluded in prepared.Excluded)
         {
             var excludedDraft = store.GetDraft(excluded.DraftId);
-            Items.Add(new PublishBatchItemViewModel(null, excludedDraft, [excluded.Reason], excluded.Reason, _platforms, CheckItemTargetAsync, OnItemStateChanged));
+            Items.Add(new PublishBatchItemViewModel(null, excludedDraft, [excluded.Reason], excluded.Reason, _platforms, OnItemStateChanged));
         }
         InitializeSubscriptions();
         ValidateAllContent();
@@ -241,7 +222,6 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     {
         foreach (var item in Items) AttachItem(item);
         _publish.BatchProgressChanged += OnBatchProgressChanged;
-        _publish.TargetChecked += OnTargetChecked;
         _publish.TaskProgressed += OnTaskProgressedLive;
     }
 
@@ -253,21 +233,6 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
             var item = Items.FirstOrDefault(i => i.Confirmation?.Id == task.ConfirmationId) ?? Items.FirstOrDefault(i => i.DraftId == task.DraftId);
             if (item is null) return;
             item.ItemStatus = string.IsNullOrWhiteSpace(task.Message) ? "发布中" : $"发布中：{task.Message}";
-        }
-        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Apply();
-        else Avalonia.Threading.Dispatcher.UIThread.Post(Apply);
-    }
-
-    private void OnTargetChecked(PublishConfirmation updated)
-    {
-        void Apply()
-        {
-            var item = Items.FirstOrDefault(i => i.Confirmation?.Id == updated.Id);
-            if (item is null) return;
-            item.Confirmation = updated;
-            item.RefreshTargetsAfterState();
-            SyncMirrorProperties();
-            UpdateCanConfirm();
         }
         if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Apply();
         else Avalonia.Threading.Dispatcher.UIThread.Post(Apply);
@@ -293,7 +258,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     private PublishBatchItemViewModel CreateItem(PublishConfirmation confirmation)
     {
         var draft = _store.GetDraft(confirmation.DraftId) ?? _draft;
-        var item = new PublishBatchItemViewModel(confirmation, draft, [], null, _platforms, CheckItemTargetAsync, OnItemStateChanged)
+        var item = new PublishBatchItemViewModel(confirmation, draft, [], null, _platforms, OnItemStateChanged)
         {
             Cover = PublishBatchItemViewModel.LoadCover(_store, confirmation.Snapshot.AssetIds),
         };
@@ -318,7 +283,6 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     [ObservableProperty] private string _targetCheckError = "";
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private bool _submitted;
-    [ObservableProperty] private bool _checkingTarget;
     [ObservableProperty] private bool _targetConfirmed;
     [ObservableProperty] private Bitmap? _cover;
     [ObservableProperty] private IReadOnlyList<string> _issues = [];
@@ -326,29 +290,21 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
 
     public int ImageCount { get; private set; }
     public Guid ConfirmationId => _confirmation.Id;
-    public string TargetHintText => TargetConfirmed
-        ? "账号已与当前草稿快照绑定；如更换了浏览器账号，请重新核对。"
-        : IsTwitter
-            ? "核对时会激活 Chrome 并打开 Twitter 首页，只读取当前登录账号，不会写入帖子内容。"
-            : "核对时会激活 Chrome 并打开小红书创作页，不会写入草稿内容。";
+    public string TargetHintText => $"确认后将使用当前 Chrome 已登录的{PlatformShortName}账号发布；如需更换账号，请先在你的浏览器中切换登录。";
     public bool CanClose => !Busy;
-    public bool CanCheckTarget => !Busy && !CheckingTarget && !Submitted;
     public bool HasIssues => Issues.Count > 0;
     public bool HasError => !string.IsNullOrWhiteSpace(Error);
+    public bool HasTargetCheckError => !string.IsNullOrWhiteSpace(TargetCheckError);
     public bool HasStandaloneError => HasError && !HasIssues && !Submitted;
-    public bool HasPreflightError => !string.IsNullOrWhiteSpace(TargetCheckError);
-    public string CheckTargetButtonText => CheckingTarget ? "正在核对…" : TargetConfirmed ? "重新核对账号" : "连接 Chrome 并核对账号";
 
     public event Action? Closed;
-    public event Action? SettingsRequested;
     public event Action? ViewHistoryRequested;
 
     partial void OnBusyChanged(bool value) { OnPropertyChanged(nameof(CanClose)); OnPropertyChanged(nameof(CanCancelRemaining)); UpdateCanConfirm(); }
-    partial void OnCheckingTargetChanged(bool value) { OnPropertyChanged(nameof(CanCheckTarget)); OnPropertyChanged(nameof(CheckTargetButtonText)); UpdateCanConfirm(); }
-    partial void OnTargetConfirmedChanged(bool value) { OnPropertyChanged(nameof(TargetStatusText)); OnPropertyChanged(nameof(TargetHintText)); OnPropertyChanged(nameof(CheckTargetButtonText)); UpdateCanConfirm(); }
+    partial void OnTargetConfirmedChanged(bool value) { OnPropertyChanged(nameof(TargetStatusText)); }
     partial void OnIssuesChanged(IReadOnlyList<string> value) { OnPropertyChanged(nameof(HasIssues)); UpdateCanConfirm(); }
     partial void OnErrorChanged(string value) { OnPropertyChanged(nameof(HasError)); OnPropertyChanged(nameof(HasStandaloneError)); }
-    partial void OnTargetCheckErrorChanged(string value) => OnPropertyChanged(nameof(HasPreflightError));
+    partial void OnTargetCheckErrorChanged(string value) => OnPropertyChanged(nameof(HasTargetCheckError));
 
     private void SyncMirrorProperties()
     {
@@ -390,7 +346,6 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         OnPropertyChanged(nameof(DialogTitle));
         OnPropertyChanged(nameof(TargetStatusText));
         OnPropertyChanged(nameof(TargetHintText));
-        OnPropertyChanged(nameof(CheckTargetButtonText));
         OnPropertyChanged(nameof(ShowBatchProgress));
         BatchSummaryNotify();
     }
@@ -398,8 +353,8 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     private void BatchSummaryNotify() => OnPropertyChanged(nameof(BatchSummaryText));
 
     private string TargetStatusTextForCurrentState() => TargetConfirmed
-        ? $"已核对发布账号：{TargetName}"
-        : IsTwitter ? "尚未核对当前 Chrome 实际登录的 Twitter 账号" : "尚未核对当前 Chrome 实际登录的小红书账号";
+        ? $"绑定账号：{TargetName}"
+        : $"使用当前 Chrome 已登录的{PlatformShortName}账号";
 
     private void ValidateAllContent()
     {
@@ -417,51 +372,6 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
             .Select(issue => issue.Message).Distinct().ToArray();
         item.Issues = issues;
         if (!item.CanSelectItem && item.IsSelected) item.IsSelected = false;
-    }
-
-    [RelayCommand]
-    private async Task CheckTargetAsync()
-    {
-        if (!CanCheckTarget) return;
-        var targets = Items.Where(i => i.HasConfirmation && (!IsBatchItems || i.IsSelected)).ToArray();
-        foreach (var item in targets)
-        {
-            await CheckItemTargetAsync(item);
-            if (IsBatchItems && item.TargetCheckError.Length > 0 && Items.Count > 1)
-            {
-                // 单个平台核对失败不阻断其余平台账号核对
-            }
-        }
-    }
-
-    [RelayCommand]
-    private async Task CheckAllTargetsAsync()
-    {
-        if (!CanCheckTarget) return;
-        CheckingTarget = true;
-        TargetCheckError = "";
-        Status = "正在按顺序核对各平台发布账号…";
-        try
-        {
-            var ids = Items.Where(i => i.HasConfirmation).Select(i => i.Confirmation!.Id).ToArray();
-            await _publish.CheckBatchTargetsAsync(ids);
-            foreach (var item in Items.Where(i => i.HasConfirmation && i.IsSelected && !i.TargetConfirmed))
-            {
-                item.IsSelected = false;
-            }
-            var confirmedCount = Items.Count(i => i.IsSelected && i.TargetConfirmed);
-            Status = $"已完成账号核对：{confirmedCount} 个平台已就绪可确认发布。";
-        }
-        catch (Exception error)
-        {
-            TargetCheckError = error.Message;
-        }
-        finally
-        {
-            CheckingTarget = false;
-            SyncMirrorProperties();
-            UpdateCanConfirm();
-        }
     }
 
     public bool CanCancelRemaining => Busy;
@@ -484,47 +394,6 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         else _publish.CancelActiveRuns();
         Status = "已请求取消剩余任务，等待当前平台安全收尾…";
     }
-
-    private async Task CheckItemTargetAsync(PublishBatchItemViewModel item)
-    {
-        if (item.Confirmation is null || item.CheckingTarget || Busy || Submitted) return;
-        if (!IsBatchItems) EnsureCurrentConfirmationBeforeCheck();
-        if (item.Confirmation is null) return;
-        _targetCheckCancellation ??= new CancellationTokenSource();
-        var token = _targetCheckCancellation.Token;
-        item.CheckingTarget = true;
-        item.TargetCheckError = "";
-        item.TargetStatusText = $"正在连接 Chrome 并读取已登录的{item.PlatformShortName}账号…";
-        try
-        {
-            var updated = await _publish.CheckTargetAsync(item.Confirmation.Id, token);
-            item.Confirmation = updated;
-            item.RefreshTargetsAfterState();
-            item.TargetCheckError = updated.Target.IsConfirmed ? "" : $"未能识别当前登录的{item.PlatformShortName}账号，请确认已登录后重试。";
-            if (!IsBatchItems)
-            {
-                Status = updated.Target.IsConfirmed ? $"发布目标已锁定为账号 {updated.Target.DisplayName}，确认后将以此账号发布。" : "预检返回了未确认的目标，请重试。";
-            }
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception error)
-        {
-            item.Confirmation = _store.GetPublishConfirmation(item.Confirmation.Id) ?? item.Confirmation;
-            item.TargetConfirmed = item.Confirmation.Target.IsConfirmed;
-            item.TargetCheckError = error.Message;
-            if (!IsBatchItems) RecoverStaleConfirmationIfNeeded(error);
-        }
-        finally
-        {
-            item.CheckingTarget = false;
-            item.RefreshTargetsAfterState();
-            SyncMirrorProperties();
-            UpdateCanConfirm();
-        }
-    }
-
-    [RelayCommand]
-    private void OpenSettings() => SettingsRequested?.Invoke();
 
     [RelayCommand]
     private async Task ConfirmAsync()
@@ -603,7 +472,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         if (Busy || _draft is null) return;
         if (!IsBatchItems)
         {
-            if (TryRefreshConfirmationSnapshot()) Status = "已按最新内容刷新核对快照，请重新核对账号。";
+            if (TryRefreshConfirmationSnapshot()) Status = "已按最新内容刷新核对快照，请确认后发布。";
             return;
         }
         RefreshBatchConfirmationItems();
@@ -630,12 +499,12 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
             }
             foreach (var excluded in prepared.Excluded)
             {
-                Items.Add(new PublishBatchItemViewModel(null, _store.GetDraft(excluded.DraftId), [excluded.Reason], excluded.Reason, _platforms, CheckItemTargetAsync, OnItemStateChanged));
+                Items.Add(new PublishBatchItemViewModel(null, _store.GetDraft(excluded.DraftId), [excluded.Reason], excluded.Reason, _platforms, OnItemStateChanged));
             }
             Submitted = false;
             Error = "";
             TargetCheckError = "";
-            Status = "已按最新草稿内容刷新核对，请重新核对账号并确认。";
+            Status = "已按最新草稿内容刷新核对，请确认后发布。";
             SyncMirrorProperties();
             UpdateCanConfirm();
         }
@@ -652,20 +521,15 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     private void Cancel()
     {
         if (!CanClose) return;
-        _targetCheckCancellation?.Cancel();
-        DiscardPendingConfirmation();
+                DiscardPendingConfirmation();
         Closed?.Invoke();
     }
 
     public void DisposeNodeResources()
     {
         _publish.BatchProgressChanged -= OnBatchProgressChanged;
-        _publish.TargetChecked -= OnTargetChecked;
-        _publish.TaskProgressed -= OnTaskProgressedLive;
-        _targetCheckCancellation?.Cancel();
-        _targetCheckCancellation?.Dispose();
-        _targetCheckCancellation = null;
-    }
+                _publish.TaskProgressed -= OnTaskProgressedLive;
+            }
 
     public void DiscardPendingConfirmation()
     {
@@ -749,23 +613,6 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         UpdateCanConfirm();
     }
 
-    private void EnsureCurrentConfirmationBeforeCheck()
-    {
-        if (Items.Count == 0 || Items[0].Confirmation is null) return;
-        var currentDraft = _store.GetDraft(_draft.Id);
-        var item = Items[0];
-        var latestConfirmation = item.Confirmation;
-        if (currentDraft is not null && latestConfirmation is not null && currentDraft.Status == DraftStatus.Draft
-            && latestConfirmation.Status == PublishConfirmationStatus.Pending
-            && latestConfirmation.DraftRevision == currentDraft.Revision) return;
-
-        if (!TryRefreshConfirmationSnapshot())
-            item.TargetCheckError = "当前草稿已锁定或不存在，请关闭弹窗查看最新状态。";
-        else
-            item.TargetCheckError = "草稿已更新，已加载最新快照继续核对。";
-        SyncMirrorProperties();
-    }
-
     private void RecoverStaleConfirmationIfNeeded(Exception error)
     {
         if (Items.Count == 0) return;
@@ -773,7 +620,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         {
             RefreshBatchConfirmationItems();
             Error = error.Message;
-            Status = "部分草稿已变化，已加载最新快照，请重新核对账号并确认。";
+            Status = "部分草稿已变化，已加载最新快照，请核对内容后确认。";
             return;
         }
 
@@ -792,8 +639,8 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         }
         else
         {
-            TargetCheckError = "草稿或发布快照已更新，已加载最新快照，请确认后继续核对。";
-            Status = "草稿或确认单已变化，已加载最新快照，请重新核对。";
+            TargetCheckError = "草稿或发布快照已更新，已加载最新快照，请确认后重试。";
+            Status = "草稿或确认单已变化，已加载最新快照，请核对后确认。";
         }
         UpdateCanConfirm();
     }
@@ -830,9 +677,8 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     private void UpdateCanConfirm()
     {
         var selected = Items.Where(i => i.IsSelected).ToArray();
-        CanConfirm = !Busy && !CheckingTarget && !Submitted && selected.Length >= 1
-            && selected.All(i => i.HasConfirmation && i.Issues.Count == 0 && i.TargetConfirmed && (!i.RequiresHumanVerification || i.HumanVerified));
-        OnPropertyChanged(nameof(CanCheckTarget));
+        CanConfirm = !Busy && !Submitted && selected.Length >= 1
+            && selected.All(i => i.HasConfirmation && i.Issues.Count == 0 && (!i.RequiresHumanVerification || i.HumanVerified));
         OnPropertyChanged(nameof(BatchSummaryText));
         OnPropertyChanged(nameof(DialogTitle));
         OnPropertyChanged(nameof(SingleRequiresHumanVerification));

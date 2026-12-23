@@ -3,11 +3,6 @@ using Moko.Publishing;
 
 namespace Moko.Application;
 
-public interface IPublishTargetPreflight
-{
-    Task<PublishTarget> CheckAsync(CreationDraft draft, CancellationToken cancellationToken);
-}
-
 public interface IPublishTaskRunner
 {
     Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken);
@@ -27,8 +22,6 @@ internal sealed class InlineProgress<T>(Action<T> handler) : IProgress<T>
     public void Report(T value) => handler(value);
 }
 
-public sealed record BatchTargetCheckResult(Guid ConfirmationId, bool Confirmed, string? DisplayName, string? Error);
-
 public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
 {
     private readonly object _runLock = new();
@@ -39,7 +32,6 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
 
     public event Action<PublishTask>? PublishCompleted;
     public event Action<PublishBatch>? BatchProgressChanged;
-    public event Action<PublishConfirmation>? TargetChecked;
     public event Action<PublishTask>? TaskProgressed;
 
     public PublishBatchResult PrepareBatch(Guid creationId, IReadOnlyList<Guid> draftIds) => store.PrepareBatch(creationId, draftIds);
@@ -51,54 +43,6 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
         if (draft.Revision != expectedRevision) throw new RevisionConflictException(draft.Revision);
         return PrepareBatch(draft.CreationId, [draftId]).Confirmations.Single();
     }
-
-    public async Task<PublishConfirmation> CheckTargetAsync(Guid confirmationId, CancellationToken cancellationToken)
-    {
-        var confirmation = store.GetPublishConfirmation(confirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
-        var draft = store.GetDraft(confirmation.DraftId) ?? throw new InvalidOperationException("创作不存在");
-        if (draft.Revision != confirmation.DraftRevision) throw new PublishConfirmationException("草稿已变化，请重新发起发布");
-
-        await _browserOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var target = await runnerPreflight(draft, cancellationToken).ConfigureAwait(false);
-            return store.BindPublishTarget(confirmationId, target);
-        }
-        finally
-        {
-            _browserOperationGate.Release();
-        }
-    }
-
-    public async Task<IReadOnlyList<BatchTargetCheckResult>> CheckBatchTargetsAsync(IReadOnlyList<Guid> confirmationIds, CancellationToken cancellationToken = default)
-    {
-        var results = new List<BatchTargetCheckResult>(confirmationIds.Count);
-        foreach (var confirmationId in confirmationIds.Distinct())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                var updated = await CheckTargetAsync(confirmationId, cancellationToken).ConfigureAwait(false);
-                results.Add(new BatchTargetCheckResult(confirmationId, updated.Target.IsConfirmed, updated.Target.DisplayName, null));
-                TargetChecked?.Invoke(updated);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception error)
-            {
-                results.Add(new BatchTargetCheckResult(confirmationId, false, null, error.Message));
-            }
-        }
-        return results;
-    }
-
-    private Func<CreationDraft, CancellationToken, Task<PublishTarget>>? _preflight;
-    public void SetPreflight(IPublishTargetPreflight preflight) => _preflight = preflight.CheckAsync;
-
-    private Task<PublishTarget> runnerPreflight(CreationDraft draft, CancellationToken cancellationToken) =>
-        _preflight?.Invoke(draft, cancellationToken) ?? throw new PublishConfirmationException("当前环境无法检查发布浏览器");
 
     public PublishConfirmation Cancel(Guid confirmationId) => store.CancelPublish(confirmationId);
 
@@ -128,7 +72,6 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
         foreach (var confirmationId in confirmationIds.Distinct())
         {
             var confirmation = store.GetPublishConfirmation(confirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
-            if (!confirmation.Target.IsConfirmed) throw new PublishConfirmationException("发布账号尚未核对，请先核对目标账号");
             var latestTask = store.GetLatestPublishTaskForDraft(confirmation.DraftId);
             if (latestTask is { CommitAttempted: true } && (humanVerifiedConfirmationIds is null || !humanVerifiedConfirmationIds.Contains(confirmationId)))
             {

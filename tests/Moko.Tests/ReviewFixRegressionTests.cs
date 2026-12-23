@@ -35,10 +35,7 @@ public sealed class ReviewFixRegressionTests
         var draft2 = fixture.Store.CreateDraft(fixture.Store.CreateSession("提交后取消").Id, TestData.Content("标题2", "正文2"), PlatformIds.Xiaohongshu);
         var runner = new CommitThenCancelRunner();
         var service = new PublishService(fixture.Store, runner);
-        var preflight = new SimplePreflightImpl();
-        service.SetPreflight(preflight);
         var batch = service.PrepareBatch(draft2.CreationId, [draft2.Id]);
-        await service.CheckTargetAsync(batch.Confirmations[0].Id, CancellationToken.None);
         await service.ConfirmBatchAsync(batch.Batch.Id, batch.Confirmations.Select(c => c.Id).ToArray());
 
         for (var i = 0; i < 200; i++)
@@ -52,7 +49,6 @@ public sealed class ReviewFixRegressionTests
         Assert.True(finalTask.CommitAttempted);
 
         var retryBatch = service.PrepareBatch(draft2.CreationId, [draft2.Id]);
-        await service.CheckTargetAsync(retryBatch.Confirmations[0].Id, CancellationToken.None);
         await Assert.ThrowsAsync<PublishConfirmationException>(() => service.ConfirmBatchAsync(retryBatch.Batch.Id, retryBatch.Confirmations.Select(c => c.Id).ToArray()));
     }
 
@@ -61,7 +57,6 @@ public sealed class ReviewFixRegressionTests
     {
         using var fixture = new TestStore();
         var publish = new PublishService(fixture.Store, new InlineOkRunner2());
-        publish.SetPreflight(new SimplePreflightImpl());
         var interactions = new FakeInteractions();
         var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
             new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load()), publish, interactions);
@@ -77,7 +72,6 @@ public sealed class ReviewFixRegressionTests
         await workspace.OpenDraftFromHistoryAsync(xhs.Id);
         await workspace.OpenPublishCommand.ExecuteAsync(null);
         var node = workspace.PublishNode!;
-        await node.CheckAllTargetsCommand.ExecuteAsync(null);
         Assert.True(node.CanConfirm);
         var oldBatchId = fixture.Store.GetPublishConfirmation(node.Items[0].Confirmation!.Id)!.BatchId;
 
@@ -86,8 +80,6 @@ public sealed class ReviewFixRegressionTests
         fixture.Creations.UpdateManually(tw.Id, currentTw.Revision, currentTw.Content with { Body = "外部改过的推文" });
 
         await node.ConfirmCommand.ExecuteAsync(null);
-        Assert.False(node.CanConfirm);
-
         await node.RefreshBatchSnapshotsCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();
 
@@ -96,7 +88,6 @@ public sealed class ReviewFixRegressionTests
         Assert.NotNull(batchIds[0]);
         Assert.NotEqual(oldBatchId, batchIds[0]);
 
-        await node.CheckAllTargetsCommand.ExecuteAsync(null);
         Assert.True(node.CanConfirm, node.Error);
         await node.ConfirmCommand.ExecuteAsync(null);
         for (var i = 0; i < 200 && node.Busy; i++) await Task.Delay(20);
@@ -109,7 +100,6 @@ public sealed class ReviewFixRegressionTests
     {
         using var fixture = new TestStore();
         var publish = new PublishService(fixture.Store, new InlineOkRunner2());
-        publish.SetPreflight(new SimplePreflightImpl());
         var interactions = new FakeInteractions();
         var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
             new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load()), publish, interactions);
@@ -154,7 +144,6 @@ public sealed class ReviewFixRegressionTests
         // 单独构造 N=1 弹窗测试勾选框渲染
         var singleConf = publish.Prepare(tw.Id, fixture.Store.GetDraft(tw.Id)!.Revision);
         var node = new PublishNodeViewModel(publish, fixture.Store, fixture.Store.GetDraft(tw.Id)!, singleConf, interactions: interactions);
-        await node.CheckTargetCommand.ExecuteAsync(null);
         var singleView = new Moko.Desktop.Views.PublishNodeView { DataContext = node };
         var singleWindow = new Window { Content = singleView, Width = 560, Height = 700 };
         singleWindow.Show();
@@ -167,10 +156,9 @@ public sealed class ReviewFixRegressionTests
         checkbox!.IsChecked = true;
         Dispatcher.UIThread.RunJobs();
         Assert.True(node.Items[0].HumanVerified);
-        Assert.True(node.CanConfirm);
+        Assert.True(node.CanConfirm, string.Join("|", node.Items.Select(i => $"sel={i.IsSelected},canSel={i.CanSelectItem},iss=[{string.Join(";", i.Issues)}],status={i.DraftStatus},hv={i.HumanVerified}/req={i.RequiresHumanVerification}")));
 
-        // N=1 下「核对全部平台账号」入口可见
-        Assert.NotNull(singleWindow.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => Equals(b.Content, "核对全部平台账号") && b.IsEffectivelyVisible));
+        // N=1 下入口可见
         Assert.NotNull(singleWindow.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => Equals(b.Content, "查看发布记录") && b.IsEffectivelyVisible));
 
         singleWindow.Close();
@@ -213,7 +201,7 @@ public sealed class ReviewFixRegressionTests
     }
 
     [Fact]
-    public async Task URL_extraction_ignores_unrelated_links_and_batch_confirm_requires_target()
+    public async Task URL_extraction_ignores_unrelated_links_and_batch_confirm_works_without_prechecked_target()
     {
         var adapter = new TwitterAdapter();
         var browser = new TwitterAdapterTests.SimulatedTwitterBrowser { Toast = "Your post was sent. View" };
@@ -225,13 +213,13 @@ public sealed class ReviewFixRegressionTests
         Assert.Equal(DecisionType.Succeeded, decision.Type);
         Assert.False(decision.State.Data.ContainsKey("published_url"), "不得把他人推文链接当作本次发布结果");
 
-        // 未核对账号直接调 ConfirmBatchAsync 拒绝
+        // 未核对账号也可直接 ConfirmBatchAsync 进入执行
         using var fixture = new TestStore();
         var draft = fixture.Store.CreateDraft(fixture.Store.CreateSession("未核对").Id, TestData.Content("标题", "正文"), PlatformIds.Xiaohongshu);
         var batch = fixture.Store.PrepareBatch(draft.CreationId, [draft.Id]);
         var service = new PublishService(fixture.Store, new InlineOkRunner2());
-        await Assert.ThrowsAsync<PublishConfirmationException>(() => service.ConfirmBatchAsync(batch.Batch.Id, batch.Confirmations.Select(c => c.Id).ToArray()));
-        Assert.Equal(DraftStatus.Draft, fixture.Store.GetDraft(draft.Id)!.Status);
+        var tasks = await service.ConfirmBatchAsync(batch.Batch.Id, batch.Confirmations.Select(c => c.Id).ToArray());
+        Assert.Single(tasks);
     }
 
     private static PublishDraft DraftXhs() => new("1", "xiaohongshu", 1, 1, "标题", "正文", [], [], []);
@@ -251,12 +239,6 @@ public sealed class ReviewFixRegressionTests
     {
         public Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken) =>
             Task.FromResult(new PublishTaskResult(task.Id, task.PlatformId, PublishTaskStatus.Succeeded, AdapterState.Create("done"), "ok", [], []));
-    }
-
-    private sealed class SimplePreflightImpl : IPublishTargetPreflight
-    {
-        public Task<PublishTarget> CheckAsync(CreationDraft draft, CancellationToken cancellationToken) =>
-            Task.FromResult(new PublishTarget("fp:" + draft.PlatformId, "账号", "acc"));
     }
 
     private sealed class NullTransport2 : IObservationTransport

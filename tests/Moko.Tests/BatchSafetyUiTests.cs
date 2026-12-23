@@ -14,13 +14,12 @@ namespace Moko.Tests;
 public sealed class BatchSafetyUiTests
 {
     [AvaloniaFact]
-    public async Task Check_all_targets_button_and_cancel_remaining_with_confirmation_work_in_modal()
+    public async Task Confirm_without_precheck_and_cancel_remaining_with_confirmation_work_in_modal()
     {
         using var fixture = new TestStore();
         var runner = new CancelAwareRunner();
         var interactions = new FakeInteractions();
         var publish = new PublishService(fixture.Store, runner);
-        publish.SetPreflight(new SimplePreflight());
         var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
             new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load()), publish, interactions);
         var history = new PublishHistoryViewModel(fixture.Store, publish, interactions);
@@ -39,12 +38,9 @@ public sealed class BatchSafetyUiTests
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
 
-        var allTargetsBtn = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => Equals(b.Content, "核对全部平台账号") && b.IsEffectivelyVisible);
-        Assert.NotNull(allTargetsBtn);
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Content?.ToString()?.Contains("核对账号") == true);
 
         var node = workspace.PublishNode!;
-        await node.CheckAllTargetsCommand.ExecuteAsync(null);
-        Assert.All(node.Items, i => Assert.True(i.TargetConfirmed));
         Assert.True(node.CanConfirm);
 
         await node.ConfirmCommand.ExecuteAsync(null);
@@ -77,7 +73,6 @@ public sealed class BatchSafetyUiTests
         var runner = new ImmediateOkRunner();
         var interactions = new FakeInteractions();
         var publish = new PublishService(fixture.Store, runner);
-        publish.SetPreflight(new SimplePreflight());
         var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
             new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load()), publish, interactions);
         var history = new PublishHistoryViewModel(fixture.Store, publish, interactions);
@@ -118,7 +113,6 @@ public sealed class BatchSafetyUiTests
         Assert.True(item.RequiresHumanVerification);
         Assert.False(item.HumanVerified);
 
-        await item.CheckTargetCommand.ExecuteAsync(null);
         Assert.False(node.CanConfirm); // 未勾人工确认不能发
 
         item.HumanVerified = true;
@@ -157,12 +151,6 @@ public sealed class BatchSafetyUiTests
     {
         public Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken) =>
             Task.FromResult(new PublishTaskResult(task.Id, task.PlatformId, PublishTaskStatus.Succeeded, AdapterState.Create("done"), "ok", [], []));
-    }
-
-    private sealed class SimplePreflight : IPublishTargetPreflight
-    {
-        public Task<PublishTarget> CheckAsync(CreationDraft draft, CancellationToken cancellationToken) =>
-            Task.FromResult(new PublishTarget("fp:" + draft.PlatformId, "账号", "acc"));
     }
 
     private sealed class NullTransport : IObservationTransport
