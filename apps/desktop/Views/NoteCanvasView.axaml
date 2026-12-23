@@ -20,6 +20,19 @@
         <TextBlock Text="{Binding SaveStatus}" Classes="secondary" VerticalAlignment="Center" />
         <TextBlock Text="AI 正在修改草稿，编辑暂时锁定…" Classes="secondary" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" IsVisible="{Binding IsEditorLockedByAgent}" />
       </StackPanel>
+      <ItemsControl ItemsSource="{Binding VariantTabs}" IsVisible="{Binding ShowVariantTabs}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Button Classes="tab" Classes.active="{Binding IsSelected}" Margin="0,0,6,6" Padding="10,6" Command="{Binding $parent[UserControl].DataContext.SelectVariantCommand}" CommandParameter="{Binding DraftId}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding StatusText}" FontSize="11" Classes="secondary" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
       <WrapPanel>
         <Button Content="对话" Classes="small" Command="{Binding ToggleAssistantCommand}" Margin="0,0,6,6" />
         <Button Content="复制为新创作" Classes="small" Command="{Binding CopyDraftCommand}" IsVisible="{Binding CanCopy}" Margin="0,0,6,6" />

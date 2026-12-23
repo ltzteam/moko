@@ -5,6 +5,24 @@ using Moko.Domain;
 
 namespace Moko.Desktop.ViewModels;
 
+public sealed partial class VariantTabItemViewModel : ViewModelBase
+{
+    public VariantTabItemViewModel(Guid draftId, string platformId, string label, string statusText, bool isSelected)
+    {
+        DraftId = draftId;
+        PlatformId = platformId;
+        Label = label;
+        _statusText = statusText;
+        _isSelected = isSelected;
+    }
+
+    public Guid DraftId { get; }
+    public string PlatformId { get; }
+    public string Label { get; }
+    [ObservableProperty] private string _statusText;
+    [ObservableProperty] private bool _isSelected;
+}
+
 public sealed partial class AssetItemViewModel : ViewModelBase
 {
     public AssetItemViewModel(LocalAsset asset, int position, Func<Guid, int, Task> move, Func<Guid, Task> remove)

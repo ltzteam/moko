@@ -105,6 +105,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public ObservableCollection<SessionItemViewModel> ArchivedSessions { get; } = [];
     public ObservableCollection<MessageItemViewModel> Messages { get; } = [];
     public ObservableCollection<AssetItemViewModel> Assets { get; } = [];
+    public ObservableCollection<VariantTabItemViewModel> VariantTabs { get; } = [];
     public ObservableCollection<PendingAttachmentItemViewModel> PendingAttachments { get; } = [];
 
     [ObservableProperty] private Guid? _currentSessionId;
@@ -129,6 +130,13 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [ObservableProperty] private PublishNodeViewModel? _publishNode;
     [ObservableProperty] private bool _manualPublishOpen;
     [ObservableProperty] private bool _hasPublishNode;
+    [ObservableProperty] private bool _newDraftIncludeXiaohongshu = true;
+    [ObservableProperty] private bool _newDraftIncludeTwitter;
+
+    public Guid? CurrentCreationId => _draft?.CreationId;
+    public Guid? SelectedVariantDraftId => _draft?.Id;
+    public string? CurrentPlatformId => _draft?.PlatformId;
+    public bool ShowVariantTabs => HasDraft;
 
     public bool ShowSplit => HasDraft && !AssistantCollapsed;
     public bool ShowConversationOnly => !HasDraft;
@@ -342,18 +350,64 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [RelayCommand]
     private Task CreateTwitterBlankAsync() => CreateBlankForPlatformAsync(PlatformIds.Twitter);
 
+    [RelayCommand]
+    private async Task CreateSelectedPlatformsAsync()
+    {
+        var selected = new List<string>();
+        if (NewDraftIncludeXiaohongshu) selected.Add(PlatformIds.Xiaohongshu);
+        if (NewDraftIncludeTwitter) selected.Add(PlatformIds.Twitter);
+        if (selected.Count == 0)
+        {
+            SetStatus("请至少勾选一个创作平台。", "warning");
+            return;
+        }
+        await CreatePlatformsCoreAsync(selected, forceNewCreation: false);
+    }
+
     private async Task CreateBlankForPlatformAsync(string platformId)
     {
-        if (Busy || HasDraft || !await CanLeaveAsync("新建空白创作")) return;
+        await CreatePlatformsCoreAsync([platformId], forceNewCreation: false);
+    }
+
+    private async Task CreatePlatformsCoreAsync(IReadOnlyList<string> platforms, bool forceNewCreation)
+    {
+        if (Busy || !await CanLeaveAsync("新建空白创作")) return;
+        var hasExistingWorkInSession = CurrentSessionId is { } sid && _store.GetActiveCreationId(sid) is not null;
         if (CurrentSessionId is null)
         {
-            var session = _store.CreateSession(platformId == PlatformIds.Twitter ? "Twitter 创作" : "未命名创作");
+            var session = _store.CreateSession(platforms.Count > 1 ? "多平台创作" : platforms[0] == PlatformIds.Twitter ? "Twitter 创作" : "未命名创作");
             CurrentSessionId = session.Id;
             IsStarting = false;
         }
-        ApplyDraft(_creations.CreateBlank(CurrentSessionId.Value, platformId), true);
+
+        CreationDraft first;
+        if (!forceNewCreation && hasExistingWorkInSession)
+        {
+            first = _creations.CreateBlank(CurrentSessionId.Value, platforms[0]);
+            foreach (var platform in platforms.Skip(1)) _creations.CreateBlank(CurrentSessionId.Value, platform);
+        }
+        else
+        {
+            var created = _creations.CreateBlankVariants(CurrentSessionId.Value, platforms);
+            first = created[0];
+        }
+        ApplyDraft(first, true);
         RefreshSessions();
     }
+
+    [RelayCommand]
+    private async Task SelectVariantAsync(Guid draftId)
+    {
+        if (_draft is null || Busy || draftId == _draft.Id) return;
+        if (!await SaveNowAsync()) return;
+        var target = _store.GetDraft(draftId);
+        if (target is null || target.CreationId != _draft.CreationId) return;
+        ClearPublishNode();
+        ApplyDraft(target, true);
+        RefreshSessions();
+    }
+
+    public Task<bool> FlushPendingSaveAsync() => SaveNowAsync();
 
     [RelayCommand]
     private async Task AddChatImagesAsync()
@@ -560,31 +614,38 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     private async Task DeriveAsync(string platformId)
     {
         if (_draft is null || Busy) return;
+        if (!await SaveNowAsync()) return;
         var sourceId = _draft.Id;
         var sourceHadTitle = !string.IsNullOrWhiteSpace(_draft.Content.Title);
-        if (!await CanLeaveAsync("派生为新草稿")) return;
+        var targetLabel = PlatformIds.ShortName(platformId);
         try
         {
-            var result = _creations.Derive(sourceId, platformId);
+            var existingVariant = _store.ListDraftsByCreation(_draft.CreationId).FirstOrDefault(d => d.PlatformId == platformId);
+            if (existingVariant is not null)
+            {
+                ClearPublishNode();
+                ApplyDraft(existingVariant, true);
+                RefreshSessions();
+                SetStatus($"已切换到当前作品已有的{targetLabel}版本。", "info");
+                return;
+            }
+
+            var result = _creations.DeriveVariant(sourceId, platformId);
             var draft = result.Draft;
-            CurrentSessionId = draft.SessionId;
-            IsStarting = false;
-            Messages.Clear();
             ClearPublishNode();
             ApplyDraft(draft, true);
             RefreshSessions();
-            var targetLabel = PlatformIds.ShortName(draft.PlatformId);
             if (result.DroppedImageCount > 0)
             {
-                SetStatus($"已派生为{targetLabel}草稿：超出 {PlatformIds.MaxImages(draft.PlatformId)} 张上限的 {result.DroppedImageCount} 张配图未带入（已保留前 {draft.Content.AssetIds.Count} 张），原草稿保持不变。", "warning");
+                SetStatus($"已在当前作品中添加{targetLabel}版本：超出 {PlatformIds.MaxImages(draft.PlatformId)} 张上限的 {result.DroppedImageCount} 张配图未带入（已保留前 {draft.Content.AssetIds.Count} 张），正文未截断，原版本保持不变。", "warning");
             }
             else if (draft.PlatformId == PlatformIds.Xiaohongshu && !sourceHadTitle)
             {
-                SetStatus("已在新会话中派生为小红书草稿（原草稿未改动），已按正文首行生成临时标题，请核对并补充适合小红书的标题（最多 20 字）。", "info");
+                SetStatus($"已在当前作品中添加小红书版本（原版本未改动），已按正文首行生成临时标题，请核对并补充适合小红书的标题（最多 20 字）。", "info");
             }
             else
             {
-                SetStatus($"已在新会话中派生为{targetLabel}草稿，原草稿保持不变。", "info");
+                SetStatus($"已在当前作品中添加{targetLabel}版本，原版本保持不变；超出平台限制的内容请按需改写。", draft.Content.Body.Length > 0 ? "warning" : "info");
             }
             SessionNavigationRequested?.Invoke();
         }
@@ -668,6 +729,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         LiveValidationIssues = _validator.Validate(_draft.PlatformId, content, paths, _draft.CreationRevision, _draft.Revision)
             .Select(issue => issue.Message).Distinct().ToArray();
         NotifyValidationProperties();
+        RefreshCurrentTabValidationBadge();
     }
 
     private void NotifyPlatformProperties()
@@ -768,7 +830,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
                     UpsertStreamingMessage(item.Text ?? "");
                     break;
                 case AgentEventType.DraftChanged when item.Draft is not null:
-                    ApplyRemoteDraft(item.Draft);
+                    ApplyAgentDraft(item.Draft);
                     break;
                 case AgentEventType.PublishPrepared when item.Confirmation is not null && _draft is not null:
                     SetPublishNode(item.Confirmation, false);
@@ -833,6 +895,10 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         HasDraft = draft is not null;
         ReadOnly = draft?.Status != DraftStatus.Draft && draft is not null;
         OnPropertyChanged(nameof(DraftStatusText));
+        OnPropertyChanged(nameof(CurrentCreationId));
+        OnPropertyChanged(nameof(SelectedVariantDraftId));
+        OnPropertyChanged(nameof(CurrentPlatformId));
+        OnPropertyChanged(nameof(ShowVariantTabs));
         OnPropertyChanged(nameof(CanCopy));
         OnPropertyChanged(nameof(IsEditorEditable));
         OnPropertyChanged(nameof(IsEditorLockedByAgent));
@@ -841,6 +907,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         if (draft is null)
         {
             Assets.Clear();
+            VariantTabs.Clear();
             OnPropertyChanged(nameof(HasAssets));
             RefreshLiveValidation();
             return;
@@ -861,9 +928,57 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(CanUndo));
         NotifyPlatformProperties();
         RefreshLiveValidation();
+        RebuildVariantTabs();
+    }
+
+    private void RefreshCurrentTabValidationBadge()
+    {
+        foreach (var tab in VariantTabs)
+        {
+            if (tab.DraftId != _draft?.Id) continue;
+            var draft = _store.GetDraft(tab.DraftId);
+            var baseStatus = draft?.Status switch
+            {
+                DraftStatus.Submitted => "已提交",
+                DraftStatus.Publishing => "发布中",
+                DraftStatus.NeedsHuman => "待核对",
+                _ => "草稿",
+            };
+            tab.StatusText = LiveValidationIssues.Count > 0 ? $"{baseStatus} · 待完善" : baseStatus;
+        }
+    }
+
+    private void RebuildVariantTabs()
+    {
+        VariantTabs.Clear();
+        if (_draft is null) return;
+        foreach (var variant in _store.ListDraftsByCreation(_draft.CreationId))
+        {
+            var baseStatus = variant.Status switch
+            {
+                DraftStatus.Submitted => "已提交",
+                DraftStatus.Publishing => "发布中",
+                DraftStatus.NeedsHuman => "待核对",
+                _ => "草稿",
+            };
+            var status = variant.Id == _draft.Id && LiveValidationIssues.Count > 0 ? $"{baseStatus} · 待完善" : baseStatus;
+            VariantTabs.Add(new VariantTabItemViewModel(variant.Id, variant.PlatformId, PlatformIds.ShortName(variant.PlatformId), status, variant.Id == _draft.Id));
+        }
     }
 
     public void ApplyRemoteDraft(CreationDraft draft) => ApplyDraft(draft, !HasUnsavedLocalEdits);
+
+    private void ApplyAgentDraft(CreationDraft draft)
+    {
+        if (_draft is not null && draft.SessionId != _draft.SessionId) return;
+        if (_draft is null || draft.Id == _draft.Id)
+        {
+            ApplyRemoteDraft(draft);
+            return;
+        }
+        // AI 改了另一个平台版本：先保存当前编辑，再切换画布到 AI 修改的版本展示结果
+        _ = SaveNowAsync().ContinueWith(_ => Dispatcher.UIThread.Post(() => ApplyDraft(_store.GetDraft(draft.Id) ?? draft, true)));
+    }
 
     private void ReconcileAssets(CreationDraft draft)
     {

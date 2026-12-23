@@ -90,7 +90,10 @@
             <Button Content="图片" Classes="small" Command="{Binding AddChatImagesCommand}" Margin="0,0,6,4" ToolTip.Tip="作为本条消息的参考图片发给 AI" />
             <Button Content="参考文档" Classes="small" Command="{Binding AddReferencesCommand}" Margin="0,0,6,4" />
             <Button Content="新建小红书草稿" Classes="small" Command="{Binding CreateBlankCommand}" IsVisible="{Binding !HasDraft}" Margin="0,0,6,4" />
-            <Button Content="新建 Twitter 草稿" Classes="small" Command="{Binding CreateTwitterBlankCommand}" IsVisible="{Binding !HasDraft}" Margin="0,0,0,4" />
+            <Button Content="新建 Twitter 草稿" Classes="small" Command="{Binding CreateTwitterBlankCommand}" IsVisible="{Binding !HasDraft}" Margin="0,0,6,4" />
+            <CheckBox Content="小红书" IsChecked="{Binding NewDraftIncludeXiaohongshu}" IsVisible="{Binding !HasDraft}" VerticalAlignment="Center" Margin="0,0,6,4" />
+            <CheckBox Content="Twitter" IsChecked="{Binding NewDraftIncludeTwitter}" IsVisible="{Binding !HasDraft}" VerticalAlignment="Center" Margin="0,0,6,4" />
+            <Button Content="新建所选平台创作" Classes="small" Command="{Binding CreateSelectedPlatformsCommand}" IsVisible="{Binding !HasDraft}" Margin="0,0,6,4" />
           </WrapPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
             <Button Content="停止" Classes="small" Command="{Binding StopCommand}" IsVisible="{Binding Busy}" />

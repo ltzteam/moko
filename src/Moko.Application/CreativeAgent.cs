@@ -2,10 +2,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Moko.Domain;
+using Moko.Publishing;
 
 namespace Moko.Application;
 
-public sealed class CreativeAgent(IMokoStore store, CreationService creations, IChatModel model, string creativeSkill)
+public sealed class CreativeAgent(IMokoStore store, CreationService creations, IChatModel model, string creativeSkill, PlatformRegistry? platforms = null)
 {
     private const int MaxToolRounds = 8;
 
@@ -27,7 +28,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
         }), MessageStatus.Complete);
         var assistant = store.AppendMessage(session.Id, ChatRole.Assistant, "", "{}", MessageStatus.Streaming);
         var history = BuildModelMessages(session.Id, assistant.Id);
-        var toolAssets = request.AllowedAssetIds.Concat(store.GetDraftBySession(session.Id)?.Content.AssetIds ?? []).ToHashSet();
+        var toolAssets = request.AllowedAssetIds.Concat(store.ListDraftsBySession(session.Id).SelectMany(d => d.Content.AssetIds)).ToHashSet();
         return await RunLoopAsync(session, assistant, history, toolAssets, onEvent, cancellationToken).ConfigureAwait(false);
     }
 
@@ -45,7 +46,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
             ?? throw new InvalidOperationException("找不到这条回复对应的用户消息");
 
         var toolAssets = ReadAssetIds(priorUser.ContentJson);
-        foreach (var id in store.GetDraftBySession(sessionId)?.Content.AssetIds ?? []) toolAssets.Add(id);
+        foreach (var id in store.ListDraftsBySession(sessionId).SelectMany(d => d.Content.AssetIds)) toolAssets.Add(id);
 
         var assistant = store.UpdateMessage(failed.Id, "", "{}", MessageStatus.Streaming);
         await onEvent(new AgentEvent(AgentEventType.AssistantUpdated, session.Id, "")).ConfigureAwait(false);
@@ -61,7 +62,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
         Func<AgentEvent, Task> onEvent,
         CancellationToken cancellationToken)
     {
-        var tools = new CreativeTools(store, creations, session.Id, toolAssetIds);
+        var tools = new CreativeTools(store, creations, session.Id, toolAssetIds, platforms);
         var response = new StringBuilder();
         var pendingRound = new StringBuilder();
 
@@ -107,7 +108,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
                     messages.Add(new ModelMessage("user", result, ToolCallId: call.Id, ToolName: call.Name));
                     if (call.Name is "create_draft" or "update_draft" or "set_draft_assets")
                     {
-                        var draft = store.GetDraftBySession(session.Id);
+                        var draft = DraftFromToolResult(result, session.Id);
                         if (draft is not null) await onEvent(new AgentEvent(AgentEventType.DraftChanged, session.Id, Draft: draft)).ConfigureAwait(false);
                     }
                     else if (call.Name == "prepare_publish")
@@ -140,6 +141,20 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
         }
     }
 
+    private CreationDraft? DraftFromToolResult(string result, Guid sessionId)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("ok", out var ok) || !ok.GetBoolean()) return null;
+            if (root.TryGetProperty("draft_id", out var idProp) && idProp.ValueKind == JsonValueKind.String && Guid.TryParse(idProp.GetString(), out var id))
+                return store.GetDraft(id);
+        }
+        catch (JsonException) { }
+        return store.GetDraftBySession(sessionId);
+    }
+
     private static string JoinPartial(StringBuilder completed, StringBuilder pending) =>
         pending.Length == 0 ? completed.ToString() : completed.Length == 0 ? pending.ToString() : completed + "\n\n" + pending;
 
@@ -162,10 +177,19 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
 
     private string BuildSystemPrompt(Guid sessionId)
     {
-        var draft = store.GetDraftBySession(sessionId);
-        var draftContext = draft is null
-            ? "当前会话没有创作。普通讨论不要调用创建工具。用户要求写 Twitter 推文时用 create_draft 的 platform=twitter。"
-            : $"当前创作平台={draft.PlatformId}（{PlatformIds.ShortName(draft.PlatformId)}），revision={draft.Revision}，状态={draft.Status}，标题={draft.Content.Title}。修改前需要时调用 get_current_draft。";
+        var activeCreationId = store.GetActiveCreationId(sessionId);
+        var variants = activeCreationId is { } cid ? store.ListDraftsByCreation(cid) : [];
+        string draftContext;
+        if (variants.Count == 0)
+        {
+            draftContext = "当前会话没有创作。普通讨论不要调用创建工具。用户要求写 Twitter 推文时用 create_draft 的 platform=twitter，要求同时写多个平台时用 platforms 数组。";
+        }
+        else
+        {
+            var primaryId = store.GetPrimaryDraftId(variants[0].CreationId);
+            var lines = variants.Select(v => $"- draft_id={v.Id} 平台={v.PlatformId}({PlatformIds.ShortName(v.PlatformId)}) revision={v.Revision} 状态={v.Status}{(v.Id == primaryId ? " 主稿" : "")} 标题={v.Content.Title}");
+            draftContext = "当前作品包含以下平台版本：\n" + string.Join("\n", lines) + "\n用 update_draft 改稿时带上目标版本的 draft_id（或 platform）和最新 revision；多版本且用户未指明平台时先向用户确认。";
+        }
         return creativeSkill + "\n\n" + draftContext;
     }
 

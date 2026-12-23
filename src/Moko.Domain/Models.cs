@@ -97,9 +97,10 @@ public sealed record CreativeSessionSummary(
     DraftStatus? DraftStatus,
     string? Preview = null,
     bool IsArchived = false,
-    string? PlatformId = null)
+    string? PlatformId = null,
+    string? AggregateKind = null)
 {
-    public string Kind => DraftStatus switch
+    public string Kind => AggregateKind ?? DraftStatus switch
     {
         Domain.DraftStatus.Submitted => "已提交",
         Domain.DraftStatus.Publishing => "发布中",
@@ -144,7 +145,12 @@ public sealed record CreationDraft(
     DraftContent Content,
     DraftStatus Status,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    Guid? DerivedFromDraftId = null,
+    DraftContent? DerivedBaseSnapshot = null,
+    string? PublishedUrl = null,
+    string? PlatformContentId = null,
+    DateTimeOffset? PublishedAt = null);
 
 public sealed record DraftRevision(
     Guid Id,

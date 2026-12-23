@@ -24,6 +24,7 @@ public sealed class SqliteMokoStore : IMokoStore
         using var command = connection.CreateCommand();
         command.CommandText = Schema;
         command.ExecuteNonQuery();
+        MigrateLegacyDraftTablesIfNeeded(connection);
         EnsureColumn(connection, "creative_sessions", "archived", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn(connection, "creative_sessions", "title_customized", "INTEGER NOT NULL DEFAULT 0");
     }
@@ -49,22 +50,30 @@ public sealed class SqliteMokoStore : IMokoStore
                    s.archived,
                    d.platform_id
             FROM creative_sessions s
-            LEFT JOIN creations c ON c.session_id = s.id
-            LEFT JOIN platform_drafts d ON d.creation_id = c.id
+            LEFT JOIN creations c ON c.id = (SELECT c2.id FROM creations c2 WHERE c2.session_id = s.id ORDER BY c2.updated_at DESC, c2.rowid DESC LIMIT 1)
+            LEFT JOIN platform_drafts d ON d.id = COALESCE((SELECT d1.id FROM platform_drafts d1 WHERE d1.id = c.primary_draft_id AND d1.creation_id = c.id), (SELECT d3.id FROM platform_drafts d3 WHERE d3.creation_id = c.id ORDER BY d3.created_at, d3.rowid LIMIT 1))
             WHERE {predicate}
             ORDER BY s.updated_at DESC, s.id DESC;
             """;
-        var result = new List<CreativeSessionSummary>();
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
+        var raw = new List<(CreativeSessionSummary Summary, Guid? CreationId)>();
+        using (var reader = command.ExecuteReader())
         {
-            var preview = reader.IsDBNull(5) ? null : CleanPreview(reader.GetString(5));
-            result.Add(new CreativeSessionSummary(
-                ReadGuid(reader, 0), reader.GetString(1), Date(reader, 2),
-                reader.IsDBNull(3) ? null : ReadGuid(reader, 3),
-                reader.IsDBNull(4) ? null : Enum.Parse<DraftStatus>(reader.GetString(4), true),
-                preview, reader.GetInt32(6) != 0,
-                reader.IsDBNull(7) ? null : reader.GetString(7)));
+            while (reader.Read())
+            {
+                var preview = reader.IsDBNull(5) ? null : CleanPreview(reader.GetString(5));
+                var draftId = reader.IsDBNull(3) ? (Guid?)null : ReadGuid(reader, 3);
+                raw.Add((new CreativeSessionSummary(
+                    ReadGuid(reader, 0), reader.GetString(1), Date(reader, 2),
+                    draftId,
+                    reader.IsDBNull(4) ? null : Enum.Parse<DraftStatus>(reader.GetString(4), true),
+                    preview, reader.GetInt32(6) != 0,
+                    reader.IsDBNull(7) ? null : reader.GetString(7)), null));
+            }
+        }
+        var result = new List<CreativeSessionSummary>(raw.Count);
+        foreach (var (summary, _) in raw)
+        {
+            result.Add(summary with { AggregateKind = ComputeSessionAggregateKind(connection, summary.Id, out var aggregateStatus), DraftStatus = aggregateStatus ?? summary.DraftStatus });
         }
         return result;
     }
@@ -88,6 +97,28 @@ public sealed class SqliteMokoStore : IMokoStore
         command.Parameters.AddWithValue("$archived", archived ? 1 : 0);
         command.Parameters.AddWithValue("$id", sessionId.ToString());
         if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("对话不存在");
+    }
+
+    private static string? ComputeSessionAggregateKind(SqliteConnection connection, Guid sessionId, out DraftStatus? aggregateStatus)
+    {
+        aggregateStatus = null;
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT d.status FROM platform_drafts d
+            WHERE d.creation_id = (SELECT c.id FROM creations c WHERE c.session_id=$session ORDER BY c.updated_at DESC, c.rowid DESC LIMIT 1);
+            """;
+        command.Parameters.AddWithValue("$session", sessionId.ToString());
+        var statuses = new List<DraftStatus>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read()) statuses.Add(Enum.Parse<DraftStatus>(reader.GetString(0), true));
+        }
+        if (statuses.Count == 0) return null;
+        if (statuses.All(s => s == DraftStatus.Submitted)) { aggregateStatus = DraftStatus.Submitted; return "已提交"; }
+        if (statuses.Any(s => s == DraftStatus.Publishing)) { aggregateStatus = DraftStatus.Publishing; return "发布中"; }
+        if (statuses.Any(s => s == DraftStatus.NeedsHuman)) { aggregateStatus = DraftStatus.NeedsHuman; return "待核对"; }
+        aggregateStatus = DraftStatus.Draft;
+        return statuses.Any(s => s == DraftStatus.Submitted) ? "部分已发" : "草稿";
     }
 
     private static string? CleanPreview(string? raw)
@@ -203,7 +234,7 @@ public sealed class SqliteMokoStore : IMokoStore
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT d.id FROM platform_drafts d JOIN creations c ON c.id=d.creation_id WHERE c.session_id=$session;";
+        command.CommandText = ActiveSessionDraftSql;
         command.Parameters.AddWithValue("$session", sessionId.ToString());
         var value = command.ExecuteScalar()?.ToString();
         return value is null ? null : GetDraft(connection, null, System.Guid.Parse(value));
@@ -216,7 +247,6 @@ public sealed class SqliteMokoStore : IMokoStore
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         if (GetSession(connection, transaction, sessionId) is null) throw new InvalidOperationException("对话不存在");
-        if (GetDraftBySession(connection, transaction, sessionId) is not null) throw new InvalidOperationException("当前对话已经有创作页面");
         var now = DateTimeOffset.UtcNow;
         var creationId = Guid.NewGuid();
         var draftId = Guid.NewGuid();
@@ -225,6 +255,108 @@ public sealed class SqliteMokoStore : IMokoStore
         TouchSession(connection, transaction, sessionId, SessionTitleFor(content), now);
         transaction.Commit();
         return GetDraft(connection, null, draftId)!;
+    }
+
+    public IReadOnlyList<CreationDraft> ListDraftsByCreation(Guid creationId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT d.id FROM platform_drafts d WHERE d.creation_id=$creation ORDER BY d.created_at, d.rowid;";
+        command.Parameters.AddWithValue("$creation", creationId.ToString());
+        var ids = new List<Guid>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read()) ids.Add(ReadGuid(reader, 0));
+        }
+        return ids.Select(id => GetDraft(connection, null, id)!).ToArray();
+    }
+
+    public IReadOnlyList<CreationDraft> ListDraftsBySession(Guid sessionId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT d.id FROM platform_drafts d JOIN creations c ON c.id=d.creation_id WHERE c.session_id=$session ORDER BY c.updated_at DESC, c.rowid DESC, d.created_at, d.rowid;";
+        command.Parameters.AddWithValue("$session", sessionId.ToString());
+        var ids = new List<Guid>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read()) ids.Add(ReadGuid(reader, 0));
+        }
+        return ids.Select(id => GetDraft(connection, null, id)!).ToArray();
+    }
+
+    public Guid? GetActiveCreationId(Guid sessionId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id FROM creations WHERE session_id=$session ORDER BY updated_at DESC, rowid DESC LIMIT 1;";
+        command.Parameters.AddWithValue("$session", sessionId.ToString());
+        return command.ExecuteScalar()?.ToString() is { Length: > 0 } id ? System.Guid.Parse(id) : null;
+    }
+
+    public Guid? GetPrimaryDraftId(Guid creationId)
+    {
+        using var connection = Open();
+        return GetPrimaryDraftId(connection, null, creationId);
+    }
+
+    private static Guid? GetPrimaryDraftId(SqliteConnection connection, SqliteTransaction? transaction, Guid creationId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT COALESCE((SELECT d1.id FROM platform_drafts d1 WHERE d1.id=c.primary_draft_id AND d1.creation_id=$creation), (SELECT d2.id FROM platform_drafts d2 WHERE d2.creation_id=$creation ORDER BY d2.created_at, d2.rowid LIMIT 1)) FROM creations c WHERE c.id=$creation;";
+        command.Parameters.AddWithValue("$creation", creationId.ToString());
+        return command.ExecuteScalar()?.ToString() is { Length: > 0 } id ? System.Guid.Parse(id) : null;
+    }
+
+    public CreationDraft CreateVariant(Guid creationId, DraftContent content, string platformId, Guid? derivedFromDraftId = null, DraftContent? derivedBaseSnapshot = null)
+    {
+        if (!PlatformIds.IsAuthoringPlatform(platformId)) throw new InvalidOperationException($"不支持的平台：{platformId}");
+        content = content.Normalize();
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        var sessionId = GetCreationSessionId(connection, transaction, creationId) ?? throw new InvalidOperationException("作品不存在");
+        var existing = connection.CreateCommand();
+        existing.Transaction = transaction;
+        existing.CommandText = "SELECT 1 FROM platform_drafts WHERE creation_id=$creation AND platform_id=$platform;";
+        existing.Parameters.AddWithValue("$creation", creationId.ToString());
+        existing.Parameters.AddWithValue("$platform", platformId);
+        if (existing.ExecuteScalar() is not null) throw new InvalidOperationException($"当前作品已有{PlatformIds.ShortName(platformId)}版本");
+
+        var now = DateTimeOffset.UtcNow;
+        var draftId = Guid.NewGuid();
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at,derived_from_draft_id,derived_base_snapshot_json)
+                VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now,$derivedFrom,$derivedBase);
+                UPDATE creations SET primary_draft_id=COALESCE(primary_draft_id,$draft), updated_at=$now WHERE id=$creation;
+                """;
+            command.Parameters.AddWithValue("$draft", draftId.ToString());
+            command.Parameters.AddWithValue("$creation", creationId.ToString());
+            command.Parameters.AddWithValue("$platform", platformId);
+            command.Parameters.AddWithValue("$title", content.Title);
+            command.Parameters.AddWithValue("$body", content.Body);
+            command.Parameters.AddWithValue("$topics", Json(content.Topics));
+            command.Parameters.AddWithValue("$now", Text(now));
+            command.Parameters.AddWithValue("$derivedFrom", (object?)derivedFromDraftId?.ToString() ?? DBNull.Value);
+            command.Parameters.AddWithValue("$derivedBase", derivedBaseSnapshot is null ? DBNull.Value : Json(derivedBaseSnapshot));
+            command.ExecuteNonQuery();
+        }
+        ReplaceAssets(connection, transaction, draftId, content.AssetIds);
+        TouchSession(connection, transaction, sessionId, SessionTitleFor(content), now);
+        transaction.Commit();
+        return GetDraft(connection, null, draftId)!;
+    }
+
+    private static Guid? GetCreationSessionId(SqliteConnection connection, SqliteTransaction? transaction, Guid creationId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT session_id FROM creations WHERE id=$creation;";
+        command.Parameters.AddWithValue("$creation", creationId.ToString());
+        return command.ExecuteScalar()?.ToString() is { Length: > 0 } id ? System.Guid.Parse(id) : null;
     }
 
     public CreationDraft UpdateDraft(Guid draftId, long expectedRevision, DraftContent content, DraftChangeKind kind, string summary, bool trackHistory)
@@ -254,10 +386,13 @@ public sealed class SqliteMokoStore : IMokoStore
                 throw new RevisionConflictException(latest?.Revision ?? expectedRevision);
             }
         }
+        var isPrimary = GetPrimaryDraftId(connection, transaction, current.CreationId) == draftId;
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
-            command.CommandText = "UPDATE creations SET title=$title,body=$body,topics_json=$topics,revision=revision+1,updated_at=$now WHERE id=$creation;";
+            command.CommandText = isPrimary
+                ? "UPDATE creations SET title=$title,body=$body,topics_json=$topics,revision=revision+1,updated_at=$now WHERE id=$creation;"
+                : "UPDATE creations SET updated_at=$now WHERE id=$creation;";
             command.Parameters.AddWithValue("$title", content.Title);
             command.Parameters.AddWithValue("$body", content.Body);
             command.Parameters.AddWithValue("$topics", Json(content.Topics));
@@ -325,35 +460,42 @@ public sealed class SqliteMokoStore : IMokoStore
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         var source = GetDraft(connection, transaction, draftId) ?? throw new InvalidOperationException("创作不存在");
+        if (source.PlatformId == targetPlatformId) throw new InvalidOperationException("派生的目标平台不能与原草稿相同");
+        using (var check = connection.CreateCommand())
+        {
+            check.Transaction = transaction;
+            check.CommandText = "SELECT 1 FROM platform_drafts WHERE creation_id=$creation AND platform_id=$platform;";
+            check.Parameters.AddWithValue("$creation", source.CreationId.ToString());
+            check.Parameters.AddWithValue("$platform", targetPlatformId);
+            if (check.ExecuteScalar() is not null) throw new InvalidOperationException($"当前作品已有{PlatformIds.ShortName(targetPlatformId)}版本");
+        }
+
         var now = DateTimeOffset.UtcNow;
-        var sessionId = Guid.NewGuid();
-
-        // 派生到 Twitter 不截断正文，仅按目标上限取前 N 张图；派生到小红书无标题时从正文首行生成可编辑临时标题。
-        var maxImages = PlatformIds.MaxImages(targetPlatformId);
-        var content = new DraftContent(
-            ProvisionalTitle(source.Content),
-            source.Content.Body,
-            source.Content.Topics,
-            source.Content.AssetIds.Take(maxImages).ToArray()).Normalize();
-
-        var baseSessionTitle = SessionTitleFor(source.Content);
-        var truncatedBase = baseSessionTitle.Length <= 24 ? baseSessionTitle : baseSessionTitle[..24];
-        if (truncatedBase.Length > 0 && char.IsHighSurrogate(truncatedBase[^1])) truncatedBase = truncatedBase[..^1];
-        var sessionTitle = $"{truncatedBase}（{(targetPlatformId == PlatformIds.Twitter ? "Twitter 版" : "小红书版")}）";
+        var preparation = VariantContentPreparer.Prepare(source.Content, targetPlatformId);
+        var content = preparation.Content;
+        var newDraftId = Guid.NewGuid();
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
-            command.CommandText = "INSERT INTO creative_sessions(id,title,created_at,updated_at,title_customized) VALUES($id,$title,$now,$now,1);";
-            command.Parameters.AddWithValue("$id", sessionId.ToString());
-            command.Parameters.AddWithValue("$title", sessionTitle);
+            command.CommandText = """
+                INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at,derived_from_draft_id,derived_base_snapshot_json)
+                VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now,$derivedFrom,$derivedBase);
+                UPDATE creations SET updated_at=$now WHERE id=$creation;
+                """;
+            command.Parameters.AddWithValue("$draft", newDraftId.ToString());
+            command.Parameters.AddWithValue("$creation", source.CreationId.ToString());
+            command.Parameters.AddWithValue("$platform", targetPlatformId);
+            command.Parameters.AddWithValue("$title", content.Title);
+            command.Parameters.AddWithValue("$body", content.Body);
+            command.Parameters.AddWithValue("$topics", Json(content.Topics));
             command.Parameters.AddWithValue("$now", Text(now));
+            command.Parameters.AddWithValue("$derivedFrom", draftId.ToString());
+            command.Parameters.AddWithValue("$derivedBase", Json(source.Content));
             command.ExecuteNonQuery();
         }
-        var creationId = Guid.NewGuid();
-        var newDraftId = Guid.NewGuid();
-        InsertCreationAndDraft(connection, transaction, creationId, newDraftId, sessionId, content, now, targetPlatformId);
         ReplaceAssets(connection, transaction, newDraftId, content.AssetIds);
-        InsertRevision(connection, transaction, newDraftId, 0, 1, DraftChangeKind.Copied, $"跨平台派生为{PlatformIds.ShortName(targetPlatformId)}草稿", source.Content, content, now);
+        InsertRevision(connection, transaction, newDraftId, 0, 1, DraftChangeKind.Copied, $"跨平台派生为{PlatformIds.ShortName(targetPlatformId)}版本", source.Content, content, now);
+        TouchSession(connection, transaction, source.SessionId, "", now);
         transaction.Commit();
         return GetDraft(connection, null, newDraftId)!;
     }
@@ -650,7 +792,7 @@ public sealed class SqliteMokoStore : IMokoStore
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT d.id FROM platform_drafts d JOIN creations c ON c.id=d.creation_id WHERE c.session_id=$session;";
+        command.CommandText = ActiveSessionDraftSql;
         command.Parameters.AddWithValue("$session", sessionId.ToString());
         var id = command.ExecuteScalar()?.ToString();
         return id is null ? null : GetDraft(connection, transaction, System.Guid.Parse(id));
@@ -661,7 +803,8 @@ public sealed class SqliteMokoStore : IMokoStore
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            SELECT d.id,c.id,c.session_id,d.platform_id,c.revision,d.revision,d.title,d.body,d.tags_json,d.status,d.created_at,d.updated_at
+            SELECT d.id,c.id,c.session_id,d.platform_id,c.revision,d.revision,d.title,d.body,d.tags_json,d.status,d.created_at,d.updated_at,
+                   d.derived_from_draft_id,d.derived_base_snapshot_json,d.published_url,d.platform_content_id,d.published_at
             FROM platform_drafts d JOIN creations c ON c.id=d.creation_id WHERE d.id=$id;
             """;
         command.Parameters.AddWithValue("$id", draftId.ToString());
@@ -678,9 +821,15 @@ public sealed class SqliteMokoStore : IMokoStore
         var status = Enum.Parse<DraftStatus>(reader.GetString(9), true);
         var created = Date(reader, 10);
         var updated = Date(reader, 11);
+        var derivedFrom = reader.IsDBNull(12) ? (Guid?)null : ReadGuid(reader, 12);
+        var derivedBase = reader.IsDBNull(13) ? (DraftContent?)null : JsonSerializer.Deserialize<DraftContent>(reader.GetString(13), JsonOptions);
+        var publishedUrl = reader.IsDBNull(14) ? null : reader.GetString(14);
+        var platformContentId = reader.IsDBNull(15) ? null : reader.GetString(15);
+        var publishedAt = reader.IsDBNull(16) ? (DateTimeOffset?)null : Date(reader, 16);
         reader.Close();
         var assets = ReadAssetIds(connection, transaction, draftId);
-        return new CreationDraft(draftId, creationId, sessionId, platformId, creationRevision, revision, new DraftContent(title, body, topics, assets), status, created, updated);
+        return new CreationDraft(draftId, creationId, sessionId, platformId, creationRevision, revision, new DraftContent(title, body, topics, assets), status, created, updated,
+            derivedFrom, derivedBase, publishedUrl, platformContentId, publishedAt);
     }
 
     private static IReadOnlyList<Guid> ReadAssetIds(SqliteConnection connection, SqliteTransaction? transaction, Guid draftId)
@@ -727,8 +876,8 @@ public sealed class SqliteMokoStore : IMokoStore
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT INTO creations(id,session_id,title,body,topics_json,revision,created_at,updated_at)
-            VALUES($creation,$session,$title,$body,$topics,1,$now,$now);
+            INSERT INTO creations(id,session_id,primary_draft_id,title,body,topics_json,revision,created_at,updated_at)
+            VALUES($creation,$session,$draft,$title,$body,$topics,1,$now,$now);
             INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at)
             VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now);
             """;
@@ -891,6 +1040,105 @@ public sealed class SqliteMokoStore : IMokoStore
         JOIN creations c ON c.id=d.creation_id
         """;
 
+    private const string ActiveSessionDraftSql = """
+        SELECT d.id FROM platform_drafts d JOIN creations c ON c.id=d.creation_id
+        WHERE c.id=(SELECT c2.id FROM creations c2 WHERE c2.session_id=$session ORDER BY c2.updated_at DESC, c2.rowid DESC LIMIT 1)
+          AND d.id=COALESCE((SELECT d1.id FROM platform_drafts d1 WHERE d1.id=c.primary_draft_id AND d1.creation_id=c.id), (SELECT d3.id FROM platform_drafts d3 WHERE d3.creation_id=c.id ORDER BY d3.created_at, d3.rowid LIMIT 1))
+        LIMIT 1;
+        """;
+
+    private static void MigrateLegacyDraftTablesIfNeeded(SqliteConnection connection)
+    {
+        if (HasColumn(connection, "creations", "primary_draft_id") && HasColumn(connection, "platform_drafts", "derived_from_draft_id")
+            && !HasSingleColumnUniqueIndex(connection, "creations", "session_id") && !HasSingleColumnUniqueIndex(connection, "platform_drafts", "creation_id"))
+        {
+            return;
+        }
+
+        using (var pragma = connection.CreateCommand())
+        {
+            pragma.CommandText = "PRAGMA foreign_keys=OFF;";
+            pragma.ExecuteNonQuery();
+        }
+        try
+        {
+            using (var transaction = connection.BeginTransaction())
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = """
+                    CREATE TABLE creations_new(
+                        id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES creative_sessions(id) ON DELETE CASCADE,primary_draft_id TEXT,
+                        title TEXT NOT NULL,body TEXT NOT NULL,topics_json TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+                    CREATE TABLE platform_drafts_new(
+                        id TEXT PRIMARY KEY,creation_id TEXT NOT NULL REFERENCES creations(id) ON DELETE CASCADE,
+                        platform_id TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,tags_json TEXT NOT NULL,revision INTEGER NOT NULL,
+                        status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+                        derived_from_draft_id TEXT,derived_base_snapshot_json TEXT,published_url TEXT,platform_content_id TEXT,published_at TEXT,
+                        UNIQUE(creation_id,platform_id));
+                    INSERT INTO creations_new(id,session_id,primary_draft_id,title,body,topics_json,revision,created_at,updated_at)
+                    SELECT c.id,c.session_id,(SELECT d.id FROM platform_drafts d WHERE d.creation_id=c.id ORDER BY d.created_at,d.rowid LIMIT 1),c.title,c.body,c.topics_json,c.revision,c.created_at,c.updated_at
+                    FROM creations c;
+                    INSERT INTO platform_drafts_new(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at)
+                    SELECT id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at FROM platform_drafts;
+                    DROP TABLE platform_drafts;
+                    DROP TABLE creations;
+                    ALTER TABLE creations_new RENAME TO creations;
+                    ALTER TABLE platform_drafts_new RENAME TO platform_drafts;
+                    CREATE UNIQUE INDEX IF NOT EXISTS ux_platform_drafts_creation_platform ON platform_drafts(creation_id,platform_id);
+                    """;
+                command.ExecuteNonQuery();
+                transaction.Commit();
+            }
+        }
+        finally
+        {
+            using var pragma = connection.CreateCommand();
+            pragma.CommandText = "PRAGMA foreign_keys=ON;";
+            pragma.ExecuteNonQuery();
+        }
+        using var check = connection.CreateCommand();
+        check.CommandText = "PRAGMA foreign_key_check;";
+        using (var reader = check.ExecuteReader())
+        {
+            if (reader.Read()) throw new InvalidDataException($"多平台数据库迁移后外键校验失败：{reader.GetString(0)}");
+        }
+    }
+
+    private static bool HasColumn(SqliteConnection connection, string table, string column)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA table_info({table});";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    private static bool HasSingleColumnUniqueIndex(SqliteConnection connection, string table, string column)
+    {
+        var indexes = new List<(string Name, bool Unique)>();
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = $"PRAGMA index_list({table});";
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) indexes.Add((reader.GetString(1), reader.GetInt32(2) != 0));
+        }
+        foreach (var (name, unique) in indexes)
+        {
+            if (!unique) continue;
+            using var info = connection.CreateCommand();
+            info.CommandText = $"PRAGMA index_info({name});";
+            using var reader = info.ExecuteReader();
+            var columns = new List<string>();
+            while (reader.Read()) columns.Add(reader.GetString(2));
+            if (columns.Count == 1 && string.Equals(columns[0], column, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
     private const string Schema = """
         CREATE TABLE IF NOT EXISTS creative_sessions(
             id TEXT PRIMARY KEY,title TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
@@ -899,12 +1147,14 @@ public sealed class SqliteMokoStore : IMokoStore
             sequence INTEGER NOT NULL,role TEXT NOT NULL,content TEXT NOT NULL,content_json TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,
             UNIQUE(session_id,sequence));
         CREATE TABLE IF NOT EXISTS creations(
-            id TEXT PRIMARY KEY,session_id TEXT NOT NULL UNIQUE REFERENCES creative_sessions(id) ON DELETE CASCADE,
+            id TEXT PRIMARY KEY,session_id TEXT NOT NULL REFERENCES creative_sessions(id) ON DELETE CASCADE,primary_draft_id TEXT,
             title TEXT NOT NULL,body TEXT NOT NULL,topics_json TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS platform_drafts(
-            id TEXT PRIMARY KEY,creation_id TEXT NOT NULL UNIQUE REFERENCES creations(id) ON DELETE CASCADE,
+            id TEXT PRIMARY KEY,creation_id TEXT NOT NULL REFERENCES creations(id) ON DELETE CASCADE,
             platform_id TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,tags_json TEXT NOT NULL,revision INTEGER NOT NULL,
-            status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
+            status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+            derived_from_draft_id TEXT,derived_base_snapshot_json TEXT,published_url TEXT,platform_content_id TEXT,published_at TEXT,
+            UNIQUE(creation_id,platform_id));
         CREATE TABLE IF NOT EXISTS assets(
             id TEXT PRIMARY KEY,path TEXT NOT NULL,original_name TEXT NOT NULL,media_type TEXT NOT NULL,byte_length INTEGER NOT NULL,created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS draft_assets(
@@ -928,5 +1178,6 @@ public sealed class SqliteMokoStore : IMokoStore
         CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id,sequence);
         CREATE INDEX IF NOT EXISTS idx_confirmations_draft ON publish_confirmations(draft_id,status);
         CREATE INDEX IF NOT EXISTS idx_tasks_created ON publish_tasks(created_at DESC);
+        CREATE UNIQUE INDEX IF NOT EXISTS ux_platform_drafts_creation_platform ON platform_drafts(creation_id,platform_id);
         """;
 }

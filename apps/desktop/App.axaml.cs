@@ -40,7 +40,8 @@ public partial class App : Avalonia.Application
             var creations = new CreationService(store, assets);
             var secrets = new KeychainSecretStore();
             var model = new KeychainClaudeChatModel(secrets, new HttpClient());
-            var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load());
+            var platforms = PlatformCatalog.Shared;
+            var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load(), platforms);
 
             IObservationTransport transport;
             try
@@ -55,7 +56,6 @@ public partial class App : Avalonia.Application
             var input = new MacInputController();
             var executor = new BrowserExecutor(transport, input);
             var runner = new SerialRunner();
-            var platforms = PlatformCatalog.Shared;
             var taskRunner = new PublishTaskRunner(store, runner, executor, platforms.Adapters);
             _publish = new PublishService(store, taskRunner);
             _publish.SetPreflight(new BrowserPublishTargetPreflight(transport, input, platforms));

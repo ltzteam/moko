@@ -19,6 +19,11 @@ public interface IMokoStore
     DraftRevision? GetLatestTrackedRevision(Guid draftId);
     CreationDraft CopyDraft(Guid draftId);
     CreationDraft DeriveDraft(Guid draftId, string targetPlatformId);
+    IReadOnlyList<CreationDraft> ListDraftsByCreation(Guid creationId);
+    IReadOnlyList<CreationDraft> ListDraftsBySession(Guid sessionId);
+    Guid? GetActiveCreationId(Guid sessionId);
+    Guid? GetPrimaryDraftId(Guid creationId);
+    CreationDraft CreateVariant(Guid creationId, DraftContent content, string platformId, Guid? derivedFromDraftId = null, DraftContent? derivedBaseSnapshot = null);
     void SetDraftStatus(Guid draftId, DraftStatus status);
 
     LocalAsset RegisterAsset(string path, string originalName, string mediaType, long byteLength);

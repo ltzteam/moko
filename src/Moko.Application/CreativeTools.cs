@@ -1,24 +1,29 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Moko.Domain;
+using Moko.Publishing;
 
 namespace Moko.Application;
 
-public sealed class CreativeTools(IMokoStore store, CreationService creations, Guid sessionId, IReadOnlySet<Guid> allowedAssetIds)
+public sealed class CreativeTools(IMokoStore store, CreationService creations, Guid sessionId, IReadOnlySet<Guid> allowedAssetIds, PlatformRegistry? platforms = null)
 {
     public static IReadOnlyList<ModelToolDefinition> Definitions { get; } =
     [
-        new("create_draft", "当用户明确要求形成一篇可编辑的小红书或 Twitter 创作时创建作品。普通讨论、选题或建议不要调用。用户提到 Twitter、X、推文、发推时使用 platform=twitter。", ObjectSchema(new JsonObject
+        new("create_draft", "当用户明确要求形成可编辑的小红书或 Twitter 创作时创建作品或平台版本。普通讨论不要调用。用户要求多平台或两个平台版本时用 platforms 一次创建多个版本；默认在当前作品补齐缺失平台版本而不覆盖已有版本；用户明确要求另写一篇作品时传 new_creation=true。", ObjectSchema(new JsonObject
         {
-            ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("xiaohongshu", "twitter"), ["description"] = "目标平台，默认 xiaohongshu" },
+            ["platform"] = PlatformSchema("单平台目标，默认 xiaohongshu；与 platforms 二选一"),
+            ["platforms"] = PlatformArraySchema("一次创建/补齐多个平台版本，如 [\"xiaohongshu\",\"twitter\"]"),
+            ["new_creation"] = new JsonObject { ["type"] = "boolean", ["description"] = "true 时新建独立作品（新 Creation），不复用会话当前作品；默认 false" },
             ["title"] = StringSchema("笔记标题；Twitter 帖子可留空"),
             ["body"] = StringSchema("笔记正文或推文正文（推文无需手写 # 话题，放在 topics）"),
             ["topics"] = ArraySchema("结构化话题/标签，不带 #"),
             ["asset_ids"] = ArraySchema("用户已提供且允许用于作品的图片 ID"),
         }, ["title", "body"])),
-        new("get_current_draft", "读取当前会话最新创作、revision 和图片顺序。", ObjectSchema([], [])),
-        new("update_draft", "按用户明确修改要求直接更新当前创作。必须携带最新 revision；建议类回复不要调用。", ObjectSchema(new JsonObject
+        new("get_current_draft", "读取当前会话活动作品的各平台版本（variants）、当前主稿与 revision。", ObjectSchema([], [])),
+        new("update_draft", "按用户明确修改要求直接更新指定平台版本。当前作品有多个平台版本时必须传 draft_id 或 platform 指明修改对象；必须携带最新 revision。", ObjectSchema(new JsonObject
         {
+            ["draft_id"] = StringSchema("目标版本草稿 ID（与 platform 二选一）"),
+            ["platform"] = PlatformSchema("目标版本所属平台（与 draft_id 二选一）"),
             ["expected_revision"] = new JsonObject { ["type"] = "integer" },
             ["title"] = StringSchema("修改后的完整标题"),
             ["body"] = StringSchema("修改后的完整正文"),
@@ -26,16 +31,23 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             ["asset_ids"] = ArraySchema("修改后的完整图片 ID 顺序"),
             ["change_summary"] = StringSchema("本次修改摘要"),
         }, ["expected_revision", "title", "body", "topics", "asset_ids"])),
-        new("set_draft_assets", "调整当前创作的已授权图片及顺序，首图为封面。", ObjectSchema(new JsonObject
+        new("set_draft_assets", "调整指定平台版本的已授权图片及顺序，首图为封面。", ObjectSchema(new JsonObject
         {
+            ["draft_id"] = StringSchema("目标版本草稿 ID（可选）"),
+            ["platform"] = PlatformSchema("目标版本平台（可选）"),
             ["expected_revision"] = new JsonObject { ["type"] = "integer" },
             ["asset_ids"] = ArraySchema("完整图片 ID 顺序"),
         }, ["expected_revision", "asset_ids"])),
-        new("prepare_publish", "用户明确要求发布时创建发布核对卡。此工具只准备确认，不会也不能提交发布。", ObjectSchema(new JsonObject
+        new("prepare_publish", "用户明确要求发布时为目标平台版本创建发布核对卡。此工具只准备确认，不会也不能提交发布。", ObjectSchema(new JsonObject
         {
+            ["draft_id"] = StringSchema("目标版本草稿 ID（可选，多版本时建议指定）"),
+            ["platform"] = PlatformSchema("目标版本平台（可选，多版本时建议指定）"),
             ["expected_revision"] = new JsonObject { ["type"] = "integer" },
         }, ["expected_revision"])),
     ];
+
+    private static JsonObject PlatformSchema(string description) => new() { ["type"] = "string", ["enum"] = new JsonArray("xiaohongshu", "twitter"), ["description"] = description };
+    private static JsonObject PlatformArraySchema(string description) => new() { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("xiaohongshu", "twitter") }, ["description"] = description };
 
     public Task<string> ExecuteAsync(ModelToolCall call, CancellationToken cancellationToken)
     {
@@ -65,54 +77,205 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
 
     private string Create(JsonObject input)
     {
-        var platform = input["platform"]?.GetValue<string>() is { Length: > 0 } value ? value : PlatformIds.Xiaohongshu;
-        var content = new DraftContent(
+        var requested = new List<string>();
+        if (input["platforms"] is JsonArray arr && arr.Count > 0)
+        {
+            foreach (var node in arr)
+            {
+                var p = node?.GetValue<string>() ?? "";
+                if (!PlatformIds.IsAuthoringPlatform(p)) throw new InvalidOperationException($"不支持的平台：{p}");
+                if (!requested.Contains(p)) requested.Add(p);
+            }
+        }
+        else
+        {
+            var p = input["platform"]?.GetValue<string>() is { Length: > 0 } value ? value : PlatformIds.Xiaohongshu;
+            if (!PlatformIds.IsAuthoringPlatform(p)) throw new InvalidOperationException($"不支持的平台：{p}");
+            requested.Add(p);
+        }
+
+        var baseContent = new DraftContent(
             RequiredString(input, "title"), RequiredString(input, "body"),
-            Strings(input, "topics"), Assets(input, allowedAssetIds));
-        var draft = creations.Create(sessionId, content, platform);
-        return JsonSerializer.Serialize(new { ok = true, draft_id = draft.Id, platform_id = draft.PlatformId, revision = draft.Revision, content = draft.Content });
+            Strings(input, "topics"), Assets(input, allowedAssetIds)).Normalize();
+        if (string.IsNullOrWhiteSpace(baseContent.Title) && string.IsNullOrWhiteSpace(baseContent.Body))
+            throw new InvalidOperationException("标题和正文不能同时为空");
+
+        var newCreation = input["new_creation"]?.GetValue<bool>() ?? false;
+        var result = new List<(CreationDraft Draft, bool Created)>();
+
+        Guid creationId;
+        if (newCreation || store.GetActiveCreationId(sessionId) is not { } activeId)
+        {
+            var first = store.CreateDraft(sessionId, baseContent, requested[0]);
+            creationId = first.CreationId;
+            result.Add((first, true));
+        }
+        else
+        {
+            creationId = activeId;
+        }
+
+        var existingByPlatform = store.ListDraftsByCreation(creationId).ToDictionary(d => d.PlatformId);
+        var referenceVariant = store.GetDraft(store.GetPrimaryDraftId(creationId) ?? result[0].Draft.Id) ?? result[0].Draft;
+
+        foreach (var platform in requested)
+        {
+            if (existingByPlatform.TryGetValue(platform, out var existing))
+            {
+                if (!result.Any(item => item.Draft.Id == existing.Id)) result.Add((existing, false));
+                continue;
+            }
+            var preparation = VariantContentPreparer.Prepare(baseContent, platform);
+            var created = store.CreateVariant(creationId, preparation.Content, platform, referenceVariant.Id, referenceVariant.Content);
+            existingByPlatform[platform] = created;
+            result.Add((created, true));
+        }
+
+        var primaryId = store.GetPrimaryDraftId(creationId) ?? result[0].Draft.Id;
+        var primary = result.Select(item => item.Draft).FirstOrDefault(d => d.Id == primaryId) ?? store.GetDraft(primaryId)!;
+        return JsonSerializer.Serialize(new
+        {
+            ok = true,
+            creation_id = creationId,
+            draft_id = primary.Id,
+            platform_id = primary.PlatformId,
+            revision = primary.Revision,
+            content = primary.Content,
+            drafts = result.Select(item => new
+            {
+                draft_id = item.Draft.Id,
+                platform_id = item.Draft.PlatformId,
+                revision = item.Draft.Revision,
+                created = item.Created,
+                content = item.Draft.Content,
+                validation_issues = ValidationMessages(item.Draft),
+            }).ToArray(),
+        });
+    }
+
+    private string[] ValidationMessages(CreationDraft draft)
+    {
+        if (platforms is null) return [];
+        var paths = store.GetAssets(draft.Content.AssetIds).Select(asset => asset.Path).ToArray();
+        return new DraftValidator(platforms.Adapters).Validate(draft.PlatformId, draft.Content, paths, draft.CreationRevision, draft.Revision)
+            .Select(issue => issue.Message).Distinct().ToArray();
     }
 
     private string Current()
     {
-        var draft = store.GetDraftBySession(sessionId);
-        return draft is null
-            ? JsonSerializer.Serialize(new { ok = true, draft = (object?)null })
-            : JsonSerializer.Serialize(new { ok = true, draft_id = draft.Id, platform_id = draft.PlatformId, revision = draft.Revision, status = draft.Status, content = draft.Content });
+        var activeCreationId = store.GetActiveCreationId(sessionId);
+        var variants = activeCreationId is { } cid ? store.ListDraftsByCreation(cid) : [];
+        if (variants.Count == 0)
+        {
+            return JsonSerializer.Serialize(new { ok = true, draft = (object?)null, variants = Array.Empty<object>() });
+        }
+        var primaryId = store.GetPrimaryDraftId(variants[0].CreationId);
+        var primary = variants.FirstOrDefault(v => v.Id == primaryId) ?? variants[0];
+        return JsonSerializer.Serialize(new
+        {
+            ok = true,
+            draft_id = primary.Id,
+            creation_id = primary.CreationId,
+            platform_id = primary.PlatformId,
+            revision = primary.Revision,
+            status = primary.Status,
+            content = primary.Content,
+            variants = variants.Select(v => new
+            {
+                draft_id = v.Id,
+                platform_id = v.PlatformId,
+                revision = v.Revision,
+                status = v.Status,
+                is_primary = v.Id == primaryId,
+                content = v.Content,
+            }).ToArray(),
+        });
     }
 
     private string Update(JsonObject input)
     {
-        var current = store.GetDraftBySession(sessionId) ?? throw new InvalidOperationException("当前会话还没有创作");
+        var (target, ambiguous) = ResolveTarget(input);
+        if (ambiguous is not null) return ambiguous;
         var content = new DraftContent(
             RequiredString(input, "title"), RequiredString(input, "body"),
-            Strings(input, "topics"), Assets(input, allowedAssetIds.Concat(current.Content.AssetIds).ToHashSet()));
+            Strings(input, "topics"), Assets(input, allowedAssetIds.Concat(target.Content.AssetIds).ToHashSet()));
         var summary = input["change_summary"]?.GetValue<string>() ?? "AI 修改创作";
-        var draft = creations.UpdateByAi(current.Id, Revision(input), content, summary);
-        return JsonSerializer.Serialize(new { ok = true, draft_id = draft.Id, platform_id = draft.PlatformId, revision = draft.Revision, content = draft.Content });
+        var draft = creations.UpdateByAi(target.Id, Revision(input), content, summary);
+        return JsonSerializer.Serialize(new
+        {
+            ok = true,
+            draft_id = draft.Id,
+            creation_id = draft.CreationId,
+            platform_id = draft.PlatformId,
+            revision = draft.Revision,
+            content = draft.Content,
+            validation_issues = ValidationMessages(draft),
+        });
     }
 
     private string SetAssets(JsonObject input)
     {
-        var current = store.GetDraftBySession(sessionId) ?? throw new InvalidOperationException("当前会话还没有创作");
+        var (current, ambiguous) = ResolveTarget(input);
+        if (ambiguous is not null) return ambiguous;
         var content = current.Content with { AssetIds = Assets(input, allowedAssetIds.Concat(current.Content.AssetIds).ToHashSet()) };
         var draft = creations.UpdateByAi(current.Id, Revision(input), content, "AI 调整图片顺序");
-        return JsonSerializer.Serialize(new { ok = true, draft_id = draft.Id, revision = draft.Revision, asset_ids = draft.Content.AssetIds });
+        return JsonSerializer.Serialize(new { ok = true, draft_id = draft.Id, platform_id = draft.PlatformId, revision = draft.Revision, asset_ids = draft.Content.AssetIds });
     }
 
     private string Prepare(JsonObject input)
     {
-        var draft = store.GetDraftBySession(sessionId) ?? throw new InvalidOperationException("当前会话还没有创作");
+        var (draft, ambiguous) = ResolveTarget(input);
+        if (ambiguous is not null) return ambiguous;
         var confirmation = store.PreparePublish(draft.Id, Revision(input));
         return JsonSerializer.Serialize(new
         {
             ok = true,
             confirmation_id = confirmation.Id,
+            draft_id = draft.Id,
+            platform_id = draft.PlatformId,
             revision = confirmation.DraftRevision,
             title = confirmation.Snapshot.Title,
             image_count = confirmation.Snapshot.AssetIds.Count,
             requires_user_confirmation = true,
         });
+    }
+
+    private (CreationDraft Target, string? AmbiguousJson) ResolveTarget(JsonObject input)
+    {
+        if (input["draft_id"]?.GetValue<string>() is { Length: > 0 } idText)
+        {
+            if (!Guid.TryParse(idText, out var id)) throw new InvalidOperationException("draft_id 格式无效");
+            var target = store.GetDraft(id) ?? throw new InvalidOperationException("指定草稿不存在");
+            if (target.SessionId != sessionId) throw new InvalidOperationException("指定草稿不属于当前会话");
+            return (target, null);
+        }
+
+        var activeCreationId = store.GetActiveCreationId(sessionId);
+        var creationVariants = activeCreationId is { } cid ? store.ListDraftsByCreation(cid) : [];
+
+        if (input["platform"]?.GetValue<string>() is { Length: > 0 } platform)
+        {
+            var match = creationVariants.FirstOrDefault(v => v.PlatformId == platform)
+                ?? store.ListDraftsBySession(sessionId).FirstOrDefault(v => v.PlatformId == platform)
+                ?? throw new InvalidOperationException($"当前会话还没有{PlatformIds.ShortName(platform)}版本");
+            return (match, null);
+        }
+
+        if (creationVariants.Count == 1) return (creationVariants[0], null);
+        if (creationVariants.Count == 0)
+        {
+            var fallback = store.GetDraftBySession(sessionId) ?? throw new InvalidOperationException("当前会话还没有创作");
+            return (fallback, null);
+        }
+
+        var ambiguous = JsonSerializer.Serialize(new
+        {
+            ok = false,
+            error = "ambiguous_draft_target",
+            message = "当前作品有多个平台版本，请指定 draft_id 或 platform 后再修改，或先向用户确认要改哪一个平台。",
+            candidates = creationVariants.Select(v => new { draft_id = v.Id, platform = v.PlatformId, platform_name = PlatformIds.ShortName(v.PlatformId), revision = v.Revision, status = v.Status }).ToArray(),
+        });
+        return (creationVariants[0], ambiguous);
     }
 
     private static long Revision(JsonObject input) => long.TryParse(input["expected_revision"]?.ToJsonString(), out var revision) ? revision : throw new InvalidOperationException("缺少 expected_revision");

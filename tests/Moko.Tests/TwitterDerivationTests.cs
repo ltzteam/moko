@@ -11,7 +11,7 @@ namespace Moko.Tests;
 public sealed class TwitterDerivationTests
 {
     [Fact]
-    public void Store_derives_xiaohongshu_to_twitter_in_new_session_and_preserves_source()
+    public void Store_derives_xiaohongshu_to_twitter_in_same_creation_and_preserves_source()
     {
         using var fixture = new TestStore();
         var imageIds = new List<Guid>();
@@ -24,9 +24,11 @@ public sealed class TwitterDerivationTests
         var session = fixture.Store.CreateSession("原小红书创作");
         var source = fixture.Store.CreateDraft(session.Id, new DraftContent("原标题", "原笔记正文", ["分享"], imageIds), PlatformIds.Xiaohongshu);
 
+        var sessionTitleBefore = fixture.Store.GetSession(session.Id)!.Title;
         var derived = fixture.Store.DeriveDraft(source.Id, PlatformIds.Twitter);
 
-        Assert.NotEqual(source.SessionId, derived.SessionId);
+        Assert.Equal(source.SessionId, derived.SessionId);
+        Assert.Equal(source.CreationId, derived.CreationId);
         Assert.Equal(PlatformIds.Twitter, derived.PlatformId);
         Assert.Equal(DraftStatus.Draft, derived.Status);
         Assert.Equal(source.Content.Body, derived.Content.Body);
@@ -42,7 +44,7 @@ public sealed class TwitterDerivationTests
         var reopened = fixture.Reopen().GetDraft(derived.Id)!;
         Assert.Equal(PlatformIds.Twitter, reopened.PlatformId);
         Assert.Equal(4, reopened.Content.AssetIds.Count);
-        Assert.EndsWith("（Twitter 版）", fixture.Store.GetSession(derived.SessionId)!.Title, StringComparison.Ordinal);
+        Assert.Equal(sessionTitleBefore, fixture.Store.GetSession(derived.SessionId)!.Title);
         Assert.Equal(DraftChangeKind.Copied, fixture.Store.GetLatestTrackedRevision(derived.Id)!.Kind);
     }
 
@@ -53,12 +55,13 @@ public sealed class TwitterDerivationTests
         var session = fixture.Store.CreateSession("推文会话");
         var source = fixture.Store.CreateDraft(session.Id, new DraftContent("", "第一条推文的第一句话，作为笔记临时标题。", ["Moko"], []), PlatformIds.Twitter);
 
+        var sessionTitleBefore = fixture.Store.GetSession(session.Id)!.Title;
         var derived = fixture.Store.DeriveDraft(source.Id, PlatformIds.Xiaohongshu);
 
         Assert.Equal(PlatformIds.Xiaohongshu, derived.PlatformId);
         Assert.False(string.IsNullOrWhiteSpace(derived.Content.Title));
         Assert.Equal(source.Content.Body, derived.Content.Body);
-        Assert.EndsWith("（小红书版）", fixture.Store.GetSession(derived.SessionId)!.Title, StringComparison.Ordinal);
+        Assert.Equal(sessionTitleBefore, fixture.Store.GetSession(derived.SessionId)!.Title);
         Assert.Throws<InvalidOperationException>(() => fixture.Store.DeriveDraft(source.Id, "not-a-platform"));
     }
 
@@ -116,7 +119,8 @@ public sealed class TwitterDerivationWorkspaceTests
             await workspace.DeriveToTwitterCommand.ExecuteAsync(null);
 
             Assert.True(workspace.IsTwitterDraft);
-            Assert.NotEqual(source.SessionId, workspace.CurrentSessionId);
+            Assert.Equal(source.SessionId, workspace.CurrentSessionId);
+            Assert.Equal(source.CreationId, workspace.CurrentCreationId);
             Assert.True(workspace.ShowDeriveToXiaohongshu);
             Assert.False(workspace.ShowDeriveToTwitter);
             Assert.Equal(4, workspace.Assets.Count);

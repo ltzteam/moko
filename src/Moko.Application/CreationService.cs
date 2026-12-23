@@ -9,8 +9,28 @@ public interface IAssetStorage
 
 public sealed class CreationService(IMokoStore store, IAssetStorage assets)
 {
-    public CreationDraft CreateBlank(Guid sessionId, string platformId = PlatformIds.Xiaohongshu) =>
-        store.GetDraftBySession(sessionId) ?? store.CreateDraft(sessionId, DraftContent.Empty, platformId);
+    public CreationDraft CreateBlank(Guid sessionId, string platformId = PlatformIds.Xiaohongshu)
+    {
+        if (store.GetActiveCreationId(sessionId) is { } creationId)
+        {
+            var existing = store.ListDraftsByCreation(creationId).FirstOrDefault(d => d.PlatformId == platformId);
+            if (existing is not null) return existing;
+            return store.CreateVariant(creationId, DraftContent.Empty, platformId);
+        }
+        return store.CreateDraft(sessionId, DraftContent.Empty, platformId);
+    }
+
+    public IReadOnlyList<CreationDraft> CreateBlankVariants(Guid sessionId, IReadOnlyList<string> platformIds)
+    {
+        var platforms = platformIds.Where(PlatformIds.IsAuthoringPlatform).Distinct().ToArray();
+        if (platforms.Length == 0) throw new InvalidOperationException("请至少选择一个创作平台");
+        var result = new List<CreationDraft> { store.CreateDraft(sessionId, DraftContent.Empty, platforms[0]) };
+        for (var i = 1; i < platforms.Length; i++)
+        {
+            result.Add(store.CreateVariant(result[0].CreationId, DraftContent.Empty, platforms[i]));
+        }
+        return result;
+    }
 
     public CreationDraft Create(Guid sessionId, DraftContent content, string platformId = PlatformIds.Xiaohongshu)
     {
@@ -61,15 +81,19 @@ public sealed class CreationService(IMokoStore store, IAssetStorage assets)
 
     public CreationDraft Copy(Guid draftId) => store.CopyDraft(draftId);
 
-    public DraftDerivation Derive(Guid draftId, string targetPlatformId)
+    public DraftDerivation Derive(Guid draftId, string targetPlatformId) => DeriveVariant(draftId, targetPlatformId);
+
+    public DraftDerivation DeriveVariant(Guid draftId, string targetPlatformId)
     {
         if (!PlatformIds.IsAuthoringPlatform(targetPlatformId)) throw new InvalidOperationException($"不支持的平台：{targetPlatformId}");
         var source = store.GetDraft(draftId) ?? throw new InvalidOperationException("创作不存在");
         if (source.PlatformId == targetPlatformId) throw new InvalidOperationException("派生的目标平台不能与原草稿相同");
+        if (store.ListDraftsByCreation(source.CreationId).Any(d => d.PlatformId == targetPlatformId))
+            throw new InvalidOperationException($"当前作品已有{PlatformIds.ShortName(targetPlatformId)}版本");
         var derived = store.DeriveDraft(draftId, targetPlatformId);
-        var dropped = Math.Max(0, source.Content.AssetIds.Count - derived.Content.AssetIds.Count);
-        return new DraftDerivation(derived, dropped);
+        var dropped = source.Content.AssetIds.Skip(PlatformIds.MaxImages(targetPlatformId)).ToArray();
+        return new DraftDerivation(derived, dropped.Length, dropped);
     }
 }
 
-public sealed record DraftDerivation(CreationDraft Draft, int DroppedImageCount);
+public sealed record DraftDerivation(CreationDraft Draft, int DroppedImageCount, IReadOnlyList<Guid>? DroppedAssetIds = null);
