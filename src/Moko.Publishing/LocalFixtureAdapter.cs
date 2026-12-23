@@ -6,6 +6,12 @@ public sealed class LocalFixtureAdapter : IPlatformAdapter
 {
     public PlatformDescriptor Descriptor { get; } = new("local-fixture", "Local fixture", "1.0.0-dotnet", NativeFrames.ProtocolVersion, ["image_text", "fixture"]);
 
+    public PlatformCapability Capability => PlatformCapability.DefaultFor(Descriptor) with
+    {
+        ShortName = "本地测试",
+        MaxMediaCount = 1,
+    };
+
     public IReadOnlyList<ValidationIssue> Validate(PublishDraft draft)
     {
         var issues = new List<ValidationIssue>();

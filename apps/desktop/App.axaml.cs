@@ -9,8 +9,6 @@ using Moko.Domain;
 using Moko.Infrastructure;
 using Moko.MacOS;
 using Moko.Publishing;
-using Moko.Publishing.Twitter;
-using Moko.Publishing.Xiaohongshu;
 
 namespace Moko.Desktop;
 
@@ -57,18 +55,13 @@ public partial class App : Avalonia.Application
             var input = new MacInputController();
             var executor = new BrowserExecutor(transport, input);
             var runner = new SerialRunner();
-            var adapters = new Dictionary<string, IPlatformAdapter>
-            {
-                [PlatformIds.Xiaohongshu] = new XiaohongshuAdapter(),
-                [PlatformIds.Twitter] = new TwitterAdapter(),
-                [PlatformIds.LocalFixture] = new LocalFixtureAdapter(),
-            };
-            var taskRunner = new PublishTaskRunner(store, runner, executor, adapters);
+            var platforms = PlatformCatalog.Shared;
+            var taskRunner = new PublishTaskRunner(store, runner, executor, platforms.Adapters);
             _publish = new PublishService(store, taskRunner);
-            _publish.SetPreflight(new BrowserPublishTargetPreflight(transport, input));
+            _publish.SetPreflight(new BrowserPublishTargetPreflight(transport, input, platforms));
 
             var interactions = new AvaloniaUserInteractions(window);
-            _workspace = new CreativeWorkspaceViewModel(store, creations, assets, agent, _publish, interactions);
+            _workspace = new CreativeWorkspaceViewModel(store, creations, assets, agent, _publish, interactions, platforms: platforms);
             _main = new MainViewModel(
                 _workspace,
                 new PublishHistoryViewModel(store, _publish, interactions),

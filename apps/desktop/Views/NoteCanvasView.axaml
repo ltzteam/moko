@@ -38,19 +38,30 @@
     <ScrollViewer x:Name="EditScrollViewer" Grid.Row="2" IsVisible="{Binding ShowEdit}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" >
       <StackPanel Spacing="18" Margin="0,0,14,0" HorizontalAlignment="Stretch">
         <StackPanel Spacing="8" IsVisible="{Binding ShowTitleField}">
-          <TextBlock Text="标题" Classes="h3" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="标题" Classes="h3" />
+            <TextBlock Grid.Column="1" Text="{Binding TitleLengthHint}" FontSize="12" Foreground="{DynamicResource SecondaryBrush}" IsVisible="{Binding ShowTitleLengthHint}" />
+          </Grid>
           <TextBox x:Name="TitleEditor" Text="{Binding EditorTitle}" IsReadOnly="{Binding !IsEditorEditable}" FontSize="16" />
         </StackPanel>
         <StackPanel Spacing="8">
           <TextBlock Text="正文" Classes="h3" />
           <TextBox x:Name="BodyEditor" Text="{Binding EditorBody}" AcceptsReturn="True" MinHeight="120" ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" TextWrapping="Wrap" IsReadOnly="{Binding !IsEditorEditable}" LineHeight="25" />
-          <TextBlock Text="{Binding ContentLengthHint}" Classes="char-count" Classes.over-limit="{Binding ContentLengthIsError}" IsVisible="{Binding IsTwitterDraft}" />
+          <TextBlock x:Name="BodyLengthCounter" Text="{Binding ContentLengthHint}" Classes="char-count" Classes.over-limit="{Binding ContentLengthIsError}" IsVisible="{Binding ShowContentLengthHint}" />
         </StackPanel>
         <StackPanel Spacing="8">
           <TextBlock Text="话题" Classes="h3" />
           <TextBox x:Name="TopicsEditor" Text="{Binding EditorTopics}" Watermark="用逗号分隔，不需要 #" IsReadOnly="{Binding !IsEditorEditable}" />
+          <TextBlock Text="{Binding TopicsCountHint}" Classes="secondary" IsVisible="{Binding ShowTopicsCountHint}" />
           <TextBlock Text="{Binding TopicsHintText}" Classes="secondary" TextWrapping="Wrap" />
         </StackPanel>
+        <ItemsControl x:Name="LiveValidationItems" ItemsSource="{Binding LiveValidationIssues}" IsVisible="{Binding HasLiveValidationIssues}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding}" FontSize="12" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap" Margin="0,0,0,3" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
         <StackPanel Spacing="12">
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">

@@ -19,34 +19,63 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter, IPlatformTargetReader
         NativeFrames.ProtocolVersion,
         ["image_text", "ordered_upload", "readback", "human_takeover"]);
 
+    public PlatformCapability Capability { get; } = new(
+        "xiaohongshu",
+        "小红书图文",
+        "小红书",
+        true,
+        SupportsTitle: true,
+        TitleRequired: true,
+        MaxTitleUtf16Length: 20,
+        MaxBodyWithTopicsLength: 1000,
+        MaxTopicCount: 10,
+        UsesWeightedBodyLength: false,
+        MaxWeightedBodyLength: null,
+        MinMediaCount: 1,
+        MaxMediaCount: 18,
+        MaxMediaBytes: 10L * 1024 * 1024,
+        [".jpg", ".jpeg", ".png", ".webp"],
+        MeasureXiaohongshuBodyLength);
+
+    private static int MeasureXiaohongshuBodyLength(string body, IReadOnlyList<string> tags)
+    {
+        var length = body.Length;
+        foreach (var raw in tags)
+        {
+            var tag = raw.Trim().TrimStart('#').Trim();
+            length += $" #{tag}".Length;
+        }
+        return length;
+    }
+
     public IReadOnlyList<ValidationIssue> Validate(PublishDraft draft)
     {
+        var cap = Capability;
         var issues = new List<ValidationIssue>();
         var title = draft.Title?.Trim() ?? "";
         if (title.Length == 0) issues.Add(Issue("title_required", "标题不能为空", "title"));
-        else if (title.Length > 20) issues.Add(Issue("title_too_long", "标题最多 20 个 UTF-16 码元", "title"));
-        if (draft.Tags.Count > 10) issues.Add(Issue("too_many_topics", "话题最多 10 个", "tags"));
-        var length = draft.Body.Length;
+        else if (cap.MaxTitleUtf16Length is { } maxTitle && title.Length > maxTitle) issues.Add(Issue("title_too_long", $"标题最多 {maxTitle} 个 UTF-16 码元", "title"));
+        if (cap.MaxTopicCount is { } maxTopics && draft.Tags.Count > maxTopics) issues.Add(Issue("too_many_topics", $"话题最多 {maxTopics} 个", "tags"));
+        var length = cap.MeasureBodyLength(draft.Body, draft.Tags);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var raw in draft.Tags)
         {
             var tag = raw.Trim().TrimStart('#').Trim();
             if (tag.Length == 0 || tag.IndexOfAny(['\r', '\n']) >= 0 || !seen.Add(tag)) issues.Add(Issue("topic_invalid", "话题不能为空、重复或包含换行", "tags"));
-            length += $" #{tag}".Length;
         }
-        if (string.IsNullOrWhiteSpace(draft.Body) || length > 1000) issues.Add(Issue("content_length_invalid", "正文及话题合计需在 1-1000 字以内", "body"));
-        if (draft.AssetIds.Count is < 1 or > 18) issues.Add(Issue("image_count_invalid", "图片需要 1-18 张", "asset_ids"));
+        if (string.IsNullOrWhiteSpace(draft.Body) || (cap.MaxBodyWithTopicsLength is { } maxBody && length > maxBody)) issues.Add(Issue("content_length_invalid", $"正文及话题合计需在 1-{cap.MaxBodyWithTopicsLength} 字以内", "body"));
+        if (draft.AssetIds.Count < cap.MinMediaCount || draft.AssetIds.Count > cap.MaxMediaCount) issues.Add(Issue("image_count_invalid", $"图片需要 {cap.MinMediaCount}-{cap.MaxMediaCount} 张", "asset_ids"));
         foreach (var path in draft.AssetIds)
         {
             var extension = Path.GetExtension(path).ToLowerInvariant();
-            var validExtension = extension is ".jpg" or ".jpeg" or ".png" or ".webp";
+            var validExtension = cap.AllowedImageExtensions.Contains(extension);
             if (!Path.IsPathFullyQualified(path) || !File.Exists(path) || !validExtension)
             {
                 issues.Add(Issue("image_invalid", "图片必须是可读的本地 JPEG/PNG/WebP", "asset_ids"));
             }
-            else if (new FileInfo(path).Length > 10 * 1024 * 1024)
+            else if (new FileInfo(path).Length > cap.MaxMediaBytes)
             {
-                issues.Add(Issue("image_too_large", "单张图片不能超过 10 MiB", "asset_ids"));
+                issues.Add(Issue("image_too_large", $"单张图片不能超过 {cap.MaxMediaBytes / (1024 * 1024)} MiB", "asset_ids"));
             }
         }
         return issues;

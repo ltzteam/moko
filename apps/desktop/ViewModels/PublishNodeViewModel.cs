@@ -13,11 +13,13 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     private readonly PublishService _publish;
     private readonly IMokoStore _store;
     private readonly CreationDraft _draft;
+    private readonly DraftValidator _validator;
     private PublishConfirmation _confirmation;
     private CancellationTokenSource? _targetCheckCancellation;
 
-    public PublishNodeViewModel(PublishService publish, IMokoStore store, CreationDraft draft, PublishConfirmation confirmation)
+    public PublishNodeViewModel(PublishService publish, IMokoStore store, CreationDraft draft, PublishConfirmation confirmation, PlatformRegistry? platforms = null)
     {
+        _validator = new DraftValidator((platforms ?? PlatformCatalog.Shared).Adapters);
         _publish = publish;
         _store = store;
         _draft = draft;
@@ -301,10 +303,8 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     private void ValidateContent()
     {
         var assets = _store.GetAssets(_confirmation.Snapshot.AssetIds);
-        var publishDraft = new PublishDraft(
-            _draft.Id.ToString(), _draft.PlatformId, _draft.CreationRevision, _confirmation.DraftRevision,
-            _confirmation.Snapshot.Title, _confirmation.Snapshot.Body, assets.Select(asset => asset.Path).ToArray(), _confirmation.Snapshot.Topics, []);
-        Issues = PlatformCatalog.CreateAdapter(_draft.PlatformId).Validate(publishDraft).Select(issue => issue.Message).Distinct().ToArray();
+        Issues = _validator.Validate(_draft.PlatformId, _confirmation.Snapshot, assets.Select(asset => asset.Path).ToArray(), _draft.CreationRevision, _confirmation.DraftRevision)
+            .Select(issue => issue.Message).Distinct().ToArray();
         UpdateCanConfirm();
     }
 

@@ -7,7 +7,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Moko.Application;
 using Moko.Domain;
-using Moko.Publishing.Twitter;
+using Moko.Desktop.Services;
+using Moko.Publishing;
 
 namespace Moko.Desktop.ViewModels;
 
@@ -20,6 +21,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     private readonly PublishService _publish;
     private readonly IUserInteractions _interactions;
     private readonly Moko.Desktop.Services.IBitmapFileSaver _bitmapSaver;
+    private readonly PlatformRegistry _platforms;
+    private readonly DraftValidator _validator;
     private sealed record PendingChatEntry(Guid Key, ReferenceAttachment? Reference, LocalAsset? Asset, string? DisplayName = null);
     private readonly List<PendingChatEntry> _pendingEntries = [];
     private readonly SemaphoreSlim _saveGate = new(1, 1);
@@ -37,9 +40,12 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         CreativeAgent agent,
         PublishService publish,
         IUserInteractions interactions,
-        Moko.Desktop.Services.IBitmapFileSaver? bitmapSaver = null)
+        Moko.Desktop.Services.IBitmapFileSaver? bitmapSaver = null,
+        PlatformRegistry? platforms = null)
     {
         _bitmapSaver = bitmapSaver ?? new Moko.Desktop.Services.SkiaBitmapFileSaver();
+        _platforms = platforms ?? PlatformCatalog.Shared;
+        _validator = new DraftValidator(_platforms.Adapters);
         _store = store;
         _creations = creations;
         _assetStorage = assetStorage;
@@ -133,7 +139,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public bool ShowCoverPreview => ShowPreview && PreviewIsCover;
     public bool ShowCoverToggle => CanvasIsPreview && !IsTwitterDraft;
     public bool IsTwitterDraft => _draft?.PlatformId == PlatformIds.Twitter;
-    public bool ShowTitleField => !IsTwitterDraft;
+    public PlatformCapability? CurrentCapability => _draft is not null && _platforms.TryGet(_draft.PlatformId, out var adapter) ? adapter.Capability : null;
+    public bool ShowTitleField => CurrentCapability?.SupportsTitle ?? true;
     public bool ShowCoverLabel => !IsTwitterDraft;
     public bool ShowDeriveToTwitter => HasDraft && !IsTwitterDraft;
     public bool ShowDeriveToXiaohongshu => HasDraft && IsTwitterDraft;
@@ -141,19 +148,51 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public bool ShowXhsFullPreview => ShowFullPreview && !IsTwitterDraft;
     public bool ShowTwitterPreview => ShowFullPreview && IsTwitterDraft;
     public string CoverPreviewFooter => IsTwitterDraft ? "实际展示以 Twitter 为准" : "实际展示以小红书为准";
-    public string AssetHintText => IsTwitterDraft
-        ? "还没有配图。Twitter 图片可选（最多 4 张），也可以纯文字发布。"
-        : "还没有配图。小红书图文发布需要 1–18 张图片。";
-    public string AssetCoverHint => IsTwitterDraft ? "最多 4 张图片" : "首图作为封面";
-    public string TopicsHintText => IsTwitterDraft
-        ? "发布时自动拼为 #话题 接在正文末尾，并计入 280 字符限制。"
-        : "发布时按结构化话题处理，并计入正文长度。";
-    public string ContentLengthHint => $"Twitter 长度：{CurrentWeightedLength()} / 280（含话题）";
-    public string PreviewTopicsText => string.Join(' ', EditorTopics.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(t => "#" + t.TrimStart('#')));
-    public bool ContentLengthIsError => CurrentWeightedLength() > TwitterText.MaxWeightedLength;
+    public string AssetHintText => CurrentCapability is { } cap
+        ? cap.MinMediaCount == 0
+            ? $"还没有配图。{cap.ShortName} 图片可选（最多 {cap.MaxMediaCount} 张），也可以纯文字发布。"
+            : $"还没有配图。{cap.ShortName}图文发布需要 {cap.MinMediaCount}–{cap.MaxMediaCount} 张图片。"
+        : "";
+    public string AssetCoverHint => CurrentCapability is { } cap ? (cap.MinMediaCount == 0 ? $"最多 {cap.MaxMediaCount} 张图片" : "首图作为封面") : "";
+    public string TopicsHintText => CurrentCapability is { } cap
+        ? cap.UsesWeightedBodyLength
+            ? $"发布时自动拼为 #话题 接在正文末尾，并计入 {cap.MaxWeightedBodyLength} 字符限制。"
+            : "发布时按结构化话题处理，并计入正文长度。"
+        : "";
+    public bool ShowTitleLengthHint => CurrentCapability?.MaxTitleUtf16Length is not null;
+    public string TitleLengthHint => CurrentCapability?.MaxTitleUtf16Length is { } maxTitle ? $"{EditorTitle.Trim().Length} / {maxTitle}" : "";
+    public bool TitleLengthIsError => CurrentCapability?.MaxTitleUtf16Length is { } maxTitle && EditorTitle.Trim().Length > maxTitle;
+    public bool ShowTopicsCountHint => CurrentCapability?.MaxTopicCount is not null;
+    public string TopicsCountHint => CurrentCapability?.MaxTopicCount is { } maxTopics ? $"话题数：{EditorTopicList.Length} / {maxTopics}" : "";
+    public bool TopicsCountIsError => CurrentCapability?.MaxTopicCount is { } maxTopics && EditorTopicList.Length > maxTopics;
+    public bool ShowContentLengthHint => HasDraft && ContentMaxLength is not null;
+    public string ContentLengthHint => CurrentCapability is { } cap && ContentMaxLength is { } maxLength
+        ? cap.UsesWeightedBodyLength
+            ? $"Twitter 长度：{CurrentBodyLength()} / {maxLength}（含话题）"
+            : $"正文含话题：{CurrentBodyLength()} / {maxLength} 字"
+        : "";
+    public bool ContentLengthIsError => ContentMaxLength is { } max && CurrentBodyLength() > max;
+    public string PreviewTopicsText => string.Join(' ', EditorTopicList.Select(t => "#" + t.TrimStart('#')));
 
-    private int CurrentWeightedLength() =>
-        TwitterText.WeightedLength(TwitterText.BuildText(EditorBody, EditorTopics.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries)));
+    private string[] EditorTopicList => EditorTopics.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    private int? ContentMaxLength => CurrentCapability is { } cap
+        ? cap.UsesWeightedBodyLength ? cap.MaxWeightedBodyLength : cap.MaxBodyWithTopicsLength
+        : null;
+    private int CurrentBodyLength() => CurrentCapability?.MeasureBodyLength(EditorBody, EditorTopicList) ?? 0;
+
+    private IReadOnlyList<string> _liveValidationIssues = [];
+    public IReadOnlyList<string> LiveValidationIssues
+    {
+        get => _liveValidationIssues;
+        private set
+        {
+            if (SetProperty(ref _liveValidationIssues, value))
+            {
+                OnPropertyChanged(nameof(HasLiveValidationIssues));
+            }
+        }
+    }
+    public bool HasLiveValidationIssues => LiveValidationIssues.Count > 0;
     public bool HasAssets => Assets.Count > 0;
     public string DraftStatusText => _draft?.Status switch
     {
@@ -345,18 +384,20 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         if (_draft is null || !await SaveNowAsync()) return;
         var paths = await _interactions.PickImagesAsync();
         string? limitMessage = null;
-        if (IsTwitterDraft)
+        if (CurrentCapability is { } cap && cap.MaxMediaCount > 0)
         {
-            var remaining = TwitterAdapter.MaxImages - Assets.Count;
+            var remaining = cap.MaxMediaCount - Assets.Count;
             if (remaining <= 0)
             {
-                SetStatus("Twitter 每条帖子最多 4 张图片。", "warning");
+                SetStatus($"{cap.ShortName} 最多 {cap.MaxMediaCount} 张图片。", "warning");
                 return;
             }
             if (paths.Count > remaining)
             {
                 paths = paths.Take(remaining).ToArray();
-                limitMessage = "Twitter 每条帖子最多 4 张图片，已仅添加可容纳的部分。";
+                limitMessage = cap.UsesWeightedBodyLength
+                    ? $"{cap.ShortName} 每条帖子最多 {cap.MaxMediaCount} 张图片，已仅添加可容纳的部分。"
+                    : $"{cap.ShortName} 最多 {cap.MaxMediaCount} 张图片，已仅添加可容纳的部分。";
             }
         }
         var errors = new List<string>();
@@ -595,6 +636,40 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [RelayCommand] private void ToggleAssistant() { AssistantCollapsed = !AssistantCollapsed; OnPropertyChanged(nameof(ShowSplit)); OnPropertyChanged(nameof(ShowConversationOnly)); OnPropertyChanged(nameof(ShowNoteOnly)); }
     [RelayCommand] private void CloseManualPublish() => ManualPublishOpen = false;
 
+    private void NotifyValidationProperties()
+    {
+        OnPropertyChanged(nameof(TitleLengthHint));
+        OnPropertyChanged(nameof(TitleLengthIsError));
+        OnPropertyChanged(nameof(ShowTitleLengthHint));
+        OnPropertyChanged(nameof(TopicsCountHint));
+        OnPropertyChanged(nameof(TopicsCountIsError));
+        OnPropertyChanged(nameof(ShowTopicsCountHint));
+        OnPropertyChanged(nameof(ShowContentLengthHint));
+        OnPropertyChanged(nameof(ContentLengthHint));
+        OnPropertyChanged(nameof(ContentLengthIsError));
+    }
+
+    private void RefreshLiveValidation()
+    {
+        if (_draft is null || _loadingEditor)
+        {
+            LiveValidationIssues = [];
+            NotifyValidationProperties();
+            return;
+        }
+        if (!_platforms.TryGet(_draft.PlatformId, out _))
+        {
+            LiveValidationIssues = [];
+            NotifyValidationProperties();
+            return;
+        }
+        var content = new DraftContent(EditorTitle, EditorBody, EditorTopicList, _draft.Content.AssetIds);
+        var paths = Assets.Select(item => item.Asset.Path).ToArray();
+        LiveValidationIssues = _validator.Validate(_draft.PlatformId, content, paths, _draft.CreationRevision, _draft.Revision)
+            .Select(issue => issue.Message).Distinct().ToArray();
+        NotifyValidationProperties();
+    }
+
     private void NotifyPlatformProperties()
     {
         OnPropertyChanged(nameof(IsTwitterDraft));
@@ -610,22 +685,23 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(AssetHintText));
         OnPropertyChanged(nameof(AssetCoverHint));
         OnPropertyChanged(nameof(TopicsHintText));
-        OnPropertyChanged(nameof(ContentLengthHint));
-        OnPropertyChanged(nameof(ContentLengthIsError));
+        NotifyValidationProperties();
     }
 
-    partial void OnEditorTitleChanged(string value) => ScheduleSave();
+    partial void OnEditorTitleChanged(string value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
     partial void OnEditorBodyChanged(string value)
     {
         ScheduleSave();
-        OnPropertyChanged(nameof(ContentLengthHint));
-        OnPropertyChanged(nameof(ContentLengthIsError));
+        RefreshLiveValidation();
     }
     partial void OnEditorTopicsChanged(string value)
     {
         ScheduleSave();
-        OnPropertyChanged(nameof(ContentLengthHint));
-        OnPropertyChanged(nameof(ContentLengthIsError));
+        RefreshLiveValidation();
         OnPropertyChanged(nameof(PreviewTopicsText));
     }
     partial void OnBusyChanged(bool value)
@@ -766,6 +842,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         {
             Assets.Clear();
             OnPropertyChanged(nameof(HasAssets));
+            RefreshLiveValidation();
             return;
         }
         if (replaceEditor)
@@ -783,6 +860,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(HasAssets));
         OnPropertyChanged(nameof(CanUndo));
         NotifyPlatformProperties();
+        RefreshLiveValidation();
     }
 
     public void ApplyRemoteDraft(CreationDraft draft) => ApplyDraft(draft, !HasUnsavedLocalEdits);

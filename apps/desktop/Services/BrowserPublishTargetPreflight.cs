@@ -4,12 +4,14 @@ using Moko.Publishing;
 
 namespace Moko.Desktop.Services;
 
-public sealed class BrowserPublishTargetPreflight(IObservationTransport transport, IInputController input) : IPublishTargetPreflight
+public sealed class BrowserPublishTargetPreflight(IObservationTransport transport, IInputController input, PlatformRegistry? platforms = null) : IPublishTargetPreflight
 {
+    private readonly PlatformRegistry _platforms = platforms ?? PlatformCatalog.Shared;
+
     public async Task<PublishTarget> CheckAsync(CreationDraft draft, CancellationToken cancellationToken)
     {
         if (!transport.IsConnected) throw new PublishConfirmationException("浏览器扩展未连接，请先在设置中检查组件");
-        if (PlatformCatalog.CreateAdapter(draft.PlatformId) is not IPlatformTargetReader reader)
+        if (_platforms.Get(draft.PlatformId) is not IPlatformTargetReader reader)
         {
             throw new PublishConfirmationException("该平台不支持浏览器账号核对");
         }
@@ -21,7 +23,7 @@ public sealed class BrowserPublishTargetPreflight(IObservationTransport transpor
         }, cancellationToken);
         await Task.Delay(750, cancellationToken);
 
-        var adapter = PlatformCatalog.CreateAdapter(draft.PlatformId);
+        var adapter = _platforms.Get(draft.PlatformId);
         var empty = new PublishDraft(draft.Id.ToString(), draft.PlatformId, draft.CreationRevision, draft.Revision, "", "", [], [], []);
         var observation = await transport.ObserveAsync(adapter.ObservationQuery(adapter.InitialState(empty)), cancellationToken);
         var account = reader.ReadAccount(observation) ?? throw new PublishConfirmationException($"无法确认 {reader.PlatformLabel} 登录账号，请在当前 Chrome 登录后重试");

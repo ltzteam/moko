@@ -3,6 +3,7 @@ namespace Moko.Publishing;
 public interface IPlatformAdapter
 {
     PlatformDescriptor Descriptor { get; }
+    PlatformCapability Capability => PlatformCapability.DefaultFor(Descriptor);
     IReadOnlyList<ValidationIssue> Validate(PublishDraft draft);
     AdapterState InitialState(PublishDraft draft);
     string? EntryUrl(AdapterState state) => null;

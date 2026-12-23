@@ -30,8 +30,27 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         ? new PlatformAccount(handle, $"@{handle}")
         : null;
 
+    public PlatformCapability Capability { get; } = new(
+        "twitter",
+        "Twitter",
+        "Twitter",
+        true,
+        SupportsTitle: false,
+        TitleRequired: false,
+        MaxTitleUtf16Length: null,
+        MaxBodyWithTopicsLength: null,
+        MaxTopicCount: null,
+        UsesWeightedBodyLength: true,
+        MaxWeightedBodyLength: TwitterText.MaxWeightedLength,
+        MinMediaCount: 0,
+        MaxMediaCount: MaxImages,
+        MaxMediaBytes: MaxImageBytes,
+        [".jpg", ".jpeg", ".png", ".webp"],
+        (body, tags) => TwitterText.WeightedLength(TwitterText.BuildText(body, tags)));
+
     public IReadOnlyList<ValidationIssue> Validate(PublishDraft draft)
     {
+        var cap = Capability;
         var issues = new List<ValidationIssue>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var raw in draft.Tags)
@@ -48,26 +67,26 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
         {
             issues.Add(Issue("content_required", "推文正文和图片不能同时为空", "body"));
         }
-        var weighted = TwitterText.WeightedLength(text);
-        if (weighted > TwitterText.MaxWeightedLength)
+        var weighted = cap.MeasureBodyLength(draft.Body, draft.Tags);
+        if (cap.MaxWeightedBodyLength is { } maxWeighted && weighted > maxWeighted)
         {
-            issues.Add(Issue("content_too_long", $"正文及话题合计不能超过 280 个 Twitter 字符（当前 {weighted}）", "body"));
+            issues.Add(Issue("content_too_long", $"正文及话题合计不能超过 {maxWeighted} 个 Twitter 字符（当前 {weighted}）", "body"));
         }
-        if (draft.AssetIds.Count > MaxImages)
+        if (draft.AssetIds.Count > cap.MaxMediaCount)
         {
-            issues.Add(Issue("image_count_invalid", "Twitter 配图最多 4 张，也可以纯文字发布", "asset_ids"));
+            issues.Add(Issue("image_count_invalid", $"Twitter 配图最多 {cap.MaxMediaCount} 张，也可以纯文字发布", "asset_ids"));
         }
         foreach (var path in draft.AssetIds)
         {
             var extension = Path.GetExtension(path).ToLowerInvariant();
-            var validExtension = extension is ".jpg" or ".jpeg" or ".png" or ".webp";
+            var validExtension = cap.AllowedImageExtensions.Contains(extension);
             if (!Path.IsPathFullyQualified(path) || !File.Exists(path) || !validExtension)
             {
                 issues.Add(Issue("image_invalid", "图片必须是可读的本地 JPEG/PNG/WebP", "asset_ids"));
             }
-            else if (new FileInfo(path).Length > MaxImageBytes)
+            else if (new FileInfo(path).Length > cap.MaxMediaBytes)
             {
-                issues.Add(Issue("image_too_large", "单张图片不能超过 5 MiB", "asset_ids"));
+                issues.Add(Issue("image_too_large", $"单张图片不能超过 {cap.MaxMediaBytes / (1024 * 1024)} MiB", "asset_ids"));
             }
         }
         return issues;
