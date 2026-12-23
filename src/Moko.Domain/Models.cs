@@ -236,7 +236,8 @@ public sealed record PublishTask(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     Guid? BatchId = null,
-    int BatchOrdinal = 0);
+    int BatchOrdinal = 0,
+    string? PublishedUrl = null);
 
 public sealed record PublishTaskOverview(
     PublishTask Task,
@@ -246,7 +247,9 @@ public sealed record PublishTaskOverview(
 public sealed record PublishTaskDetail(
     PublishTaskOverview Overview,
     IReadOnlyList<LocalAsset> Assets,
-    IReadOnlyList<AuditEventRecord> Events);
+    IReadOnlyList<AuditEventRecord> Events,
+    string? PublishedUrl = null,
+    string? ExternalContentId = null);
 
 public sealed record AuditEventRecord(
     long Sequence,
@@ -260,4 +263,6 @@ public sealed record PublishCompletion(
     string AdapterStateJson,
     string? Message,
     bool CommitAttempted,
-    IReadOnlyList<AuditEventRecord> Events);
+    IReadOnlyList<AuditEventRecord> Events,
+    string? PublishedUrl = null,
+    string? ExternalContentId = null);

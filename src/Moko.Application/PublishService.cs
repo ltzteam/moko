@@ -11,6 +11,20 @@ public interface IPublishTargetPreflight
 public interface IPublishTaskRunner
 {
     Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken);
+    Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken, IProgress<PublishTaskProgress>? progress)
+        => ExecuteAsync(task, cancellationToken);
+}
+
+public sealed record PublishTaskProgress(
+    string Step,
+    string? AdapterStateJson,
+    string? Message,
+    bool CommitAttempted,
+    IReadOnlyList<AuditEventRecord> Events);
+
+internal sealed class InlineProgress<T>(Action<T> handler) : IProgress<T>
+{
+    public void Report(T value) => handler(value);
 }
 
 public sealed record BatchTargetCheckResult(Guid ConfirmationId, bool Confirmed, string? DisplayName, string? Error);
@@ -26,6 +40,7 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
     public event Action<PublishTask>? PublishCompleted;
     public event Action<PublishBatch>? BatchProgressChanged;
     public event Action<PublishConfirmation>? TargetChecked;
+    public event Action<PublishTask>? TaskProgressed;
 
     public PublishBatchResult PrepareBatch(Guid creationId, IReadOnlyList<Guid> draftIds) => store.PrepareBatch(creationId, draftIds);
 
@@ -240,6 +255,19 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
         }
     }
 
+    private void ReportTaskProgress(Guid taskId, PublishTaskProgress progress)
+    {
+        try
+        {
+            store.UpdateRunningPublishTask(taskId, progress.AdapterStateJson, progress.Message, progress.CommitAttempted, progress.Events);
+            if (store.GetPublishTask(taskId) is { } updated) TaskProgressed?.Invoke(updated);
+        }
+        catch
+        {
+            // 进度上报是辅助观测，绝不影响真实发布执行。
+        }
+    }
+
     private async Task<PublishTask> ExecuteAndComplete(PublishTask task, CancellationTokenSource cancellation)
     {
         PublishTaskResult? result = null;
@@ -249,7 +277,8 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
         {
             await _browserOperationGate.WaitAsync(cancellation.Token).ConfigureAwait(false);
             gateHeld = true;
-            result = await runner.ExecuteAsync(task, cancellation.Token).ConfigureAwait(false);
+            var progress = new InlineProgress<PublishTaskProgress>(p => ReportTaskProgress(task.Id, p));
+            result = await runner.ExecuteAsync(task, cancellation.Token, progress).ConfigureAwait(false);
             var status = result.Status switch
             {
                 PublishTaskStatus.Succeeded => PublishRunStatus.Submitted,
@@ -260,7 +289,8 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
             committed = result.Events.Any(item => item.Kind == "action_started" && item.Detail["committing"]?.GetValue<bool>() == true);
             store.CompletePublish(new PublishCompletion(
                 task.Id, status, MokoJson.Serialize(result.State), result.Message, committed,
-                result.Events.Select(item => new AuditEventRecord(item.Sequence, item.Timestamp, item.Kind, item.Detail.ToJsonString())).ToArray()));
+                result.Events.Select(item => new AuditEventRecord(item.Sequence, item.Timestamp, item.Kind, item.Detail.ToJsonString())).ToArray(),
+                result.PublishedUrl, result.ExternalContentId));
         }
         catch (Exception error)
         {
@@ -269,7 +299,7 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
             var message = platformSucceeded ? $"平台已确认提交，但本地归档失败，请勿重复发布：{error.Message}" : error.Message;
             var state = result is null ? "{}" : MokoJson.Serialize(result.State);
             var events = result?.Events.Select(item => new AuditEventRecord(item.Sequence, item.Timestamp, item.Kind, item.Detail.ToJsonString())).ToArray() ?? [];
-            store.CompletePublish(new PublishCompletion(task.Id, status, state, message, committed || platformSucceeded, events));
+            store.CompletePublish(new PublishCompletion(task.Id, status, state, message, committed || platformSucceeded, events, result?.PublishedUrl, result?.ExternalContentId));
         }
         finally
         {
@@ -280,7 +310,7 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
                 cancellation.Dispose();
             }
         }
-        var completed = store.ListPublishTasks(500).FirstOrDefault(item => item.Id == task.Id) ?? task;
+        var completed = store.GetPublishTask(task.Id) ?? task;
         PublishCompleted?.Invoke(completed);
         return completed;
     }

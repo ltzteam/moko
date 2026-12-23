@@ -11,7 +11,10 @@ public sealed class PublishTaskRunner(
     IEffectExecutor executor,
     IReadOnlyDictionary<string, IPlatformAdapter> adapters) : IPublishTaskRunner
 {
-    public async Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken)
+    public Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken) =>
+        ExecuteAsync(task, cancellationToken, null);
+
+    public async Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken, IProgress<PublishTaskProgress>? progress = null)
     {
         var draft = store.GetDraft(task.DraftId) ?? throw new InvalidOperationException("创作不存在");
         var confirmation = store.GetPublishConfirmation(task.ConfirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
@@ -36,6 +39,13 @@ public sealed class PublishTaskRunner(
             confirmation.Snapshot.Title, confirmation.Snapshot.Body,
             assets.Select(asset => asset.Path).ToArray(), confirmation.Snapshot.Topics, config);
         if (!adapters.TryGetValue(draft.PlatformId, out var adapter)) throw new InvalidOperationException($"不支持的平台：{draft.PlatformId}");
-        return await runner.RunAsync(adapter, executor, publishDraft, cancellationToken).ConfigureAwait(false);
+        IProgress<SerialRunnerProgress>? serialProgress = progress is null ? null : new InlineProgress<SerialRunnerProgress>(sp =>
+            progress.Report(new PublishTaskProgress(
+                sp.Step,
+                MokoJson.Serialize(sp.State),
+                sp.Message,
+                sp.CommitAttempted,
+                sp.NewEvents.Select(e => new AuditEventRecord(e.Sequence, e.Timestamp, e.Kind, e.Detail.ToJsonString())).ToArray())));
+        return await runner.RunAsync(adapter, executor, publishDraft, cancellationToken, serialProgress).ConfigureAwait(false);
     }
 }

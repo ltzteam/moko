@@ -206,7 +206,7 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
                     var pageSuccessBefore = state.Data["prior_submission_succeeded"]?.GetValue<bool>() == true;
                     var hasNewSuccessEvidence = visibleSuccessCount > priorSuccessCount || (visibleSuccessCount > 0 && state.Data["toast_cleared_seen"]?.GetValue<bool>() == true) || (pageSuccessNow && !pageSuccessBefore);
                     return hasNewSuccessEvidence
-                        ? AdapterDecision.Succeeded(state, "Twitter 已明确确认发布")
+                        ? AdapterDecision.Succeeded(AttachTweetEvidence(state, observation), "Twitter 已明确确认发布")
                         : WaitOr(state, "confirm", 1500, 120, "提交后 3 分钟内未看到 Twitter 明确的成功提示，请人工核对是否已发布");
                 }
             default: throw new InvalidDataException($"未知 Twitter 步骤：{state.Step}");
@@ -547,6 +547,28 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
 
     private static bool Uploading(AdapterState state, Observation observation) =>
         SafeNodes(observation, "twitter.upload_loading", true).Count > 0;
+
+    private static AdapterState AttachTweetEvidence(AdapterState state, Observation observation)
+    {
+        var candidates = new List<string> { observation.Url };
+        foreach (var element in observation.Elements)
+        {
+            if (element.Attributes.TryGetValue("href", out var href) && !string.IsNullOrWhiteSpace(href)) candidates.Add(href);
+        }
+        var pattern = new Regex(@"(?:https?://(?:www\.)?(?:x|twitter)\.com)?/([A-Za-z0-9_]{1,15})/status/(\d{5,25})", RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(50));
+        foreach (var candidate in candidates)
+        {
+            if (candidate.Contains("/likes", StringComparison.OrdinalIgnoreCase) || candidate.Contains("/retweets", StringComparison.OrdinalIgnoreCase) || candidate.Contains("/quotes", StringComparison.OrdinalIgnoreCase)) continue;
+            var match = pattern.Match(candidate);
+            if (!match.Success) continue;
+            var handle = match.Groups[1].Value;
+            var tweetId = match.Groups[2].Value;
+            state.Data["published_id"] = tweetId;
+            state.Data["published_url"] = $"https://x.com/{handle}/status/{tweetId}";
+            return state;
+        }
+        return state;
+    }
 
     private static string? ReadAccountHandle(Observation observation)
     {

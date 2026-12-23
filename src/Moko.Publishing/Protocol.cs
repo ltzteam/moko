@@ -202,4 +202,6 @@ public sealed record PublishTaskResult(
     AdapterState State,
     string? Message,
     IReadOnlyList<ValidationIssue> ValidationIssues,
-    IReadOnlyList<AuditEvent> Events);
+    IReadOnlyList<AuditEvent> Events,
+    string? PublishedUrl = null,
+    string? ExternalContentId = null);

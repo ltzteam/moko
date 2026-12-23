@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Moko.Application;
+using Moko.Desktop.Services;
 using Moko.Domain;
 using Moko.Publishing;
 
@@ -25,18 +26,24 @@ public sealed partial class PublishHistoryViewModel : ViewModelBase, IDisposable
     private readonly PublishService _publish;
     private readonly IUserInteractions _interactions;
     private IReadOnlyList<PublishTaskItem> _allItems = [];
+    private Guid? _selectedTaskId;
+    private readonly IExternalUrlOpener? _urlOpener;
     private bool _disposed;
 
-    public PublishHistoryViewModel(IMokoStore store, PublishService publish, IUserInteractions interactions)
+    public PublishHistoryViewModel(IMokoStore store, PublishService publish, IUserInteractions interactions, IExternalUrlOpener? urlOpener = null)
     {
         _store = store;
         _publish = publish;
         _interactions = interactions;
+        _urlOpener = urlOpener;
         _publish.PublishCompleted += OnPublishCompleted;
+        _publish.TaskProgressed += OnTaskProgressed;
         Refresh();
     }
 
     public ObservableCollection<PublishTaskItem> Tasks { get; } = [];
+    public ObservableCollection<PublishCreationGroupViewModel> Groups { get; } = [];
+    [ObservableProperty] private bool _groupByWork = true;
 
     [ObservableProperty] private string _status = "本地发布记录";
     [ObservableProperty] private string _searchText = "";
@@ -140,7 +147,9 @@ public sealed partial class PublishHistoryViewModel : ViewModelBase, IDisposable
     partial void OnSelectedTaskChanged(PublishTaskItem? value)
     {
         ActionError = "";
-        ShowTimeline = false;
+        var sameTask = _selectedTaskId == value?.Id;
+        _selectedTaskId = value?.Id;
+        if (!sameTask) ShowTimeline = false;
         SelectedDetail = value is null ? null : LoadDetail(value.Id);
     }
 
@@ -165,6 +174,7 @@ public sealed partial class PublishHistoryViewModel : ViewModelBase, IDisposable
         var matches = _allItems.Where(MatchesFilter).Where(MatchesSearch).ToArray();
         Tasks.Clear();
         foreach (var item in matches) Tasks.Add(item);
+        RebuildGroups(matches);
         OnPropertyChanged(nameof(HasFilteredTasks));
         OnPropertyChanged(nameof(EmptyText));
         SelectedTask = matches.FirstOrDefault(item => item.Id == selectedId) ?? matches.FirstOrDefault();
@@ -192,12 +202,55 @@ public sealed partial class PublishHistoryViewModel : ViewModelBase, IDisposable
     private static bool IsAttention(PublishRunStatus status) => status is PublishRunStatus.Queued or PublishRunStatus.Running or PublishRunStatus.NeedsHuman or PublishRunStatus.RecordFailed;
 
     private void OnPublishCompleted(PublishTask task) => Dispatcher.UIThread.Post(Refresh);
+    private void OnTaskProgressed(PublishTask task) => Dispatcher.UIThread.Post(() => { if (!_disposed) Refresh(); });
+
+    [RelayCommand]
+    private void ToggleGroupMode() => GroupByWork = !GroupByWork;
+
+    [RelayCommand]
+    private async Task OpenPublishedUrlAsync()
+    {
+        var url = SelectedTask?.Task.PublishedUrl;
+        if (!PublishTaskItem.IsSafeHttpUrl(url))
+        {
+            ActionError = "当前记录没有可安全打开的作品链接（仅支持 http/https 链接）。";
+            return;
+        }
+        ActionError = "";
+        try
+        {
+            await (_urlOpener ?? new ShellExternalUrlOpener()).OpenAsync(url!);
+        }
+        catch (Exception error) { ActionError = error.Message; }
+    }
+
+    private void RebuildGroups(IReadOnlyList<PublishTaskItem> matches)
+    {
+        Groups.Clear();
+        var creationCache = new Dictionary<Guid, Guid>();
+        foreach (var group in matches.GroupBy(item =>
+        {
+            if (creationCache.TryGetValue(item.DraftId, out var cached)) return cached;
+            var creationId = _store.GetDraft(item.DraftId)?.CreationId ?? item.DraftId;
+            creationCache[item.DraftId] = creationId;
+            return creationId;
+        }))
+        {
+            var items = group.ToArray();
+            var perPlatform = items.GroupBy(i => i.Task.PlatformId).Select(g => $"{PlatformIds.ShortName(g.Key)} {StatusText(g.First().Task.Status)}");
+            var summary = string.Join(" · ", perPlatform);
+            Groups.Add(new PublishCreationGroupViewModel(group.Key, items[0].Title, summary, items));
+        }
+    }
+
+    public sealed record PublishCreationGroupViewModel(Guid CreationId, string Title, string SummaryText, IReadOnlyList<PublishTaskItem> Items);
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         _publish.PublishCompleted -= OnPublishCompleted;
+        _publish.TaskProgressed -= OnTaskProgressed;
     }
 
     public static string StatusText(PublishRunStatus status) => status switch
@@ -239,7 +292,12 @@ public sealed class PublishTaskItem
     public bool CommitAttempted => Task.CommitAttempted;
     public bool ShowCommitWarning => Task.CommitAttempted && Task.Status is not (PublishRunStatus.Submitted or PublishRunStatus.RecordFailed);
     public bool CanRetry => Task.Status is PublishRunStatus.Failed or PublishRunStatus.Cancelled or PublishRunStatus.NeedsHuman;
+    public string? PublishedUrl => Task.PublishedUrl;
+    public bool CanOpenPublishedUrl => IsSafeHttpUrl(PublishedUrl);
     public bool IsSubmitted => Task.Status == PublishRunStatus.Submitted;
+
+    public static bool IsSafeHttpUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == "http" || uri.Scheme == "https");
     public bool IsAttention => Task.Status is PublishRunStatus.Queued or PublishRunStatus.Running or PublishRunStatus.NeedsHuman or PublishRunStatus.RecordFailed;
     public bool IsIncomplete => Task.Status is PublishRunStatus.Failed or PublishRunStatus.Cancelled;
     public Bitmap? Cover { get; }

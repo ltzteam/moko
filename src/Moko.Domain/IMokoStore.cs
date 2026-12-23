@@ -40,6 +40,8 @@ public interface IMokoStore
     PublishTaskDetail? GetPublishTaskDetail(Guid taskId);
     void RecoverInterruptedPublishTasks();
     void CompletePublish(PublishCompletion completion);
+    PublishTask? GetPublishTask(Guid taskId);
+    void UpdateRunningPublishTask(Guid taskId, string? adapterStateJson, string? message, bool commitAttempted, IReadOnlyList<AuditEventRecord> events);
     PublishBatchResult PrepareBatch(Guid creationId, IReadOnlyList<Guid> draftIds);
     PublishBatch? GetPublishBatch(Guid batchId);
     void SavePublishBatch(PublishBatch batch);

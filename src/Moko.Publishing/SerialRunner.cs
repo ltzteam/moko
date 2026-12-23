@@ -3,6 +3,13 @@ using System.Text.Json.Nodes;
 
 namespace Moko.Publishing;
 
+public sealed record SerialRunnerProgress(
+    string Step,
+    AdapterState State,
+    bool CommitAttempted,
+    IReadOnlyList<AuditEvent> NewEvents,
+    string? Message);
+
 /// <summary>全局串行执行 OS 输入任务；适配器本身不执行任何 I/O。</summary>
 public sealed class SerialRunner
 {
@@ -19,7 +26,8 @@ public sealed class SerialRunner
         IPlatformAdapter adapter,
         IEffectExecutor executor,
         PublishDraft draft,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<SerialRunnerProgress>? progress = null)
     {
         var taskId = Guid.NewGuid();
         var initialState = adapter.InitialState(draft);
@@ -42,11 +50,20 @@ public sealed class SerialRunner
 
         var state = initialState;
         var commitAttempted = false;
+        var reportedEventCount = 0;
+        void Emit(string stepName, AdapterState currentState, string? message = null)
+        {
+            if (progress is null) return;
+            var newEvents = events.Skip(reportedEventCount).ToArray();
+            reportedEventCount = events.Count;
+            progress.Report(new SerialRunnerProgress(stepName, currentState, commitAttempted, newEvents, message));
+        }
         var mutatingActionExecuted = false;
         var tabReboundAttempted = false;
         var steps = 0;
         try
         {
+            Emit("running", state, "任务已开始执行，准备打开平台页面…");
             try
             {
                 await executor.BeforeTaskAsync(adapter.EntryUrl(state), cancellationToken).ConfigureAwait(false);
@@ -94,6 +111,7 @@ public sealed class SerialRunner
                 }
 
                 AddEvent(events, "observation", JsonSerializer.SerializeToNode(observation, MokoJson.Options));
+                Emit("observation", state, $"正在检查页面（步骤 {state.Step}）…");
                 AdapterDecision decision;
                 try
                 {
@@ -128,6 +146,7 @@ public sealed class SerialRunner
                 if (action.Kind != ActionType.Wait) mutatingActionExecuted = true;
                 commitAttempted |= action.Committing;
                 AddEvent(events, "action_started", JsonSerializer.SerializeToNode(action, MokoJson.Options));
+                Emit(action.Committing ? "committing" : "action", state, action.Committing ? "正在点击最终发布提交…" : $"正在执行步骤 {state.Step}…");
                 var timedOut = false;
                 try
                 {
@@ -173,6 +192,7 @@ public sealed class SerialRunner
 
                 AddEvent(events, "action_succeeded", JsonSerializer.SerializeToNode(action, MokoJson.Options));
                 state = decision.State;
+                Emit("step_done", state, $"已完成步骤，进入 {state.Step}…");
                 if (cancellationToken.IsCancellationRequested)
                 {
                     AddEvent(events, "cancelled", new JsonObject { ["committing"] = action.Committing });
@@ -200,7 +220,13 @@ public sealed class SerialRunner
             committed ? $"{message}；最终提交可能已发生，请人工核对" : message, [], events);
 
     private static PublishTaskResult Result(Guid taskId, string platformId, PublishTaskStatus status, AdapterState state, string? message, IReadOnlyList<ValidationIssue> issues, IReadOnlyList<AuditEvent> events) =>
-        new(taskId, platformId, status, state, message, issues, events);
+        new(taskId, platformId, status, state, message, issues, events, ReadDataString(state, "published_url"), ReadDataString(state, "published_id"));
+
+    private static string? ReadDataString(AdapterState state, string key)
+    {
+        if (!state.Data.TryGetPropertyValue(key, out var node) || node is not JsonValue value) return null;
+        try { return value.GetValue<string>(); } catch { return null; }
+    }
 
     private static void AddEvent(List<AuditEvent> events, string kind, JsonNode? detail) =>
         events.Add(new AuditEvent(events.Count, DateTimeOffset.UtcNow, kind, detail ?? new JsonObject()));

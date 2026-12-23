@@ -208,10 +208,30 @@ public sealed class XiaohongshuAdapter : IPlatformAdapter, IPlatformTargetReader
                     successUri.AbsolutePath.TrimEnd('/') is "/publish/success" or "/publish/publish-success";
                 var successText = Unique(observation, "xhs.success", true)?.Text ?? "";
                 return successPath || successText.Contains("发布成功", StringComparison.Ordinal) || successText.Contains("定时发布设置成功", StringComparison.Ordinal)
-                    ? AdapterDecision.Succeeded(state, "小红书已明确确认提交")
+                    ? AdapterDecision.Succeeded(AttachNoteEvidence(state, observation), "小红书已明确确认提交")
                     : WaitOr(state, "confirm", 1000, 90);
             default: throw new InvalidDataException($"未知小红书步骤：{state.Step}");
         }
+    }
+
+    private static AdapterState AttachNoteEvidence(AdapterState state, Observation observation)
+    {
+        var candidates = new List<string> { observation.Url };
+        foreach (var element in observation.Elements)
+        {
+            if (element.Attributes.TryGetValue("href", out var href) && !string.IsNullOrWhiteSpace(href)) candidates.Add(href);
+        }
+        var regex = new System.Text.RegularExpressions.Regex(@"(?:note_id=|/explore/|/discovery/item/)([A-Za-z0-9]{16,32})", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(50));
+        foreach (var candidate in candidates)
+        {
+            var match = regex.Match(candidate);
+            if (!match.Success) continue;
+            var noteId = match.Groups[1].Value;
+            state.Data["published_id"] = noteId;
+            state.Data["published_url"] = $"https://www.xiaohongshu.com/explore/{noteId}";
+            return state;
+        }
+        return state;
     }
 
     /// <summary>供只读发布预检使用，不执行导航或输入。</summary>

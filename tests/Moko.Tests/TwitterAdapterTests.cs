@@ -200,7 +200,7 @@ public sealed class TwitterAdapterTests
         Guid.NewGuid().ToString(), "twitter", 1, 1, null, "一条本地测试推文", [browser.ImagePath ?? ""], [],
         new System.Text.Json.Nodes.JsonObject { ["editor_url"] = browser.Url });
 
-    private sealed class SimulatedTwitterBrowser : IEffectExecutor
+    internal sealed class SimulatedTwitterBrowser : IEffectExecutor
     {
         public string Url { get; set; } = "http://localhost:8765/fixtures/twitter/?scenario=normal";
         public string Body { get; set; } = "";
@@ -208,6 +208,7 @@ public sealed class TwitterAdapterTests
         public string Account { get; set; } = "moko_local";
         public string? ProfileHref { get; set; }
         public string? Toast { get; set; }
+        public string? ToastLinkHref { get; set; }
         public string? GuardDialog { get; set; }
         public string ImagePath { get; set; } = "";
         public string Scenario { get; set; } = "normal";
@@ -244,6 +245,10 @@ public sealed class TwitterAdapterTests
             if (Toast is not null)
             {
                 elements.Add(new ElementSnapshot { Key = "twitter.toast", Text = Toast, Bounds = new Rect(400, 10, 260, 40), Visible = true, Enabled = true });
+                if (ToastLinkHref is not null)
+                {
+                    elements.Add(new ElementSnapshot { Key = "twitter.toast_view", Role = "link", Text = "View", Bounds = new Rect(500, 10, 60, 30), Visible = true, Enabled = true, Attributes = new Dictionary<string, string> { ["href"] = ToastLinkHref } });
+                }
             }
             if (GuardDialog is not null)
             {
