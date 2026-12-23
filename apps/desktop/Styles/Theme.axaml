@@ -22,6 +22,9 @@
                        HorizontalAlignment="Left" VerticalAlignment="Top"
                        IsHitTestVisible="False" />
             <TextPresenter x:Name="PART_TextPresenter"
+                           CaretIndex="{Binding CaretIndex, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                           SelectionStart="{Binding SelectionStart, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                           SelectionEnd="{Binding SelectionEnd, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
                            Text="{Binding Text, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"
                            LineHeight="{Binding LineHeight, RelativeSource={RelativeSource TemplatedParent}}"
                            CaretBrush="{Binding CaretBrush, RelativeSource={RelativeSource TemplatedParent}}"
@@ -201,6 +204,9 @@
   </Style>
   <Style Selector="TextBox:focus">
     <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}" />
+  </Style>
+  <Style Selector="TextBox:error, TextBox:focus:error, TextBox:pointerover:error">
+    <Setter Property="BorderBrush" Value="{DynamicResource ErrorBrush}" />
   </Style>
   <Style Selector="TextBlock.moko-watermark">
     <Setter Property="IsVisible" Value="True" />

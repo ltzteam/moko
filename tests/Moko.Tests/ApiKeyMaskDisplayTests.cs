@@ -21,7 +21,6 @@ public sealed class ApiKeyMaskDisplayTests
         Assert.Contains("1234", vm.KeySummaryText);
         Assert.Contains("•", vm.KeySummaryText);
         Assert.DoesNotContain("supersecret", vm.KeySummaryText);
-        Assert.True(vm.KeySummarySavedBadge);
     }
 
     [Fact]

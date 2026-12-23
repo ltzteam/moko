@@ -3,7 +3,7 @@
 ## AI behavior
 
 - 默认接口为 `https://api.anthropic.com`、默认模型为 `claude-opus-5-5`（官方接口使用 adaptive thinking、medium effort 和服务端 fallback）。可在“设置”中修改 Base URL、模型名，或设置环境变量切换到第三方 Anthropic 兼容接口。
-- 支持设置页配置和环境变量两种方式（变量名与 Paseo provider `env` 一致）：`ANTHROPIC_BASE_URL`、`ANTHROPIC_MODEL`（其次 `ANTHROPIC_DEFAULT_OPUS_MODEL`）、`ANTHROPIC_AUTH_TOKEN` 或 `ANTHROPIC_API_KEY`。设置页显式保存的非密钥配置（`claude-endpoint.json`）和 Keychain 密钥优先于进程环境变量；环境变量只在设置页未配置对应项时作为默认值/兜底，避免 `make dev` 启动终端里 Claude Code 自身的 `ANTHROPIC_*` 劫持应用配置。`ANTHROPIC_AUTH_TOKEN` 使用 `Authorization: Bearer`，其余密钥同时发送 `x-api-key` 与 Bearer（官方接口仅 `x-api-key`）。Base URL 末尾的 `/v1` 会自动去重。
+- 支持设置页配置和环境变量两种方式（变量名与 Paseo provider `env` 一致）：`ANTHROPIC_BASE_URL`、`ANTHROPIC_MODEL`（其次 `ANTHROPIC_DEFAULT_OPUS_MODEL`）、`ANTHROPIC_AUTH_TOKEN` 或 `ANTHROPIC_API_KEY`。设置页显式保存的非密钥配置（`claude-endpoint.json`）和 Keychain 密钥优先于进程环境变量；环境变量只在设置页对应项未配置时作为默认值/兜底（设置页会用生效值预填输入框；一旦点击保存即作为显式配置写入本地配置，优先于后续环境变量变化），避免 `make dev` 启动终端里 Claude Code 自身的 `ANTHROPIC_*` 劫持应用配置。`ANTHROPIC_AUTH_TOKEN` 使用 `Authorization: Bearer`，其余密钥同时发送 `x-api-key` 与 Bearer（官方接口仅 `x-api-key`）。Base URL 末尾的 `/v1` 会自动去重。
 - 非官方接口会自动去掉 Anthropic 专有请求字段（`fallbacks`、`output_config`、`adaptive thinking`）与 beta 请求头，并改用标准 `anthropic-version: 2023-06-01`，避免第三方网关拒绝。创作工具循环（`create_draft` 等）仍在本地执行，不依赖 Claude Code CLI。
 - 内置创作 Skill 让模型区分讨论与创作；只有结构化 `create_draft` 才创建作品（`platforms` 数组一次生成同一作品下的多平台版本，`new_creation` 另建独立作品；默认在当前作品补齐缺失版本而不覆盖已有版本）。
 - 明确改稿通过 `update_draft`（或 `set_draft_assets`）按 `draft_id`/`platform` 更新指定平台版本的当前 revision；多平台版本并存且未指定目标时返回 `ambiguous_draft_target` 候选列表由模型追问用户。跨平台改写适配与融合同步用 `upsert_platform_variant` 落库。以上 AI 修改均保留可撤销 before/after 快照；建议类文本留在聊天。

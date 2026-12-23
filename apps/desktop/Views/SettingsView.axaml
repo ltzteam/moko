@@ -3,7 +3,7 @@
              xmlns:controls="clr-namespace:Moko.Desktop.Controls"
              x:Class="Moko.Desktop.Views.SettingsView">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-    <StackPanel MaxWidth="1080" HorizontalAlignment="Center" Margin="28,24" Spacing="22">
+    <StackPanel MaxWidth="1080" HorizontalAlignment="Center" Margin="28,24,30,24" Spacing="22">
       <StackPanel Spacing="5">
         <TextBlock Text="设置" Classes="h1" />
         <TextBlock Text="管理共创模型与本地发布组件。密钥和创作数据都留在你的设备上。" Classes="secondary" TextWrapping="Wrap" />

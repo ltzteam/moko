@@ -251,8 +251,19 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             _sidebarPixelWidth = clamped;
             OnPropertyChanged(nameof(SidebarPixelWidth));
             OnPropertyChanged(nameof(SidebarColumnWidth));
-            _saveSidebarWidth?.Invoke(clamped);
         }
+    }
+
+    public double SidebarMinWidth => HistoryCollapsed ? 0 : 200;
+    public double SidebarMaxWidth => HistoryCollapsed ? 0 : 420;
+
+    public void SaveSidebarWidthPreference() => _saveSidebarWidth?.Invoke(_sidebarPixelWidth);
+
+    public void SyncSidebarWidthFromColumn(double width)
+    {
+        SidebarPixelWidth = width;
+        OnPropertyChanged(nameof(SidebarColumnWidth));
+        SaveSidebarWidthPreference();
     }
     public string SidebarHeaderText => ShowArchived ? "已归档会话" : "最近创作";
     public string ArchivedToggleText => ShowArchived ? "返回" : "归档";
@@ -261,6 +272,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     partial void OnHistoryCollapsedChanged(bool value)
     {
         OnPropertyChanged(nameof(SidebarColumnWidth));
+        OnPropertyChanged(nameof(SidebarMinWidth));
+        OnPropertyChanged(nameof(SidebarMaxWidth));
     }
 
     partial void OnShowArchivedChanged(bool value)
@@ -321,52 +334,71 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         Composer = "";
         ClearPendingChatEntries();
 
-        // 流式输入：生成中发送新消息时取消当前正在进行的轮次，等它安全退出工具循环后再执行新消息。
-        if (Busy) _turnCancellation?.Cancel();
-        await RunAgentTurnAsync(request, restoreComposerOnError: text, clearComposerEntries: false);
+        // 流式输入：生成中发送新消息时取消当前轮与尚未开始执行的排队轮次，合并到最新一条用户意图。
+        CancelActiveAndQueuedTurns();
+        await RunTurnSerializedAsync(ct => _agent.SendAsync(request, OnAgentEventAsync, ct), restoreComposerOnError: text, clearComposerEntries: false);
     }
 
+    private Task RunAgentTurnAsync(AgentRequest request, string? restoreComposerOnError = null, bool clearComposerEntries = true) =>
+        RunTurnSerializedAsync(ct => _agent.SendAsync(request, OnAgentEventAsync, ct), restoreComposerOnError, clearComposerEntries);
+
     private readonly SemaphoreSlim _turnExecutionGate = new(1, 1);
+    private readonly List<CancellationTokenSource> _queuedTurnCts = new();
     private int _activeOrQueuedTurns;
 
-    private async Task RunAgentTurnAsync(AgentRequest request, string? restoreComposerOnError = null, bool clearComposerEntries = true)
+    private void CancelActiveAndQueuedTurns()
     {
+        _turnCancellation?.Cancel();
+        foreach (var queued in _queuedTurnCts) queued.Cancel();
+    }
+
+    private async Task RunTurnSerializedAsync(Func<CancellationToken, Task> turnBody, string? restoreComposerOnError, bool clearComposerEntries)
+    {
+        var turnCts = new CancellationTokenSource();
+        _queuedTurnCts.Add(turnCts);
         _activeOrQueuedTurns++;
         Busy = true;
+
         await _turnExecutionGate.WaitAsync();
-        CancellationTokenSource? turnCts = null;
+        _queuedTurnCts.Remove(turnCts);
+        CancellationTokenSource? completedCts = null;
         try
         {
-            turnCts = new CancellationTokenSource();
             _turnCancellation = turnCts;
-            try
+            if (!turnCts.IsCancellationRequested)
             {
-                await _agent.SendAsync(request, OnAgentEventAsync, turnCts.Token);
-                if (!turnCts.IsCancellationRequested)
+                try
                 {
-                    if (clearComposerEntries) ClearPendingChatEntries();
-                    SetStatus("创作与对话已保存在本机。");
+                    await turnBody(turnCts.Token);
+                    if (!turnCts.IsCancellationRequested)
+                    {
+                        if (clearComposerEntries) ClearPendingChatEntries();
+                        SetStatus("创作与对话已保存在本机。");
+                    }
                 }
-            }
-            catch (Exception error)
-            {
-                if (restoreComposerOnError is not null && string.IsNullOrWhiteSpace(Composer)) Composer = restoreComposerOnError;
-                SetStatus(error.Message, "error");
-            }
-            finally
-            {
-                if (ReferenceEquals(_turnCancellation, turnCts)) _turnCancellation = null;
-                turnCts.Dispose();
-                if (CurrentSessionId is { } id) await LoadMessagesAsync(id);
-                RefreshSessions();
-                RebuildVariantTabs();
+                catch (OperationCanceledException) when (turnCts.IsCancellationRequested)
+                {
+                    // 主动停止或被新输入打断：保留已输出部分，不恢复已发送文本、不报红色错误。
+                }
+                catch (Exception error)
+                {
+                    if (restoreComposerOnError is not null && string.IsNullOrWhiteSpace(Composer)) Composer = restoreComposerOnError;
+                    SetStatus(error.Message, "error");
+                }
             }
         }
         finally
         {
+            completedCts = turnCts;
+            if (ReferenceEquals(_turnCancellation, completedCts)) _turnCancellation = null;
             _turnExecutionGate.Release();
             _activeOrQueuedTurns--;
             if (_activeOrQueuedTurns == 0) Busy = false;
+
+            completedCts.Dispose();
+            if (CurrentSessionId is { } id) await LoadMessagesAsync(id);
+            RefreshSessions();
+            RebuildVariantTabs();
         }
     }
 
@@ -516,29 +548,12 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     {
         if (Busy || CurrentSessionId is not { } sessionId) return;
         if (!await SaveNowAsync()) return;
-        Busy = true;
         SetStatus("");
-        _turnCancellation = new CancellationTokenSource();
-        try
-        {
-            await _agent.RetryAsync(sessionId, OnAgentEventAsync, _turnCancellation.Token);
-        }
-        catch (Exception error)
-        {
-            SetStatus(error.Message, "error");
-        }
-        finally
-        {
-            Busy = false;
-            _turnCancellation?.Dispose();
-            _turnCancellation = null;
-            await LoadMessagesAsync(sessionId);
-            RefreshSessions();
-        }
+        await RunTurnSerializedAsync(ct => _agent.RetryAsync(sessionId, OnAgentEventAsync, ct), restoreComposerOnError: null, clearComposerEntries: false);
     }
 
     [RelayCommand]
-    private void Stop() => _turnCancellation?.Cancel();
+    private void Stop() => CancelActiveAndQueuedTurns();
 
     [RelayCommand]
     private Task CreateBlankAsync() => CreateBlankForPlatformAsync(PlatformIds.Xiaohongshu);
@@ -1435,7 +1450,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         if (_disposed) return;
         _disposed = true;
         _publish.PublishCompleted -= OnPublishCompleted;
-        _turnCancellation?.Cancel();
+        CancelActiveAndQueuedTurns();
         _saveGate.Dispose();
     }
 }

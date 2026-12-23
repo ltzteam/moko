@@ -10,7 +10,7 @@
   <Panel>
     <Grid>
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="{Binding Creative.SidebarColumnWidth, Mode=TwoWay}" />
+        <ColumnDefinition Width="{Binding Creative.SidebarColumnWidth}" MinWidth="{Binding Creative.SidebarMinWidth}" MaxWidth="{Binding Creative.SidebarMaxWidth}" />
         <ColumnDefinition Width="Auto" />
         <ColumnDefinition Width="*" />
       </Grid.ColumnDefinitions>
@@ -45,7 +45,7 @@
               <ItemsControl ItemsSource="{Binding Creative.VisibleSessions}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Border Classes="session-row" Classes.active="{Binding IsSelected}" Padding="0" Margin="0,0,10,3" CornerRadius="8" ClipToBounds="True">
+                    <Border Classes="session-row" Classes.active="{Binding IsSelected}" Padding="0" Margin="0,0,30,3" CornerRadius="8" ClipToBounds="True">
                       <Border.ContextFlyout>
                         <MenuFlyout>
                           <MenuItem Header="重命名" Command="{Binding StartRenameCommand}" />
@@ -120,7 +120,7 @@
         </Grid>
       </Border>
 
-      <GridSplitter Grid.Column="1" Classes="sidebar-resizer" Width="5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+      <GridSplitter x:Name="SidebarResizer" Grid.Column="1" Classes="sidebar-resizer" Width="5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                     ResizeDirection="Columns" Background="Transparent"
                     IsVisible="{Binding !Creative.HistoryCollapsed}" ToolTip.Tip="拖动调整侧栏宽度" />
 

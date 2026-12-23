@@ -11,6 +11,15 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         AvaloniaXamlLoader.Load(this);
+        var sidebarResizer = this.FindControl<GridSplitter>("SidebarResizer");
+        if (sidebarResizer is not null)
+        {
+            sidebarResizer.DragCompleted += (_, _) =>
+            {
+                if (DataContext is MainViewModel main && sidebarResizer.Parent is Grid g)
+                    main.Creative.SyncSidebarWidthFromColumn(g.ColumnDefinitions[0].Width.Value);
+            };
+        }
         Opened += (_, _) =>
         {
             if (DataContext is MainViewModel main) main.Creative.RequestComposerFocus();

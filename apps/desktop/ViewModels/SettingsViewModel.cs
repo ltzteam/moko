@@ -105,7 +105,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     public bool ShowKeySummary => !IsEditingKey && HasSavedKey;
     public bool ShowKeyInput => !ShowKeySummary;
-    public bool KeySummarySavedBadge => ShowKeySummary;
 
     partial void OnIsEditingKeyChanged(bool value) => NotifyKeyModeChanged();
     partial void OnHasSavedKeyChanged(bool value) => NotifyKeyModeChanged();
@@ -114,7 +113,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(ShowKeySummary));
         OnPropertyChanged(nameof(ShowKeyInput));
-        OnPropertyChanged(nameof(KeySummarySavedBadge));
     }
 
     private (string? Key, bool HasValue) ReadStoredKey()

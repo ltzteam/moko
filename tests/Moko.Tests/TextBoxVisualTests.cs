@@ -127,6 +127,24 @@ $"innerBorder th={innerBorder?.BorderThickness} name={innerBorder?.Name} count={
         window.Close();
     }
 
+    [AvaloniaFact]
+    public void SelectAll_propagates_selection_range_to_text_presenter()
+    {
+        var input = new TextBox { Text = "hello world", Width = 280 };
+        var window = new Window { Content = input };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        input.SelectAll();
+        Dispatcher.UIThread.RunJobs();
+
+        var tp = input.GetVisualDescendants().OfType<TextPresenter>().First();
+        Assert.Equal(0, tp.SelectionStart);
+        Assert.Equal("hello world".Length, tp.SelectionEnd);
+        Assert.True(tp.ShowSelectionHighlight);
+        window.Close();
+    }
+
     private static CreativeWorkspaceViewModel CreateWorkspace(TestStore fixture) =>
         new(fixture.Store, fixture.Creations, fixture.Assets,
             new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load()),

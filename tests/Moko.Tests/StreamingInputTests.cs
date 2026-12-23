@@ -86,6 +86,96 @@ public sealed class StreamingInputTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task Rapid_followup_sends_supersede_unstarted_queued_turns_without_phantom_messages()
+    {
+        using var fixture = new TestStore();
+        var model = new SlowThenFastModel();
+        var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
+            new CreativeAgent(fixture.Store, fixture.Creations, model, CreativeSkill.Load()),
+            new PublishService(fixture.Store, new StubRunner()), new FakeInteractions());
+
+        workspace.Composer = "第一轮长回复";
+        var t1 = workspace.SendCommand.ExecuteAsync(null);
+        await model.FirstStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Dispatcher.UIThread.RunJobs();
+
+        // A 还没退出时连续发送 B 和 C：B 尚未开始执行，应被取消合并，不能跟在后面产生多余回复
+        workspace.Composer = "中间被跳过的输入B";
+        var tB = workspace.SendCommand.ExecuteAsync(null);
+        workspace.Composer = "最终想要的输入C";
+        var tC = workspace.SendCommand.ExecuteAsync(null);
+
+        await Task.WhenAll(t1, tB, tC).WaitAsync(TimeSpan.FromSeconds(5));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(workspace.Busy);
+        Assert.Equal(2, model.Calls); // 只跑了 A 和 C，B 不产生模型轮次
+        var msgs = fixture.Store.ListMessages(workspace.CurrentSessionId!.Value);
+        Assert.DoesNotContain(msgs, m => m.Role == Moko.Domain.ChatRole.User && m.Content.Contains("中间被跳过"));
+        var completeAssistant = msgs.Last(m => m.Role == Moko.Domain.ChatRole.Assistant && m.Status == Moko.Domain.MessageStatus.Complete);
+        Assert.Equal("针对补充后的回复", completeAssistant.Content);
+        Assert.False(workspace.IsStatusError);
+        Assert.Equal("", workspace.Composer);
+    }
+
+    [AvaloniaFact]
+    public async Task Send_during_retry_serializes_on_gate_and_does_not_clear_busy_prematurely()
+    {
+        using var fixture = new TestStore();
+        var session = fixture.Store.CreateSession("重试并发测试");
+        fixture.Store.AppendMessage(session.Id, Moko.Domain.ChatRole.User, "原始问题", "{}", Moko.Domain.MessageStatus.Complete);
+        var failedMsg = fixture.Store.AppendMessage(session.Id, Moko.Domain.ChatRole.Assistant, "旧回复", "{}", Moko.Domain.MessageStatus.Failed);
+        var model = new GateTrackingModel();
+        var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
+            new CreativeAgent(fixture.Store, fixture.Creations, model, CreativeSkill.Load()),
+            new PublishService(fixture.Store, new StubRunner()), new FakeInteractions());
+        await workspace.SelectSessionCommand.ExecuteAsync(session.Id);
+        Dispatcher.UIThread.RunJobs();
+
+        var item = workspace.Messages.Last(m => m.Id == failedMsg.Id);
+        Assert.True(item.CanRetry);
+        var retryTask = item.RetryCommand.ExecuteAsync(null);
+        await model.RetryStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(workspace.Busy);
+
+        workspace.Composer = "重试期间的新消息";
+        var sendTask = workspace.SendCommand.ExecuteAsync(null);
+        // 重试被取消并退出后，发送应接着执行；在 send 完成前 Busy 不应被 retry 的 finally 提前清掉
+        await sendTask.WaitAsync(TimeSpan.FromSeconds(5));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(workspace.Busy);
+        Assert.Equal(1, model.MaxConcurrent); // 从未并发执行模型流
+        Assert.Equal(2, model.Calls); // 1 次 retry 模型流 + 1 次新 send 模型流
+        await retryTask.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private sealed class GateTrackingModel : IChatModel
+    {
+        public readonly TaskCompletionSource RetryStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls, _active;
+        public int Calls => Volatile.Read(ref _calls);
+        public int MaxConcurrent { get; private set; }
+
+        public async IAsyncEnumerable<ChatModelEvent> StreamAsync(ChatModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            var call = Interlocked.Increment(ref _calls);
+            var now = Interlocked.Increment(ref _active);
+            MaxConcurrent = Math.Max(MaxConcurrent, now);
+            try
+            {
+                yield return new TextDelta("流" + call);
+                if (call == 1)
+                {
+                    RetryStarted.TrySetResult();
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+            }
+            finally { Interlocked.Decrement(ref _active); }
+        }
+    }
+
     private sealed class SlowThenFastModel : IChatModel
     {
         public readonly TaskCompletionSource FirstStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -40,7 +40,7 @@ public sealed partial class PublishBatchItemViewModel : ViewModelBase
         _issues = issues;
         _targetName = confirmation?.Target.DisplayName ?? "当前 Chrome";
         _targetConfirmed = confirmation?.Target.IsConfirmed ?? false;
-        _targetStatusText = TargetConfirmed ? $"目标账号：{_targetName}" : $"将使用当前 Chrome 已登录的{PlatformShortName}账号";
+        _targetStatusText = TargetConfirmed ? $"绑定账号：{_targetName}" : $"使用当前 Chrome 已登录的{PlatformShortName}账号";
         _isSelected = confirmation is not null && excludedReason is null && issues.Count == 0 && DraftStatus == DraftStatus.Draft;
         _itemStatus = excludedReason is not null ? "不可纳入" : "待确认";
         if (excludedReason is not null) _issues = [excludedReason];
