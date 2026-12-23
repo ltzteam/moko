@@ -32,13 +32,26 @@
               <TextBlock Text="模型名称（ANTHROPIC_MODEL）" Classes="caption" />
               <TextBox Text="{Binding Model}" Watermark="claude-opus-5-5 或第三方模型 ID" />
             </StackPanel>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBox x:Name="ApiKeyInput" Text="{Binding ApiKey}" Watermark="{Binding ApiKeyWatermark}" PasswordChar="•" />
+            <Border Classes="paper" Padding="14,12" IsVisible="{Binding ShowKeySummary}">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="4" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding KeySummaryText}" FontFamily="Menlo" FontSize="14" FontWeight="SemiBold" />
+                  <TextBlock Text="已保存到 macOS Keychain · 完整密钥不回显" Classes="caption" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Button Content="更换密钥" Classes="small" Command="{Binding BeginReplaceKeyCommand}" />
+                  <Button Content="删除密钥" Classes="small" Command="{Binding ClearKeyCommand}" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <Grid IsVisible="{Binding ShowKeyInput}" ColumnDefinitions="*,Auto">
+              <TextBox x:Name="ApiKeyInput" Text="{Binding ApiKey}" Watermark="输入新的 API Key（保存后只显示尾号）" PasswordChar="•" />
               <ToggleButton x:Name="RevealKeyToggle" Grid.Column="1" Content="显示" Classes="small" Margin="8,0,0,0" Checked="RevealKey_Changed" Unchecked="RevealKey_Changed" ToolTip.Tip="显示或隐藏输入的密钥" />
             </Grid>
             <WrapPanel>
-              <Button Content="保存配置" Classes="primary" Command="{Binding SaveKeyCommand}" Margin="0,0,8,8" />
-              <Button Content="删除密钥" Command="{Binding ClearKeyCommand}" Margin="0,0,8,8" />
+              <Button Content="保存配置" Classes="primary" Command="{Binding SaveKeyCommand}" Margin="0,0,8,8" IsVisible="{Binding ShowKeyInput}" />
+              <Button Content="取消更换" Command="{Binding CancelReplaceKeyCommand}" Margin="0,0,8,8" IsVisible="{Binding ShowKeyInput}" />
+              <Button Content="保存接口配置" Command="{Binding SaveKeyCommand}" Margin="0,0,8,8" IsVisible="{Binding ShowKeySummary}" />
               <Button Content="恢复默认接口" Command="{Binding ResetEndpointCommand}" Margin="0,0,8,8" />
               <Button Content="重新检查" Command="{Binding RefreshCommand}" Margin="0,0,0,8" />
             </WrapPanel>

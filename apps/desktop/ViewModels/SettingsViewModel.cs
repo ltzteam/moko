@@ -51,6 +51,18 @@ public sealed partial class SettingsViewModel : ViewModelBase
         var resolved = ClaudeEndpointOptions.Resolve(_endpointStore.Load(), _environment);
         _baseUrl = resolved.BaseUrl;
         _model = resolved.Model;
+        try
+        {
+            var stored = ReadStoredKey();
+            _hasSavedKey = stored.HasValue || (_secrets is not IReadableApiKeyStore && _secrets.IsConfigured());
+            _keySummaryText = BuildKeySummary(stored.Key);
+        }
+        catch
+        {
+            _hasSavedKey = false;
+            _keySummaryText = "••••••••••••";
+        }
+        _isEditingKey = !_hasSavedKey;
     }
 
     [ObservableProperty] private AppearanceOption? _selectedAppearance;
@@ -87,17 +99,40 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public string ModelStatusBadge => ModelStatusKind switch { "success" => "已配置", "warning" => "未配置", "error" => "读取异常", _ => "检查中" };
     public string BrowserStatusBadge => BrowserStatusKind switch { "success" => "已连接", "warning" => "待连接", "error" => "需修复", _ => "检查中" };
 
-    public string ApiKeyWatermark
+    [ObservableProperty] private bool _isEditingKey;
+    [ObservableProperty] private bool _hasSavedKey;
+    [ObservableProperty] private string _keySummaryText = "••••••••••••";
+
+    public bool ShowKeySummary => !IsEditingKey && HasSavedKey;
+    public bool ShowKeyInput => !ShowKeySummary;
+    public bool KeySummarySavedBadge => ShowKeySummary;
+
+    partial void OnIsEditingKeyChanged(bool value) => NotifyKeyModeChanged();
+    partial void OnHasSavedKeyChanged(bool value) => NotifyKeyModeChanged();
+
+    private void NotifyKeyModeChanged()
     {
-        get
+        OnPropertyChanged(nameof(ShowKeySummary));
+        OnPropertyChanged(nameof(ShowKeyInput));
+        OnPropertyChanged(nameof(KeySummarySavedBadge));
+    }
+
+    private (string? Key, bool HasValue) ReadStoredKey()
+    {
+        if (_secrets is IReadableApiKeyStore readable)
         {
-            try
-            {
-                if (_secrets.IsConfigured()) return "密钥已保存到 Keychain（输入新密钥可替换）";
-            }
-            catch { }
-            return "输入 API Key（支持 ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN）";
+            var key = readable.GetApiKey();
+            return (key, !string.IsNullOrEmpty(key));
         }
+        return (null, _secrets.IsConfigured());
+    }
+
+    private static string BuildKeySummary(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key) || key.Length < 4) return "••••••••••••";
+        var tail = key[^4..];
+        var prefix = key.StartsWith("sk-", StringComparison.Ordinal) ? "sk-" : "";
+        return $"{prefix}••••••••{tail}";
     }
     public bool HasKeyFeedback => !string.IsNullOrWhiteSpace(KeyFeedback);
     public bool KeyFeedbackIsError => KeyFeedbackKind == "error";
@@ -144,19 +179,21 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         try
         {
-            var savedKey = _secrets.IsConfigured();
+            var stored = ReadStoredKey();
+            HasSavedKey = stored.HasValue;
+            KeySummaryText = BuildKeySummary(stored.Key);
+            var savedKey = HasSavedKey;
             var envAuth = NonEmpty(_environment("ANTHROPIC_AUTH_TOKEN")) is not null;
             var envApiKey = NonEmpty(_environment("ANTHROPIC_API_KEY")) is not null;
             var configured = savedKey || envAuth || envApiKey;
             var options = ClaudeEndpointOptions.Resolve(_endpointStore.Load(), _environment);
-            var keySource = savedKey ? "macOS Keychain（已保存，留空输入框不会清除）"
+            var keySource = savedKey ? "macOS Keychain（已保存）"
                 : envAuth ? "环境变量 ANTHROPIC_AUTH_TOKEN"
                 : envApiKey ? "环境变量 ANTHROPIC_API_KEY" : "未配置";
             ModelStatus = configured
                 ? $"当前生效：接口 {options.BaseUrl}；模型 {options.Model}；密钥 {keySource}。环境变量仅在上方未填写时作为默认值。"
                 : $"当前接口：{options.BaseUrl}；模型：{options.Model}。尚未配置密钥，请在下方输入后点击保存配置。";
             ModelStatusKind = configured ? "success" : "warning";
-            OnPropertyChanged(nameof(ApiKeyWatermark));
         }
         catch (Exception error)
         {
@@ -206,16 +243,36 @@ public sealed partial class SettingsViewModel : ViewModelBase
         }
         try
         {
-            if (!string.IsNullOrWhiteSpace(ApiKey)) _secrets.SaveApiKey(ApiKey.Trim());
+            var savedNewKey = !string.IsNullOrWhiteSpace(ApiKey);
+            if (savedNewKey) _secrets.SaveApiKey(ApiKey.Trim());
             _endpointStore.Save(new ClaudeEndpointSettings(NonEmpty(BaseUrl), NonEmpty(Model)));
             ApiKey = "";
+            IsEditingKey = false;
             Refresh();
-            SetKeyFeedback("配置已保存。API Key 已安全保存在 Keychain（输入框留空表示不修改密钥）。", "success");
+            SetKeyFeedback(savedNewKey
+                ? "已保存到 macOS Keychain，下方显示脱敏尾号摘要；如需换绑请点击「更换密钥」。"
+                : "接口配置已保存，原密钥保持不变。", "success");
         }
         catch (Exception error)
         {
             SetKeyFeedback("保存失败，已保留你输入的内容：" + error.Message, "error");
         }
+    }
+
+    [RelayCommand]
+    private void BeginReplaceKey()
+    {
+        ApiKey = "";
+        IsEditingKey = true;
+        KeyFeedback = "";
+    }
+
+    [RelayCommand]
+    private void CancelReplaceKey()
+    {
+        ApiKey = "";
+        IsEditingKey = !HasSavedKey;
+        KeyFeedback = "";
     }
 
     [RelayCommand]
@@ -251,8 +308,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
         try
         {
             _secrets.Clear();
+            ApiKey = "";
+            IsEditingKey = true;
             Refresh();
-            SetKeyFeedback("已从 Keychain 删除密钥。", "success");
+            SetKeyFeedback("已从 Keychain 删除密钥，可输入新密钥重新保存。", "success");
         }
         catch (Exception error)
         {

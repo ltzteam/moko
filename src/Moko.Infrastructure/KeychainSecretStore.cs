@@ -4,7 +4,7 @@ using Moko.Application;
 
 namespace Moko.Infrastructure;
 
-public sealed class KeychainSecretStore : IApiKeyStore
+public sealed class KeychainSecretStore : IApiKeyStore, IReadableApiKeyStore
 {
     private const string Service = "com.moko.app";
     private const string Account = "anthropic-api-key";

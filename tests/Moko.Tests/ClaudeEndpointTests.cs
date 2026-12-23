@@ -156,7 +156,7 @@ public sealed class ClaudeEndpointTests
 
         Assert.False(vm.KeyFeedbackIsError);
         Assert.Equal(new ClaudeEndpointSettings("https://api.longcat.chat/anthropic/", "LongCat-2.5"), store.Settings);
-        Assert.Contains("已保存到 Keychain", vm.ApiKeyWatermark);
+        Assert.True(vm.ShowKeySummary);
         Assert.Equal("已配置", vm.ModelStatusBadge);
         Assert.Contains("LongCat-2.5", vm.ModelStatus);
         Assert.Contains("https://api.longcat.chat", vm.ModelStatus);

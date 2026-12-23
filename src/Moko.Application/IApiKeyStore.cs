@@ -6,3 +6,8 @@ public interface IApiKeyStore
     void SaveApiKey(string apiKey);
     void Clear();
 }
+
+public interface IReadableApiKeyStore
+{
+    string? GetApiKey();
+}
