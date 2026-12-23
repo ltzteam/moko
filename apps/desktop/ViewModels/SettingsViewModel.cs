@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Moko.Application;
 using Moko.Desktop.Services;
+using Moko.Infrastructure;
 using Moko.MacOS;
 using Moko.Publishing;
 
@@ -11,6 +12,8 @@ namespace Moko.Desktop.ViewModels;
 public sealed partial class SettingsViewModel : ViewModelBase
 {
     private readonly IApiKeyStore _secrets;
+    private readonly IClaudeEndpointStore _endpointStore;
+    private readonly Func<string, string?> _environment;
     private readonly IObservationTransport _transport;
     private readonly IUserInteractions _interactions;
     private readonly IBrowserSetupRunner _browserSetup;
@@ -34,14 +37,20 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private readonly Action<string>? _applyAppearance;
 
     public SettingsViewModel(IApiKeyStore secrets, IObservationTransport transport, IUserInteractions interactions,
-        IBrowserSetupRunner? browserSetup = null, string appearanceMode = "System", Action<string>? applyAppearance = null)
+        IBrowserSetupRunner? browserSetup = null, string appearanceMode = "System", Action<string>? applyAppearance = null,
+        IClaudeEndpointStore? endpointStore = null, Func<string, string?>? environment = null)
     {
         _secrets = secrets;
+        _endpointStore = endpointStore ?? new InMemoryEndpointStore();
+        _environment = environment ?? (_ => null);
         _transport = transport;
         _interactions = interactions;
         _browserSetup = browserSetup ?? new BrowserSetupRunner();
         _applyAppearance = applyAppearance;
         _selectedAppearance = AppearanceOptions.FirstOrDefault(o => o.Key == appearanceMode) ?? AppearanceOptions[0];
+        var resolved = ClaudeEndpointOptions.Resolve(_endpointStore.Load(), _environment);
+        _baseUrl = resolved.BaseUrl;
+        _model = resolved.Model;
     }
 
     [ObservableProperty] private AppearanceOption? _selectedAppearance;
@@ -60,6 +69,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
     }
 
     [ObservableProperty] private string _apiKey = "";
+    [ObservableProperty] private string _baseUrl = ClaudeEndpointOptions.DefaultBaseUrl;
+    [ObservableProperty] private string _model = ClaudeEndpointOptions.DefaultModel;
     [ObservableProperty] private string _modelStatus = "正在检查 Claude 配置…";
     [ObservableProperty] private string _browserStatus = "正在检查浏览器组件…";
     [ObservableProperty] private bool _busy;
@@ -76,6 +87,18 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public string ModelStatusBadge => ModelStatusKind switch { "success" => "已配置", "warning" => "未配置", "error" => "读取异常", _ => "检查中" };
     public string BrowserStatusBadge => BrowserStatusKind switch { "success" => "已连接", "warning" => "待连接", "error" => "需修复", _ => "检查中" };
 
+    public string ApiKeyWatermark
+    {
+        get
+        {
+            try
+            {
+                if (_secrets.IsConfigured()) return "密钥已保存到 Keychain（输入新密钥可替换）";
+            }
+            catch { }
+            return "输入 API Key（支持 ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN）";
+        }
+    }
     public bool HasKeyFeedback => !string.IsNullOrWhiteSpace(KeyFeedback);
     public bool KeyFeedbackIsError => KeyFeedbackKind == "error";
     public bool KeyFeedbackIsSuccess => KeyFeedbackKind == "success";
@@ -121,11 +144,19 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         try
         {
-            var configured = _secrets.IsConfigured();
+            var savedKey = _secrets.IsConfigured();
+            var envAuth = NonEmpty(_environment("ANTHROPIC_AUTH_TOKEN")) is not null;
+            var envApiKey = NonEmpty(_environment("ANTHROPIC_API_KEY")) is not null;
+            var configured = savedKey || envAuth || envApiKey;
+            var options = ClaudeEndpointOptions.Resolve(_endpointStore.Load(), _environment);
+            var keySource = savedKey ? "macOS Keychain（已保存，留空输入框不会清除）"
+                : envAuth ? "环境变量 ANTHROPIC_AUTH_TOKEN"
+                : envApiKey ? "环境变量 ANTHROPIC_API_KEY" : "未配置";
             ModelStatus = configured
-                ? "Claude API Key 已保存在 macOS Keychain。默认模型：claude-opus-5-5。"
-                : "尚未配置 Claude API Key。密钥仅写入 macOS Keychain。";
+                ? $"当前生效：接口 {options.BaseUrl}；模型 {options.Model}；密钥 {keySource}。环境变量仅在上方未填写时作为默认值。"
+                : $"当前接口：{options.BaseUrl}；模型：{options.Model}。尚未配置密钥，请在下方输入后点击保存配置。";
             ModelStatusKind = configured ? "success" : "warning";
+            OnPropertyChanged(nameof(ApiKeyWatermark));
         }
         catch (Exception error)
         {
@@ -167,22 +198,51 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private void SaveKey()
     {
-        if (string.IsNullOrWhiteSpace(ApiKey))
+        var hasEnvKey = NonEmpty(_environment("ANTHROPIC_AUTH_TOKEN")) is not null || NonEmpty(_environment("ANTHROPIC_API_KEY")) is not null;
+        if (string.IsNullOrWhiteSpace(ApiKey) && !_secrets.IsConfigured() && !hasEnvKey)
         {
-            SetKeyFeedback("请输入要保存的 API Key。", "error");
+            SetKeyFeedback("请输入要保存的 API Key，或设置环境变量 ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN。", "error");
             return;
         }
         try
         {
-            _secrets.SaveApiKey(ApiKey.Trim());
+            if (!string.IsNullOrWhiteSpace(ApiKey)) _secrets.SaveApiKey(ApiKey.Trim());
+            _endpointStore.Save(new ClaudeEndpointSettings(NonEmpty(BaseUrl), NonEmpty(Model)));
             ApiKey = "";
             Refresh();
-            SetKeyFeedback("已安全保存到 macOS Keychain。", "success");
+            SetKeyFeedback("配置已保存。API Key 已安全保存在 Keychain（输入框留空表示不修改密钥）。", "success");
         }
         catch (Exception error)
         {
             SetKeyFeedback("保存失败，已保留你输入的内容：" + error.Message, "error");
         }
+    }
+
+    [RelayCommand]
+    private void ResetEndpoint()
+    {
+        try
+        {
+            _endpointStore.Save(new ClaudeEndpointSettings());
+            var resolved = ClaudeEndpointOptions.Resolve(new ClaudeEndpointSettings(), _environment);
+            BaseUrl = resolved.BaseUrl;
+            Model = resolved.Model;
+            Refresh();
+            SetKeyFeedback("已恢复默认接口与模型配置。", "success");
+        }
+        catch (Exception error)
+        {
+            SetKeyFeedback("重置失败：" + error.Message, "error");
+        }
+    }
+
+    private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private sealed class InMemoryEndpointStore : IClaudeEndpointStore
+    {
+        private ClaudeEndpointSettings _settings = new();
+        public ClaudeEndpointSettings Load() => _settings;
+        public void Save(ClaudeEndpointSettings settings) => _settings = settings;
     }
 
     [RelayCommand]

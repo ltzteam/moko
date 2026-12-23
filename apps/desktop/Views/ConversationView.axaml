@@ -51,7 +51,20 @@
               Margin="0,0,0,14" IsVisible="False" Click="BackToBottom_Click" />
     </Panel>
 
-    <views:PublishNodeView Grid.Row="2" DataContext="{Binding PublishNode}" IsVisible="{Binding HasInlinePublishNode}" MaxHeight="380" Margin="0,8,0,0" />
+    <StackPanel Grid.Row="2" Spacing="6" Margin="0,8,0,0" IsVisible="{Binding HasInlinePublishNode}">
+      <Border Classes="card" Padding="12,8">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+          <TextBlock Text="发布前最后核对" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="{Binding PublishNode.DialogTitle}" Classes="caption" Margin="10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          <Button Grid.Column="2" Content="展开核对" Classes="small" Command="{Binding ToggleInlinePublishExpandedCommand}" IsVisible="{Binding !InlinePublishExpanded}" Margin="0,0,6,0" />
+          <Button Grid.Column="2" Content="收起（保留核对）" Classes="small" Command="{Binding ToggleInlinePublishExpandedCommand}" IsVisible="{Binding InlinePublishExpanded}" Margin="0,0,6,0" />
+          <Button Grid.Column="3" Content="×" Classes="chip-remove" Width="24" Height="24" MinHeight="24" Padding="0" Command="{Binding PublishNode.CancelCommand}" IsEnabled="{Binding PublishNode.CanClose}" ToolTip.Tip="取消这次核对" />
+        </Grid>
+      </Border>
+      <Grid IsVisible="{Binding InlinePublishExpanded}" MaxHeight="320">
+        <views:PublishNodeView DataContext="{Binding PublishNode}" MaxHeight="320" VerticalAlignment="Top" />
+      </Grid>
+    </StackPanel>
 
     <StackPanel Grid.Row="3" Spacing="6" Margin="0,6,0,0">
       <TextBlock Text="助手正在思考…" Classes="caption" IsVisible="{Binding Busy}" />

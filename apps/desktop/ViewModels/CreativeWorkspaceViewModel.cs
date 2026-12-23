@@ -133,6 +133,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [ObservableProperty] private PublishNodeViewModel? _publishNode;
     [ObservableProperty] private bool _manualPublishOpen;
     [ObservableProperty] private bool _hasPublishNode;
+    [ObservableProperty] private bool _inlinePublishExpanded = true;
     [ObservableProperty] private bool _newDraftIncludeXiaohongshu = true;
     [ObservableProperty] private bool _newDraftIncludeTwitter;
     [ObservableProperty] private bool _syncPanelOpen;
@@ -874,6 +875,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         PublishNode.ViewHistoryRequested += OnNodeViewHistoryRequested;
         HasPublishNode = true;
         PublishNode.Closed += OnPublishNodeClosed;
+        InlinePublishExpanded = true;
         ManualPublishOpen = manual;
     }
 
@@ -882,6 +884,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [RelayCommand] private void ToggleCoverPreview() { if (IsTwitterDraft) return; PreviewIsCover = !PreviewIsCover; OnPropertyChanged(nameof(ShowFullPreview)); OnPropertyChanged(nameof(ShowCoverPreview)); }
     [RelayCommand] private void ToggleAssistant() { AssistantCollapsed = !AssistantCollapsed; OnPropertyChanged(nameof(ShowSplit)); OnPropertyChanged(nameof(ShowConversationOnly)); OnPropertyChanged(nameof(ShowNoteOnly)); }
     [RelayCommand] private void CloseManualPublish() => ManualPublishOpen = false;
+    [RelayCommand] private void ToggleInlinePublishExpanded() => InlinePublishExpanded = !InlinePublishExpanded;
 
     private void NotifyValidationProperties()
     {
@@ -1053,6 +1056,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         PublishNode.ViewHistoryRequested += OnNodeViewHistoryRequested;
         HasPublishNode = true;
         PublishNode.Closed += OnPublishNodeClosed;
+        InlinePublishExpanded = true;
         ManualPublishOpen = manual;
     }
 

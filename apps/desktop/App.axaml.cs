@@ -39,7 +39,8 @@ public partial class App : Avalonia.Application
             var assets = new LocalAssetStorage(store, LocalAssetStorage.DefaultAssetRoot());
             var creations = new CreationService(store, assets);
             var secrets = new KeychainSecretStore();
-            var model = new KeychainClaudeChatModel(secrets, new HttpClient());
+            var endpointStore = new ClaudeEndpointStore();
+            var model = new KeychainClaudeChatModel(secrets, new HttpClient(), endpointStore);
             var platforms = PlatformCatalog.Shared;
             var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load(), platforms);
 
@@ -69,7 +70,7 @@ public partial class App : Avalonia.Application
                 {
                     UiPreferences.SaveThemeMode(mode);
                     RequestedThemeVariant = UiPreferences.ResolveVariant(mode);
-                }),
+                }, endpointStore: endpointStore, environment: Environment.GetEnvironmentVariable),
                 new DiagnosticsViewModel(runner, executor, interactions));
             window.DataContext = _main;
             desktop.MainWindow = window;

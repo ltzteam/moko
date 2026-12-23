@@ -33,6 +33,6 @@ make release  # 生成未签名的 artifacts/macos/Moko.app
 
 应用数据使用新的 `~/Library/Application Support/com.moko.app/avalonia` 目录，不读取旧 Tauri 数据库。Claude API Key 存在 macOS Keychain，只有主动发送的对话和附件会传给 Anthropic。
 
-在“设置”中配置 Claude 和浏览器组件。安装/修复浏览器组件前，应用会明确询问并正常重启 Chrome，保留默认 Profile，不强杀进程。本地自动化验收位于“发布 → 诊断工具”，操作方式见 `docs/phase-2-runbook.md`。
+在“设置”中配置模型接口（默认 Anthropic，支持自定义 Base URL / 模型名或以 `ANTHROPIC_BASE_URL`、`ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_MODEL` 环境变量作为默认值接入第三方兼容接口，设置页保存的配置优先）和浏览器组件。安装/修复浏览器组件前，应用会明确询问并正常重启 Chrome，保留默认 Profile，不强杀进程。本地自动化验收位于“发布 → 诊断工具”，操作方式见 `docs/phase-2-runbook.md`。
 
 隔离走查可设置 `MOKO_DATABASE_PATH`、`MOKO_ASSET_ROOT` 和 `MOKO_NATIVE_SOCKET`，避免使用正式本地数据。
