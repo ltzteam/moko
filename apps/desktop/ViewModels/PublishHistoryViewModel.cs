@@ -237,7 +237,7 @@ public sealed partial class PublishHistoryViewModel : ViewModelBase, IDisposable
         }))
         {
             var items = group.ToArray();
-            var perPlatform = items.GroupBy(i => i.Task.PlatformId).Select(g => $"{PlatformIds.ShortName(g.Key)} {StatusText(g.First().Task.Status)}");
+            var perPlatform = items.GroupBy(i => i.Task.PlatformId).Select(g => $"{PlatformIds.ShortName(g.Key)} {StatusText(g.First().Task.Status)}（{g.First().TargetName} · {g.First().CreatedAt}）");
             var summary = string.Join(" · ", perPlatform);
             Groups.Add(new PublishCreationGroupViewModel(group.Key, items[0].Title, summary, items));
         }

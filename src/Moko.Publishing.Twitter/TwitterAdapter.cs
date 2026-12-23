@@ -550,11 +550,18 @@ public sealed partial class TwitterAdapter : IPlatformAdapter, IPlatformTargetRe
 
     private static AdapterState AttachTweetEvidence(AdapterState state, Observation observation)
     {
-        var candidates = new List<string> { observation.Url };
+        var accountHandle = state.Data["account_handle"]?.GetValue<string>() ?? "";
+        var toastCandidates = new List<string>();
+        var ownCandidates = new List<string>();
+        if (!string.IsNullOrEmpty(observation.Url) && accountHandle.Length > 0 && observation.Url.Contains($"/{accountHandle}/status/", StringComparison.OrdinalIgnoreCase))
+            ownCandidates.Add(observation.Url);
         foreach (var element in observation.Elements)
         {
-            if (element.Attributes.TryGetValue("href", out var href) && !string.IsNullOrWhiteSpace(href)) candidates.Add(href);
+            if (!element.Attributes.TryGetValue("href", out var href) || string.IsNullOrWhiteSpace(href)) continue;
+            if (element.Key.Contains("toast", StringComparison.OrdinalIgnoreCase)) toastCandidates.Add(href);
+            else if (accountHandle.Length > 0 && href.Contains($"/{accountHandle}/status/", StringComparison.OrdinalIgnoreCase)) ownCandidates.Add(href);
         }
+        var candidates = toastCandidates.Concat(ownCandidates).ToList();
         var pattern = new Regex(@"(?:https?://(?:www\.)?(?:x|twitter)\.com)?/([A-Za-z0-9_]{1,15})/status/(\d{5,25})", RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(50));
         foreach (var candidate in candidates)
         {

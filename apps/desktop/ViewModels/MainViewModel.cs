@@ -38,6 +38,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         History.RetryUnsuccessfulBatchRequested = OpenCreativeActionAsync(Creative.RetryUnsuccessfulFromHistoryAsync);
         Creative.SettingsRequested += () => Navigate(AppPage.Settings);
         Creative.SessionNavigationRequested += () => Navigate(AppPage.Creative);
+        Creative.ViewPublishHistoryRequested += () => Navigate(AppPage.Publish);
     }
 
     public CreativeWorkspaceViewModel Creative { get; }

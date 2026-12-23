@@ -11,7 +11,7 @@
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="24">
+  <Grid RowDefinitions="Auto,Auto,*" Margin="24">
     <StackPanel Spacing="12">
       <StackPanel Orientation="Horizontal" Spacing="10">
         <Border Classes="badge success">
@@ -36,13 +36,14 @@
       <WrapPanel>
         <Button Content="对话" Classes="small" Command="{Binding ToggleAssistantCommand}" Margin="0,0,6,6" />
         <Button Content="复制为新创作" Classes="small" Command="{Binding CopyDraftCommand}" IsVisible="{Binding CanCopy}" Margin="0,0,6,6" />
+        <Button Content="同步主稿到…" Classes="small" Command="{Binding OpenSyncPanelCommand}" IsVisible="{Binding HasMultipleVariantTabs}" IsEnabled="{Binding !Busy}" Margin="0,0,6,6" />
+        <Button Content="AI 改写适配到此平台" Classes="small" Command="{Binding AdaptCurrentVariantCommand}" IsVisible="{Binding ShowAdaptCurrentVariant}" IsEnabled="{Binding IsEditorEditable}" Margin="0,0,6,6" />
         <Button Content="派生为 Twitter 草稿" Classes="small" Command="{Binding DeriveToTwitterCommand}" IsVisible="{Binding ShowDeriveToTwitter}" IsEnabled="{Binding CanDerive}" Margin="0,0,6,6" />
         <Button Content="派生为小红书草稿" Classes="small" Command="{Binding DeriveToXiaohongshuCommand}" IsVisible="{Binding ShowDeriveToXiaohongshu}" IsEnabled="{Binding CanDerive}" Margin="0,0,6,6" />
         <Button Content="撤销 AI 修改" Classes="small" Command="{Binding UndoCommand}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding CanUndo}" Margin="0,0,6,6" />
         <Button Content="发布前检查" Classes="primary small" Command="{Binding OpenPublishCommand}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding IsEditorEditable}" Margin="0,0,0,6" />
       </WrapPanel>
-    </StackPanel>
-    <Border Grid.Row="1" Classes="card" Padding="14" Margin="0,0,0,12" IsVisible="{Binding SyncPanelOpen}">
+    <Border x:Name="SyncPanelBorder" Classes="card" Padding="14" Margin="0,0,0,12" IsVisible="{Binding SyncPanelOpen}">
       <StackPanel Spacing="10">
         <TextBlock Text="同步主稿到其他平台版本" FontWeight="SemiBold" FontSize="14" />
         <TextBlock Text="{Binding SyncSourceSummary}" Classes="secondary" FontSize="12" />
@@ -68,13 +69,14 @@
         </WrapPanel>
       </StackPanel>
     </Border>
+    </StackPanel>
     <WrapPanel Grid.Row="1" Margin="0,12,0,16">
       <Button Content="{Binding EditTabLabel}" MinHeight="30" Classes="tab" Classes.active="{Binding ShowEdit}" Command="{Binding ShowEditModeCommand}" Margin="0,0,4,4" />
       <Button Content="预览" MinHeight="30" Classes="tab" Classes.active="{Binding ShowPreview}" Command="{Binding ShowPreviewModeCommand}" Margin="0,0,4,4" />
       <Button Content="完整笔记 / 封面效果" MinHeight="30" Classes="tab" Classes.active="{Binding PreviewIsCover}" Command="{Binding ToggleCoverPreviewCommand}" IsVisible="{Binding ShowCoverToggle}" Margin="0,0,4,4" />
     </WrapPanel>
 
-    <ScrollViewer x:Name="EditScrollViewer" Grid.Row="3" IsVisible="{Binding ShowEdit}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" >
+    <ScrollViewer x:Name="EditScrollViewer" Grid.Row="2" IsVisible="{Binding ShowEdit}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" >
       <StackPanel Spacing="18" Margin="0,0,14,0" HorizontalAlignment="Stretch">
         <StackPanel Spacing="8" IsVisible="{Binding ShowTitleField}">
           <Grid ColumnDefinitions="*,Auto">
@@ -137,7 +139,7 @@
       </StackPanel>
     </ScrollViewer>
 
-    <Border Grid.Row="3" Classes="paper" Padding="30" IsVisible="{Binding ShowXhsFullPreview}">
+    <Border Grid.Row="2" Classes="paper" Padding="30" IsVisible="{Binding ShowXhsFullPreview}">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled">
         <StackPanel MaxWidth="680" Spacing="18">
           <ItemsControl ItemsSource="{Binding Assets}">
@@ -157,7 +159,7 @@
       </ScrollViewer>
     </Border>
 
-    <Border Grid.Row="3" Classes="paper" Padding="28" IsVisible="{Binding ShowTwitterPreview}">
+    <Border Grid.Row="2" Classes="paper" Padding="28" IsVisible="{Binding ShowTwitterPreview}">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel MaxWidth="560" HorizontalAlignment="Left" Width="520" Spacing="14">
           <TextBlock Text="Twitter 帖子预览" Classes="caption" FontWeight="SemiBold" />
@@ -191,7 +193,7 @@
       </ScrollViewer>
     </Border>
 
-    <Grid Grid.Row="3" IsVisible="{Binding ShowCoverPreview}">
+    <Grid Grid.Row="2" IsVisible="{Binding ShowCoverPreview}">
       <Border Classes="card" Width="300" Padding="0" HorizontalAlignment="Center" VerticalAlignment="Top">
         <StackPanel>
           <Border Height="400" CornerRadius="10,10,0,0" ClipToBounds="True" Background="{DynamicResource MistBrush}">

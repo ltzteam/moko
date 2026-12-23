@@ -40,12 +40,16 @@
                   <TextBlock Text="发布目标" Classes="h3" />
                   <TextBlock Text="{Binding TargetStatusText}" Classes="caption" TextWrapping="Wrap" />
                 </StackPanel>
-                <Button Grid.Column="1" Content="{Binding CheckTargetButtonText}" Classes="small" Command="{Binding CheckTargetCommand}" IsEnabled="{Binding CanCheckTarget}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                  <Button Content="核对全部平台账号" Classes="small" Command="{Binding CheckAllTargetsCommand}" IsEnabled="{Binding CanCheckTarget}" />
+                  <Button Content="{Binding CheckTargetButtonText}" Classes="small" Command="{Binding CheckTargetCommand}" IsEnabled="{Binding CanCheckTarget}" />
+                </StackPanel>
               </Grid>
               <StackPanel Spacing="3">
                 <TextBlock Text="{Binding TargetName}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap" />
                 <TextBlock Text="{Binding TargetHintText}" Classes="caption" TextWrapping="Wrap" />
               </StackPanel>
+              <CheckBox Content="{Binding Items[0].HumanVerificationText}" IsChecked="{Binding SingleHumanVerified}" IsVisible="{Binding SingleRequiresHumanVerification}" FontSize="12" />
               <Border Classes="status warning" IsVisible="{Binding HasPreflightError}" Padding="12">
                 <StackPanel Spacing="8">
                   <TextBlock Text="{Binding TargetCheckError}" Classes="error" FontSize="13" />
@@ -125,6 +129,7 @@
         <StackPanel Spacing="8">
           <TextBlock Text="核对真实发布账号并解决所有内容问题后才能确认。" Classes="caption" TextWrapping="Wrap" IsVisible="{Binding !CanConfirm}" />
           <WrapPanel HorizontalAlignment="Right">
+            <Button Content="查看发布记录" Classes="small" Command="{Binding ViewHistoryCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,0" />
             <Button Content="取消剩余任务" Classes="small" Command="{Binding CancelRemainingCommand}" IsEnabled="{Binding CanCancelRemaining}" IsVisible="{Binding Busy}" Margin="0,0,8,0" />
             <Button Content="返回编辑" Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" Margin="0,0,8,0" />
             <Button Content="确认发布" Classes="primary" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirm}" MinWidth="112" />

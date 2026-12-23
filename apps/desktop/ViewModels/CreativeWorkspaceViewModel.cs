@@ -66,6 +66,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public event Action? SettingsRequested;
     public event Action? FocusComposerRequested;
     public event Action? SessionNavigationRequested;
+    public event Action? ViewPublishHistoryRequested;
 
     public void RequestComposerFocus() => FocusComposerRequested?.Invoke();
 
@@ -866,9 +867,11 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     {
         if (_draft is null) return;
         PublishNode?.Closed -= OnPublishNodeClosed;
+        PublishNode?.ViewHistoryRequested -= OnNodeViewHistoryRequested;
         PublishNode?.DisposeNodeResources();
         PublishNode = new PublishNodeViewModel(_publish, _store, _draft, prepared, _platforms, _interactions);
         PublishNode.SettingsRequested += OpenBrowserSettingsFromPublish;
+        PublishNode.ViewHistoryRequested += OnNodeViewHistoryRequested;
         HasPublishNode = true;
         PublishNode.Closed += OnPublishNodeClosed;
         ManualPublishOpen = manual;
@@ -1043,15 +1046,28 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             }
         }
         PublishNode?.Closed -= OnPublishNodeClosed;
+        PublishNode?.ViewHistoryRequested -= OnNodeViewHistoryRequested;
         PublishNode?.DisposeNodeResources();
         PublishNode = new PublishNodeViewModel(_publish, _store, _draft, confirmation, _platforms, _interactions);
         PublishNode.SettingsRequested += OpenBrowserSettingsFromPublish;
+        PublishNode.ViewHistoryRequested += OnNodeViewHistoryRequested;
         HasPublishNode = true;
         PublishNode.Closed += OnPublishNodeClosed;
         ManualPublishOpen = manual;
     }
 
     private Guid ConfirmationCreationIdOf(PublishConfirmation confirmation) => _store.GetDraft(confirmation.DraftId)?.CreationId ?? _draft!.CreationId;
+
+    private void OnNodeViewHistoryRequested()
+    {
+        if (PublishNode is not null)
+        {
+            PublishNode.ViewHistoryRequested -= OnNodeViewHistoryRequested;
+            PublishNode.DisposeNodeResources();
+        }
+        ClearPublishNode();
+        ViewPublishHistoryRequested?.Invoke();
+    }
 
     private void OpenBrowserSettingsFromPublish()
     {

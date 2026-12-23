@@ -242,6 +242,20 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         foreach (var item in Items) AttachItem(item);
         _publish.BatchProgressChanged += OnBatchProgressChanged;
         _publish.TargetChecked += OnTargetChecked;
+        _publish.TaskProgressed += OnTaskProgressedLive;
+    }
+
+    private void OnTaskProgressedLive(PublishTask task)
+    {
+        void Apply()
+        {
+            if (!Busy || task.Status != PublishRunStatus.Running) return;
+            var item = Items.FirstOrDefault(i => i.Confirmation?.Id == task.ConfirmationId) ?? Items.FirstOrDefault(i => i.DraftId == task.DraftId);
+            if (item is null) return;
+            item.ItemStatus = string.IsNullOrWhiteSpace(task.Message) ? "发布中" : $"发布中：{task.Message}";
+        }
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Apply();
+        else Avalonia.Threading.Dispatcher.UIThread.Post(Apply);
     }
 
     private void OnTargetChecked(PublishConfirmation updated)
@@ -327,6 +341,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
 
     public event Action? Closed;
     public event Action? SettingsRequested;
+    public event Action? ViewHistoryRequested;
 
     partial void OnBusyChanged(bool value) { OnPropertyChanged(nameof(CanClose)); OnPropertyChanged(nameof(CanCancelRemaining)); UpdateCanConfirm(); }
     partial void OnCheckingTargetChanged(bool value) { OnPropertyChanged(nameof(CanCheckTarget)); OnPropertyChanged(nameof(CheckTargetButtonText)); UpdateCanConfirm(); }
@@ -567,6 +582,73 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     }
 
     [RelayCommand]
+    private void ViewHistory() => ViewHistoryRequested?.Invoke();
+
+    public bool SingleRequiresHumanVerification => Items.Count > 0 && Items[0].RequiresHumanVerification;
+    public bool SingleHumanVerified
+    {
+        get => Items.Count > 0 && Items[0].HumanVerified;
+        set
+        {
+            if (Items.Count == 0) return;
+            Items[0].HumanVerified = value;
+            OnPropertyChanged();
+            UpdateCanConfirm();
+        }
+    }
+
+    [RelayCommand]
+    private async Task RefreshBatchSnapshotsAsync()
+    {
+        if (Busy || _draft is null) return;
+        if (!IsBatchItems)
+        {
+            if (TryRefreshConfirmationSnapshot()) Status = "已按最新内容刷新核对快照，请重新核对账号。";
+            return;
+        }
+        RefreshBatchConfirmationItems();
+    }
+
+    private void RefreshBatchConfirmationItems()
+    {
+        try
+        {
+            var draftIds = _store.ListDraftsByCreation(_draft.CreationId).Where(d => d.Status == DraftStatus.Draft).Select(d => d.Id).ToArray();
+            if (draftIds.Length == 0)
+            {
+                Status = "当前作品没有处于可编辑状态的平台版本可刷新。";
+                return;
+            }
+            var prepared = _publish.PrepareBatch(_draft.CreationId, draftIds);
+            Items.Clear();
+            _batchItemSubscriptionsClearPlaceholder();
+            foreach (var confirmation in prepared.Confirmations)
+            {
+                var item = CreateItem(confirmation);
+                Items.Add(item);
+                AttachItem(item);
+            }
+            foreach (var excluded in prepared.Excluded)
+            {
+                Items.Add(new PublishBatchItemViewModel(null, _store.GetDraft(excluded.DraftId), [excluded.Reason], excluded.Reason, _platforms, CheckItemTargetAsync, OnItemStateChanged));
+            }
+            Submitted = false;
+            Error = "";
+            TargetCheckError = "";
+            Status = "已按最新草稿内容刷新核对，请重新核对账号并确认。";
+            SyncMirrorProperties();
+            UpdateCanConfirm();
+        }
+        catch (Exception error)
+        {
+            Status = "刷新核对快照失败：" + error.Message;
+            UpdateCanConfirm();
+        }
+    }
+
+    private void _batchItemSubscriptionsClearPlaceholder() { }
+
+    [RelayCommand]
     private void Cancel()
     {
         if (!CanClose) return;
@@ -579,6 +661,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
     {
         _publish.BatchProgressChanged -= OnBatchProgressChanged;
         _publish.TargetChecked -= OnTargetChecked;
+        _publish.TaskProgressed -= OnTaskProgressedLive;
         _targetCheckCancellation?.Cancel();
         _targetCheckCancellation?.Dispose();
         _targetCheckCancellation = null;
@@ -688,28 +771,9 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         if (Items.Count == 0) return;
         if (IsBatchItems)
         {
-            // 批次中某项 revision 冲突：刷新各未提交版本的确认快照并提示重新核对
-            var refreshed = new List<PublishConfirmation>();
-            foreach (var item in Items.Where(i => i.Confirmation is not null))
-            {
-                var d = _store.GetDraft(item.DraftId);
-                if (d is { Status: DraftStatus.Draft })
-                {
-                    try
-                    {
-                        item.Confirmation = _publish.Prepare(d.Id, d.Revision);
-                        item.RefreshFromConfirmation(_store);
-                        ValidateItem(item);
-                    }
-                    catch { }
-                }
-                item.TargetConfirmed = item.Confirmation?.Target.IsConfirmed ?? false;
-                item.RefreshTargetsAfterState();
-            }
-            TargetCheckError = "部分草稿已变化，已加载最新快照，请重新核对账号并确认。";
+            RefreshBatchConfirmationItems();
             Error = error.Message;
-            SyncMirrorProperties();
-            UpdateCanConfirm();
+            Status = "部分草稿已变化，已加载最新快照，请重新核对账号并确认。";
             return;
         }
 
@@ -771,5 +835,7 @@ public sealed partial class PublishNodeViewModel : ViewModelBase
         OnPropertyChanged(nameof(CanCheckTarget));
         OnPropertyChanged(nameof(BatchSummaryText));
         OnPropertyChanged(nameof(DialogTitle));
+        OnPropertyChanged(nameof(SingleRequiresHumanVerification));
+        OnPropertyChanged(nameof(SingleHumanVerified));
     }
 }

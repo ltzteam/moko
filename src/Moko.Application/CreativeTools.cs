@@ -27,6 +27,8 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             ["body"] = StringSchema("改写后的完整正文（可选，省略则沿用源正文不截断）"),
             ["topics"] = ArraySchema("改写后的完整话题列表（可选）"),
             ["asset_ids"] = ArraySchema("改写后的完整配图 ID 顺序（可选）"),
+            ["expected_revision"] = new JsonObject { ["type"] = "integer", ["description"] = "更新已存在目标版本时的预期 revision（建议从 get_current_draft 获取最新值，防止覆盖用户并发修改）" },
+            ["expected_revision"] = new JsonObject { ["type"] = "integer", ["description"] = "更新已存在目标版本时的预期 revision（建议从 get_current_draft 获取最新值，防止覆盖用户并发修改）" },
             ["change_summary"] = StringSchema("本次改写摘要（可选）"),
         }, ["target_platform"])),
         new("get_current_draft", "读取当前会话活动作品的各平台版本（variants）、当前主稿与 revision。", ObjectSchema([], [])),
@@ -225,6 +227,11 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         else
         {
             if (existing.Status != DraftStatus.Draft) throw new DraftLockedException();
+            if (input["expected_revision"] is not null)
+            {
+                var expected = Revision(input);
+                if (existing.Revision != expected) throw new RevisionConflictException(existing.Revision);
+            }
             result = store.ApplyVariantSync(existing.Id, source.Id, existing.Revision, content, DraftChangeKind.Ai, summary, true);
             createdFlag = false;
         }

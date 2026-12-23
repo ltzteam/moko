@@ -392,7 +392,7 @@ public sealed class SqliteMokoStore : IMokoStore
             command.Parameters.AddWithValue("$draft", draftId.ToString());
             command.Parameters.AddWithValue("$expected", expectedTargetRevision);
             command.Parameters.AddWithValue("$source", sourceDraftId.ToString());
-            command.Parameters.AddWithValue("$baseline", Json(source.Content));
+            command.Parameters.AddWithValue("$baseline", Json(content));
             if (command.ExecuteNonQuery() != 1)
             {
                 var latest = GetDraft(connection, transaction, draftId);
@@ -564,7 +564,7 @@ public sealed class SqliteMokoStore : IMokoStore
             command.Parameters.AddWithValue("$topics", Json(content.Topics));
             command.Parameters.AddWithValue("$now", Text(now));
             command.Parameters.AddWithValue("$derivedFrom", draftId.ToString());
-            command.Parameters.AddWithValue("$derivedBase", Json(source.Content));
+            command.Parameters.AddWithValue("$derivedBase", Json(content));
             command.ExecuteNonQuery();
         }
         ReplaceAssets(connection, transaction, newDraftId, content.AssetIds);
@@ -950,6 +950,7 @@ public sealed class SqliteMokoStore : IMokoStore
             var confirmation = GetConfirmation(connection, transaction, confirmationId) ?? throw new PublishConfirmationException("发布确认不存在");
             if (confirmation.BatchId != batchId) throw new PublishConfirmationException("确认单不属于当前批次");
             if (confirmation.Status != PublishConfirmationStatus.Pending) throw new PublishConfirmationException("这次发布确认已处理，请重新发起");
+            if (!confirmation.Target.IsConfirmed) throw new PublishConfirmationException("发布账号尚未核对，请先核对目标账号");
             var draft = GetDraft(connection, transaction, confirmation.DraftId) ?? throw new InvalidOperationException("创作不存在");
             if (draft.Revision != confirmation.DraftRevision || draft.Status != DraftStatus.Draft)
                 throw new PublishConfirmationException("草稿已变化或已锁定，请重新核对后发起发布");
@@ -1091,7 +1092,7 @@ public sealed class SqliteMokoStore : IMokoStore
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "UPDATE publish_tasks SET status=$status,adapter_state_json=$state,message=$message,commit_attempted=$committed,updated_at=$now,published_url=COALESCE($url,published_url) WHERE id=$id;";
+        command.CommandText = "UPDATE publish_tasks SET status=$status,adapter_state_json=$state,message=$message,commit_attempted=CASE WHEN $committed=1 OR commit_attempted=1 THEN 1 ELSE 0 END,updated_at=$now,published_url=COALESCE($url,published_url) WHERE id=$id;";
         command.Parameters.AddWithValue("$status", completion.Status.ToString().ToLowerInvariant());
         command.Parameters.AddWithValue("$state", completion.AdapterStateJson);
         command.Parameters.AddWithValue("$message", (object?)completion.Message ?? DBNull.Value);
