@@ -44,6 +44,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         SupportsCover = true,
         SupportsLocation = true,
         SupportsMentions = true,
+        SupportsCollection = true,
         AllowedVideoExtensions = [".mp4", ".mov"],
         MaxVideoBytes = 500L * 1024 * 1024,
         MinVideoDurationSeconds = 0,
@@ -159,6 +160,13 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             if (!string.IsNullOrWhiteSpace(loc) && (loc.Trim().Length > 50 || loc.IndexOfAny(['\r', '\n']) >= 0))
                 issues.Add(Issue("location_invalid", "地点名称需在 1-50 字以内且不能包含换行", "location"));
         }
+        if (draft.Config["platform_options"] is JsonObject colOptNode)
+        {
+            var colName = (colOptNode["collection_name"] ?? colOptNode["CollectionName"])?.GetValue<string>()?.Trim();
+            var colNew = (colOptNode["create_new_collection"] ?? colOptNode["CreateNewCollection"])?.GetValue<bool>() == true;
+            if ((colNew && string.IsNullOrWhiteSpace(colName)) || (!string.IsNullOrEmpty(colName) && (colName.Length > 30 || colName.IndexOfAny(['\r', '\n']) >= 0)))
+                issues.Add(Issue("collection_invalid", "合集名称需在 1-30 字以内且不能包含换行", "collection"));
+        }
         if (draft.Config["platform_options"] is not JsonObject)
             CheckCover(draft, draft.Config["cover_crop_ratio"]?.GetValue<string>(), draft.Config["cover_asset_id"]?.GetValue<string>(), issues);
         return issues;
@@ -227,6 +235,14 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             var restoreImages = draft.Config["restore_draft_image_count"]?.GetValue<int>() ?? draft.AssetIds.Count;
             data["restore_image_count"] = restoreImages;
             data["assets"] = new JsonArray();
+        }
+        if (draft.Config["platform_options"] is JsonObject colOpts)
+        {
+            var colName = (colOpts["collection_name"] ?? colOpts["CollectionName"])?.GetValue<string>()?.Trim();
+            if (!string.IsNullOrWhiteSpace(colName)) data["collection_name"] = colName;
+            if ((colOpts["create_new_collection"] ?? colOpts["CreateNewCollection"])?.GetValue<bool>() == true) data["create_new_collection"] = true;
+            var colDesc = (colOpts["collection_description"] ?? colOpts["CollectionDescription"])?.GetValue<string>()?.Trim();
+            if (!string.IsNullOrWhiteSpace(colDesc)) data["collection_description"] = colDesc;
         }
         var mentions = ReadMentions(draft.Config);
         if (mentions.Count > 0) data["mentions"] = new JsonArray(mentions.Select(m => (JsonNode)m.Trim().TrimStart('@').Trim()).ToArray());
@@ -373,6 +389,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             case "restore_open": return RestoreDraftStep(state, observation);
             case "restore_verify": return RestoreVerifyStep(state, observation);
             case "save_draft_confirm": return SaveDraftConfirmStep(state, observation);
+            case "collection": return CollectionStep(state, observation);
+            case "collection_verify": return CollectionVerifyStep(state, observation);
             case "location": return LocationStep(state, observation);
             case "location_verify": return LocationVerifyStep(state, observation);
             case "location_clear": return LocationClearStep(state, observation);
@@ -945,6 +963,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (HasCover(state) && !VerifyCoverReadback(state, observation)) return Human(state, "提交前封面回读与目标封面不符");
         if (HasLocation(state) && !SafeNodes(observation, "xhs.location_chip", false).Any(chip => (chip.Text ?? "").Contains(Text(state, "location_name"), StringComparison.Ordinal)))
             return Human(state, "提交前地点定位与目标不符");
+        if (HasCollection(state) && !CollectionChipAttached(state, observation))
+            return Human(state, "提交前合集归属与目标不符");
         var publish = Unique(observation, "xhs.publish", true);
         if (publish is null && Unique(observation, "xhs.publish_host", true) is { } host)
         {
@@ -990,6 +1010,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     {
         if (HasCover(state)) return "cover";
         if (HasLocation(state)) return "location";
+        if (HasCollection(state)) return "collection";
         if (HasVisibility(state)) return "visibility";
         if (HasDeclarations(state)) return "declarations";
         if (HasSchedule(state) && Mode(state) != "save_only") return "schedule";
@@ -1101,7 +1122,15 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         return true;
     }
 
+    private static bool HasCollection(AdapterState state) => Text(state, "collection_name").Length > 0;
+
     private static string AfterLocationStep(AdapterState state)
+    {
+        if (HasCollection(state)) return "collection";
+        return AfterCollectionStep(state);
+    }
+
+    private static string AfterCollectionStep(AdapterState state)
     {
         if (HasVisibility(state)) return "visibility";
         if (HasDeclarations(state)) return "declarations";
@@ -1184,6 +1213,90 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             return Act(state, AfterLocationStep(state), Wait(0));
         }
         return WaitOr(state, "location_verify", 300, 15);
+    }
+
+    private static bool CollectionChipAttached(AdapterState state, Observation observation) =>
+        SafeNodes(observation, "xhs.collection_selected", false).Any(chip => (chip.Text ?? "").Contains(Text(state, "collection_name"), StringComparison.Ordinal));
+
+    private static AdapterDecision CollectionStep(AdapterState state, Observation observation)
+    {
+        var name = Text(state, "collection_name");
+        if (name.Length == 0 || CollectionChipAttached(state, observation)) return Act(state, AfterCollectionStep(state), Wait(0));
+
+        if (BoolData(state, "create_new_collection"))
+        {
+            var nameInput = Unique(observation, "xhs.collection_name_input", true);
+            if (nameInput is not null)
+            {
+                if ((nameInput.Value ?? "") != name)
+                {
+                    if (Number(state, "collection_name_attempts") >= 4) return Human(state, "新建合集名称写入后未回显");
+                    state.Data["collection_name_attempts"] = Number(state, "collection_name_attempts") + 1;
+                    return Act(state, "collection", new BrowserAction { Kind = ActionType.PasteText, Target = "xhs.collection_name_input", Text = name });
+                }
+                var desc = Text(state, "collection_description");
+                var descInput = Unique(observation, "xhs.collection_desc_input", true);
+                if (desc.Length > 0 && descInput is not null && (descInput.Value ?? "") != desc)
+                {
+                    if (Number(state, "collection_desc_attempts") >= 3) return Human(state, "新建合集简介写入后未回显");
+                    state.Data["collection_desc_attempts"] = Number(state, "collection_desc_attempts") + 1;
+                    return Act(state, "collection", new BrowserAction { Kind = ActionType.PasteText, Target = "xhs.collection_desc_input", Text = desc });
+                }
+                var createSubmit = Unique(observation, "xhs.collection_create_submit", true);
+                if (createSubmit is null) return Human(state, "创建合集确认按钮当前不可用");
+                // 创建合集是配置写操作，绝不带 Committing（最终发布保护标记）。
+                return Act(state, "collection_verify", new BrowserAction { Kind = ActionType.Click, Target = "xhs.collection_create_submit", Committing = false });
+            }
+
+            if (Unique(observation, "xhs.collection_new_trigger", true) is { } newTrigger)
+            {
+                if (Number(state, "attempts") >= 5) return Human(state, "新建合集表单未能打开");
+                state.Data["attempts"] = Number(state, "attempts") + 1;
+                return Act(state, "collection", new BrowserAction { Kind = ActionType.Click, Target = "xhs.collection_new_trigger" });
+            }
+            return ClickCollectionTrigger(state, observation);
+        }
+
+        var options = SafeNodes(observation, "xhs.collection_option", true).ToList();
+        var panelOpen = options.Count > 0 || Unique(observation, "xhs.collection_new_trigger", false) is not null;
+        if (panelOpen)
+        {
+            var exact = options.Where(option =>
+                option.Attributes.GetValueOrDefault("data-collection-name") == name ||
+                FirstLineOf(option.Text).Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (exact.Count > 1) return Human(state, "平台存在多个同名合集，无法唯一选择");
+            if (exact.Count == 1)
+            {
+                var target = IndexedTarget(observation, "xhs.collection_option", exact[0]);
+                return Act(state, "collection_verify", new BrowserAction { Kind = ActionType.Click, Target = target, Committing = false });
+            }
+            return WaitOr(state, "collection", 300, 12);
+        }
+        return ClickCollectionTrigger(state, observation);
+    }
+
+    private static AdapterDecision ClickCollectionTrigger(AdapterState state, Observation observation)
+    {
+        var trigger = Unique(observation, "xhs.collection_trigger", true);
+        if (trigger is null) return Human(state, "未找到选择合集入口");
+        if (Number(state, "attempts") >= 6) return Human(state, "合集选择面板未能打开");
+        state.Data["attempts"] = Number(state, "attempts") + 1;
+        return Act(state, "collection", new BrowserAction { Kind = ActionType.Click, Target = "xhs.collection_trigger" });
+    }
+
+    private static AdapterDecision CollectionVerifyStep(AdapterState state, Observation observation)
+    {
+        if (CollectionChipAttached(state, observation)) return Act(state, AfterCollectionStep(state), Wait(0));
+
+        var name = Text(state, "collection_name");
+        var exact = SafeNodes(observation, "xhs.collection_option", true)
+            .Where(option => option.Attributes.GetValueOrDefault("data-collection-name") == name || FirstLineOf(option.Text).Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (exact.Count == 1 && Number(state, "collection_auto_select") == 0)
+        {
+            state.Data["collection_auto_select"] = 1;
+            return Act(state, "collection_verify", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.collection_option", exact[0]) });
+        }
+        return WaitOr(state, "collection_verify", 300, 12);
     }
 
     private static string AfterVisibilityStep(AdapterState state)

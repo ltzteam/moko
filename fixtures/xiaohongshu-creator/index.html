@@ -207,7 +207,7 @@
                 </div>
                 <div class="content-settings" aria-hidden="true">
                   <div class="settings-header"><span>内容设置</span><span class="settings-collapse">收起 ⌃</span></div>
-                  <div class="setting-row"><span class="setting-name">加入合集</span><span class="setting-desc">汇集系列视频，有利于连续性观看</span><span class="setting-action">选择合集</span></div>
+                  <div class="setting-row"><span class="setting-name">加入合集</span><span class="setting-desc">汇集系列内容</span><button type="button" class="collection-trigger" id="collectionTriggerBtn">选择合集</button><span class="collection-selected-tag" id="collectionSelectedTag" hidden></span></div>
                   <div class="setting-row original-declaration" id="originalSetting"><span class="setting-name">原创声明</span><button id="originalSwitch" class="d-switch" role="switch" type="button" aria-checked="false"></button></div>
                   <div class="setting-row visibility-row"><span class="setting-name">可见范围</span><button type="button" id="visibilityTrigger" class="visibility-trigger" style="margin-left:auto;background:none;border:1px solid #ddd;border-radius:4px;padding:3px 8px">公开</button></div>
                   <div id="visibilityOptions" class="visibility-options" style="padding:4px 0 8px;display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="visibility-option" data-visibility="public">公开 · 所有人可见</button><button type="button" class="visibility-option" data-visibility="private">仅自己可见</button><button type="button" class="visibility-option" data-visibility="friends">好友可见</button></div>
@@ -244,9 +244,10 @@
   <input id="fileInput" class="upload-input" type="file" multiple accept=".jpg,.jpeg,.png,.webp" hidden />
   <template id="guideTemplate"><div id="guide" class="image-editor-ai-guide" role="dialog"><div class="guide-card"><h2>图片可以编辑啦</h2><p>拖动图片可以调整顺序，首图会作为封面。<br/>这是一个只用于本地自动化验收的提示。</p><button id="guideButton" class="feature-guide__btn" type="button">我知道了</button></div></div></template>
   <template id="captchaTemplate"><div id="captcha" class="verify-container" role="dialog"><div class="verify-card"><h2>安全验证</h2><p>请完成验证码后继续。Mock 不会自动处理验证。</p></div></div></template>
+  <div class="collection-panel" id="collectionPanel" hidden style="position:fixed;left:280px;bottom:160px;background:#fff;border:1px solid #ddd;border-radius:8px;padding:14px;z-index:58;width:360px"><div class="collection-list" id="collectionList"></div><button type="button" class="collection-new-trigger" id="collectionNewBtn">新建合集</button><div id="collectionCreateForm" hidden style="margin-top:8px"><input type="text" class="collection-name-input" id="colNameInput" placeholder="合集名称" /><input type="text" class="collection-desc-input" id="colDescInput" placeholder="合集简介（可选）" /><button type="button" class="collection-create-submit" id="colCreateSubmit">创建</button></div></div>
   <div id="locationPanel" class="location-panel" hidden style="position:fixed;left:300px;bottom:120px;background:#fff;border:1px solid #ddd;border-radius:8px;padding:14px;z-index:55;width:360px"><input type="text" class="location-search-input" id="locationSearchInput" placeholder="搜索地点" style="width:100%;padding:6px" /><div class="location-candidate-list" id="locationCandidates"></div></div>
-  <div id="coverModal" class="cover-modal" role="dialog" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:60;display:grid;place-items:center"><div style="width:520px;background:#fff;border-radius:10px;padding:20px"><h3>选择封面</h3><div class="cover-select-list" id="coverList" style="display:flex;gap:10px;margin:12px 0"></div><div style="display:flex;gap:8px;margin-bottom:16px"><button type="button" class="cover-ratio-option" data-cover-ratio="3:4">3:4</button><button type="button" class="cover-ratio-option" data-cover-ratio="1:1">1:1</button></div><button type="button" class="cover-confirm" id="coverConfirmBtn" style="background:#ff2442;color:#fff;border:0;border-radius:16px;padding:8px 22px">确认</button></div></div>
-  <div id="draftBoxModal" class="draft-box-modal" role="dialog" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:50;display:grid;place-items:center"><div class="draft-list" style="width:420px;background:#fff;border-radius:10px;padding:20px"><h3>草稿箱</h3><div class="draft-item" data-draft-id="local-draft-1" style="padding:10px;border:1px solid #eee;border-radius:6px;cursor:pointer">本地示例草稿标题</div></div></div>
+  <div id="coverModal" class="cover-modal" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:60;display:grid;place-items:center"><div style="width:520px;background:#fff;border-radius:10px;padding:20px"><h3>选择封面</h3><div class="cover-select-list" id="coverList" style="display:flex;gap:10px;margin:12px 0"></div><div style="display:flex;gap:8px;margin-bottom:16px"><button type="button" class="cover-ratio-option" data-cover-ratio="3:4">3:4</button><button type="button" class="cover-ratio-option" data-cover-ratio="1:1">1:1</button></div><button type="button" class="cover-confirm" id="coverConfirmBtn" style="background:#ff2442;color:#fff;border:0;border-radius:16px;padding:8px 22px">确认</button></div></div>
+  <div id="draftBoxModal" class="draft-box-modal" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:50;display:grid;place-items:center"><div class="draft-list" style="width:420px;background:#fff;border-radius:10px;padding:20px"><h3>草稿箱</h3><div class="draft-item" data-draft-id="local-draft-1" style="padding:10px;border:1px solid #eee;border-radius:6px;cursor:pointer">本地示例草稿标题</div></div></div>
   <template id="errorTemplate"><div id="errorDialog" class="error-dialog" role="dialog"><div class="error-card">系统繁忙，请稍后核对实际提交状态。</div></div></template>
 
   <script>
@@ -333,6 +334,42 @@
         });
       });
 
+      const localCollections = ['本地旅行合集', '本地探店合集'];
+      let selectedCollection = '';
+      function renderCollectionOptions() {
+        const list = $('collectionList');
+        list.innerHTML = '';
+        localCollections.forEach(name => {
+          const opt = document.createElement('div');
+          opt.className = 'collection-option';
+          opt.setAttribute('data-collection-name', name);
+          opt.textContent = name;
+          opt.style.padding = '6px';
+          opt.addEventListener('click', () => {
+            selectedCollection = name;
+            $('collectionSelectedTag').textContent = selectedCollection;
+            $('collectionSelectedTag').hidden = false;
+            $('collectionPanel').hidden = true;
+          });
+          list.append(opt);
+        });
+      }
+      $('collectionTriggerBtn').addEventListener('click', () => {
+        renderCollectionOptions();
+        $('collectionPanel').hidden = !$('collectionPanel').hidden;
+      });
+      $('collectionNewBtn').addEventListener('click', () => { $('collectionCreateForm').hidden = false; });
+      $('colCreateSubmit').addEventListener('click', () => {
+        const name = $('colNameInput').value.trim();
+        if (!name || localCollections.includes(name)) return;
+        localCollections.push(name);
+        selectedCollection = name;
+        $('collectionSelectedTag').textContent = name;
+        $('collectionSelectedTag').hidden = false;
+        $('collectionCreateForm').hidden = true;
+        $('collectionPanel').hidden = true;
+      });
+
       let coverRatio = '';
       $('coverEditBtn').addEventListener('click', () => {
         const list = $('coverList');
@@ -407,6 +444,42 @@
           });
           box.append(item);
         });
+      });
+
+      const localCollections = ['本地旅行合集', '本地探店合集'];
+      let selectedCollection = '';
+      function renderCollectionOptions() {
+        const list = $('collectionList');
+        list.innerHTML = '';
+        localCollections.forEach(name => {
+          const opt = document.createElement('div');
+          opt.className = 'collection-option';
+          opt.setAttribute('data-collection-name', name);
+          opt.textContent = name;
+          opt.style.padding = '6px';
+          opt.addEventListener('click', () => {
+            selectedCollection = name;
+            $('collectionSelectedTag').textContent = selectedCollection;
+            $('collectionSelectedTag').hidden = false;
+            $('collectionPanel').hidden = true;
+          });
+          list.append(opt);
+        });
+      }
+      $('collectionTriggerBtn').addEventListener('click', () => {
+        renderCollectionOptions();
+        $('collectionPanel').hidden = !$('collectionPanel').hidden;
+      });
+      $('collectionNewBtn').addEventListener('click', () => { $('collectionCreateForm').hidden = false; });
+      $('colCreateSubmit').addEventListener('click', () => {
+        const name = $('colNameInput').value.trim();
+        if (!name || localCollections.includes(name)) return;
+        localCollections.push(name);
+        selectedCollection = name;
+        $('collectionSelectedTag').textContent = name;
+        $('collectionSelectedTag').hidden = false;
+        $('collectionCreateForm').hidden = true;
+        $('collectionPanel').hidden = true;
       });
 
       let coverRatio = '';

@@ -160,7 +160,10 @@ public sealed record PlatformDraftOptions(
     Guid? CoverAssetId = null,
     string? CoverCropRatio = null,
     string? Location = null,
-    IReadOnlyList<string>? Mentions = null);
+    IReadOnlyList<string>? Mentions = null,
+    string? CollectionName = null,
+    bool CreateNewCollection = false,
+    string? CollectionDescription = null);
 
 public sealed record DraftContent(
     string Title,
@@ -184,6 +187,8 @@ public sealed record DraftContent(
             CoverCropRatio = string.IsNullOrWhiteSpace(Options.CoverCropRatio) ? null : Options.CoverCropRatio.Trim(),
             Location = string.IsNullOrWhiteSpace(Options.Location) ? null : Options.Location.Trim(),
             Mentions = Options.Mentions is null ? null : Options.Mentions.Select(m => (m ?? "").Trim().TrimStart('@').Trim()).Where(m => m.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+            CollectionName = string.IsNullOrWhiteSpace(Options.CollectionName) ? null : Options.CollectionName.Trim(),
+            CollectionDescription = string.IsNullOrWhiteSpace(Options.CollectionDescription) ? null : Options.CollectionDescription.Trim(),
         });
 }
 

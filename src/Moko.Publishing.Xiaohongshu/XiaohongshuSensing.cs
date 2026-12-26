@@ -173,6 +173,15 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             },
             new PlatformFeatureDefinition
             {
+                Id = "compose.collection", DisplayName = "合集归属设置", Category = "compose",
+                Description = "选择已有合集或新建合集并回读合集标签；合集弹层未打开时列表项为 0 属正常。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor", "compose_video_editor"],
+                RequiredControlSelectorKeys = ["xhs.collection_trigger"],
+                OptionalControlSelectorKeys = ["xhs.collection_option", "xhs.collection_new_trigger", "xhs.collection_name_input", "xhs.collection_desc_input", "xhs.collection_create_submit"],
+                ReadbackSelectorKeys = ["xhs.collection_selected"],
+            },
+            new PlatformFeatureDefinition
+            {
                 Id = "compose.mention", DisplayName = "@用户提及", Category = "compose",
                 Description = "输入 @ 触发用户候选并插入 mention 节点；候选弹层未出现时节点数为 0 属正常。",
                 EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor", "compose_video_editor"],

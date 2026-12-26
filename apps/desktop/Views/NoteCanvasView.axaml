@@ -102,6 +102,11 @@
           </ComboBox>
           <TextBox Text="{Binding EditorCoverRatio}" Watermark="封面比例（可选）：3:4 / 1:1 / 4:3" IsReadOnly="{Binding !IsEditorEditable}" />
         </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowCollectionField}">
+          <TextBlock Text="合集（可选）" Classes="h3" />
+          <TextBox Text="{Binding EditorCollectionName}" Watermark="输入合集名称" IsReadOnly="{Binding !IsEditorEditable}" />
+          <CheckBox Content="新建该合集（未勾选则加入同名已有合集）" IsChecked="{Binding EditorCreateNewCollection}" IsEnabled="{Binding IsEditorEditable}" />
+        </StackPanel>
         <StackPanel Spacing="8" IsVisible="{Binding ShowMentionsField}">
           <TextBlock Text="@ 用户提及（可选）" Classes="h3" />
           <TextBox Text="{Binding EditorMentions}" Watermark="昵称用逗号分隔，如 小明，小红" IsReadOnly="{Binding !IsEditorEditable}" />
