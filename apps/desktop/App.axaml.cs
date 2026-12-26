@@ -67,7 +67,7 @@ public partial class App : Avalonia.Application
             var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load(), platforms, sensingService);
             var runner = new SerialRunner(gate: sharedBrowserGate);
             var taskRunner = new PublishTaskRunner(store, runner, executor, platforms.Adapters);
-            _publish = new PublishService(store, taskRunner);
+            _publish = new PublishService(store, taskRunner, platforms);
 #if DEBUG
             if (!string.Equals(Environment.GetEnvironmentVariable("MOKO_DEV_PROBE"), "0", StringComparison.Ordinal))
             {

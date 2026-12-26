@@ -310,7 +310,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             input["comment_author"]?.GetValue<string>()?.Trim() ?? "",
             input["reply_text"]?.GetValue<string>() ?? "",
             input["account_id"]?.GetValue<string>() ?? "");
-        var manager = new NoteCommentManager(platforms?.GetSelectors("xiaohongshu") ?? []);
+        var manager = new NoteCommentManager(platforms?.GetSelectors("xiaohongshu") ?? [], store);
         var ticket = manager.CreateReplyTicket(snapshot);
         return MokoJson.Serialize(new
         {

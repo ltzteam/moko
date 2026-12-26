@@ -49,6 +49,8 @@ public sealed class SqliteMokoStore : IMokoStore
                 CREATE TABLE IF NOT EXISTS note_comment_snapshots(
                     id TEXT PRIMARY KEY,platform_id TEXT NOT NULL,note_id TEXT NOT NULL,account_id TEXT,captured_at TEXT NOT NULL,payload_json TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS idx_note_comments_note ON note_comment_snapshots(platform_id,note_id,captured_at);
+                CREATE TABLE IF NOT EXISTS action_tickets(
+                    token TEXT PRIMARY KEY,kind TEXT NOT NULL,payload_json TEXT NOT NULL,expires_at TEXT NOT NULL,consumed INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS platform_account_profiles(
                     platform_id TEXT NOT NULL,account_id TEXT NOT NULL,red_id TEXT NOT NULL,display_name TEXT NOT NULL,
                     remark TEXT,default_options_json TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
@@ -1139,6 +1141,30 @@ public sealed class SqliteMokoStore : IMokoStore
         command.Parameters.AddWithValue("$now", Text(DateTimeOffset.UtcNow));
         command.ExecuteNonQuery();
         transaction.Commit();
+    }
+
+    public void SaveActionTicket(string token, string kind, string payloadJson, DateTimeOffset expiresAt)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT OR REPLACE INTO action_tickets(token,kind,payload_json,expires_at,consumed) VALUES($token,$kind,$payload,$expires,0);";
+        command.Parameters.AddWithValue("$token", token);
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$payload", payloadJson);
+        command.Parameters.AddWithValue("$expires", Text(expiresAt));
+        command.ExecuteNonQuery();
+    }
+
+    public string? TryConsumeActionTicket(string token, string kind, DateTimeOffset now)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        // 单条原子 UPDATE...RETURNING：并发下也只有一个调用方能成功核销同一张票据。
+        command.CommandText = "UPDATE action_tickets SET consumed=1 WHERE token=$token AND kind=$kind AND consumed=0 AND expires_at >= $now RETURNING payload_json;";
+        command.Parameters.AddWithValue("$token", token);
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$now", Text(now));
+        return command.ExecuteScalar() as string;
     }
 
     public void SaveAccountProfile(PlatformAccountProfile profile)

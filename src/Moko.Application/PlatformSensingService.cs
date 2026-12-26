@@ -42,6 +42,13 @@ public sealed partial class PlatformSensingService : IPlatformSensingService
 
     public bool IsBrowserGateBusy => !_browserGate.Wait(0) ? true : ReleaseAndReportFalse(_browserGate);
 
+    private async Task<T> RunWithBrowserReadGateAsync<T>(Func<Task<T>> action, Func<T> busyResult)
+    {
+        if (!_browserGate.Wait(0)) return busyResult();
+        try { return await action().ConfigureAwait(false); }
+        finally { _browserGate.Release(); }
+    }
+
     private static bool ReleaseAndReportFalse(SemaphoreSlim gate)
     {
         gate.Release();

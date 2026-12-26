@@ -1,5 +1,8 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Moko.Publishing;
+
+using Moko.Domain;
 
 namespace Moko.Application;
 
@@ -17,6 +20,7 @@ public sealed class ScheduledNoteManager
     private readonly Func<DateTimeOffset> _clock;
     private readonly object _sync = new();
     private readonly Dictionary<string, Entry> _tokens = new(StringComparer.Ordinal);
+    private readonly IMokoStore? _store;
 
     private sealed class Entry(CancelScheduleTicket Ticket)
     {
@@ -24,38 +28,55 @@ public sealed class ScheduledNoteManager
         public bool Consumed { get; set; }
     }
 
-    public ScheduledNoteManager(IReadOnlyList<SelectorQuery> selectors, Func<DateTimeOffset>? clock = null)
+    private const string TicketKind = "cancel_schedule";
+
+    public ScheduledNoteManager(IReadOnlyList<SelectorQuery> selectors, Func<DateTimeOffset>? clock = null, IMokoStore? store = null)
     {
         _selectors = selectors;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
+        _store = store;
     }
+
+    public ScheduledNoteManager(IReadOnlyList<SelectorQuery> selectors, IMokoStore store) : this(selectors, null, store) { }
 
     public CancelScheduleTicket CreateCancelTicket(CancelScheduleSnapshot snapshot)
     {
         if (string.IsNullOrWhiteSpace(snapshot.NoteId) || string.IsNullOrWhiteSpace(snapshot.Title) || string.IsNullOrWhiteSpace(snapshot.AccountId))
             throw new ArgumentException("取消定时快照必须包含笔记 ID、标题与目标账号", nameof(snapshot));
         var ticket = new CancelScheduleTicket(Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"), _clock().AddMinutes(5), snapshot);
-        lock (_sync) _tokens[ticket.Token] = new Entry(ticket);
+        if (_store is not null)
+            _store.SaveActionTicket(ticket.Token, TicketKind, JsonSerializer.Serialize(ticket.Snapshot), ticket.ExpiresAt);
+        else
+            lock (_sync) _tokens[ticket.Token] = new Entry(ticket);
         return ticket;
     }
 
     public async Task<CancelScheduleResult> CancelScheduledNoteAsync(string token, IEffectExecutor executor, CancellationToken cancellationToken)
     {
-        Entry? entry;
-        lock (_sync)
+        CancelScheduleSnapshot? snapshot;
+        if (_store is not null)
         {
-            if (!_tokens.TryGetValue(token ?? "", out entry) || entry.Consumed)
-                return new CancelScheduleResult(false, "token_invalid", "取消定时确认凭证不存在或已使用");
-            if (_clock() > entry.Ticket.ExpiresAt)
-            {
-                entry.Consumed = true;
-                return new CancelScheduleResult(false, "token_expired", "取消定时确认凭证已过期，请重新确认目标笔记");
-            }
-            // 一旦开始执行即核销 token，防止部分点击后重放。
-            entry.Consumed = true;
+            var payload = _store.TryConsumeActionTicket(token ?? "", TicketKind, _clock());
+            if (payload is null) return new CancelScheduleResult(false, "token_invalid", "取消定时确认凭证不存在、已使用或已过期");
+            snapshot = JsonSerializer.Deserialize<CancelScheduleSnapshot>(payload);
         }
-
-        var snapshot = entry.Ticket.Snapshot;
+        else
+        {
+            Entry? entry;
+            lock (_sync)
+            {
+                if (!_tokens.TryGetValue(token ?? "", out entry) || entry.Consumed)
+                    return new CancelScheduleResult(false, "token_invalid", "取消定时确认凭证不存在或已使用");
+                if (_clock() > entry.Ticket.ExpiresAt)
+                {
+                    entry.Consumed = true;
+                    return new CancelScheduleResult(false, "token_expired", "取消定时确认凭证已过期，请重新确认目标笔记");
+                }
+                entry.Consumed = true;
+            }
+            snapshot = entry.Ticket.Snapshot;
+        }
+        if (snapshot is null) return new CancelScheduleResult(false, "token_invalid", "取消定时确认快照损坏");
         var query = new ObservationQuery
         {
             Selectors = _selectors.Where(s => s.Key is "xhs.note_row" or "xhs.cancel_schedule_button" or "xhs.confirm_dialog" or "xhs.confirm_dialog_button" or "xhs.guard").ToArray(),
@@ -88,6 +109,8 @@ public sealed class ScheduledNoteManager
                     if (rows.Count != 1)
                         return new CancelScheduleResult(false, "target_mismatch", "未找到唯一目标笔记行（可能已不存在），未执行取消");
                     var row = rows[0];
+                    if (snapshot.ScheduleTime.Length > 0 && Compact(row.Text) != null && !Compact(row.Text).Contains(Compact(snapshot.ScheduleTime), StringComparison.Ordinal))
+                        return new CancelScheduleResult(false, "target_mismatch", "目标行定时时间与确认快照不符，未执行取消");
                     var cancelButtons = obs.Elements.Where(e => e.Key == "xhs.cancel_schedule_button" && e.Safe && e.Enabled && e.Visible && BelongsToRow(e, row, snapshot.NoteId)).ToList();
                     if (cancelButtons.Count != 1)
                         return new CancelScheduleResult(false, "needs_human", "目标行的取消定时按钮不唯一或不可见，已停止");
@@ -121,7 +144,7 @@ public sealed class ScheduledNoteManager
                 // phase == 2：回读确认该行已不再是定时中状态（或已从列表移除）
                 var afterRows = MatchRows(obs, snapshot.NoteId);
                 var stillScheduled = afterRows.Any(r => (r.Text ?? "").Contains("定时中", StringComparison.Ordinal) || (r.Text ?? "").Contains("定时发布", StringComparison.Ordinal));
-                if (!stillScheduled) return new CancelScheduleResult(true, "succeeded", "已取消目标笔记的平台定时发布");
+                if (afterRows.Count > 0 && !stillScheduled) return new CancelScheduleResult(true, "succeeded", "已取消目标笔记的平台定时发布");
 
                 if (phaseWaits++ >= 10) return new CancelScheduleResult(false, "needs_human", "点击确认后定时状态未变更，请人工核对");
                 await WaitBriefly(executor, pinnedTabId, cancellationToken).ConfigureAwait(false);
@@ -172,6 +195,8 @@ public sealed class ScheduledNoteManager
 
     private static Task WaitBriefly(IEffectExecutor executor, ulong? tabId, CancellationToken ct) =>
         executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Wait, DurationMs = 300 }, new Observation { TabId = tabId }, ct);
+
+    private static string Compact(string? text) => string.Concat((text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 }

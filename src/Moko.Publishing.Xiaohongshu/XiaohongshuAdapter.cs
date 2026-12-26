@@ -86,46 +86,50 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             if (tag.Length == 0 || tag.IndexOfAny(['\r', '\n']) >= 0 || !seen.Add(tag)) issues.Add(Issue("topic_invalid", "话题不能为空、重复或包含换行", "tags"));
         }
         if (string.IsNullOrWhiteSpace(draft.Body) || (cap.MaxBodyWithTopicsLength is { } maxBody && length > maxBody)) issues.Add(Issue("content_length_invalid", $"正文及话题合计需在 1-{cap.MaxBodyWithTopicsLength} 字以内", "body"));
-        if (draft.Config["platform_draft_mode"]?.GetValue<string>() == "restore_draft") return issues;
-        var videoExts = new HashSet<string>(cap.AllowedVideoExtensions.Concat([".avi", ".mkv", ".webm", ".flv"]), StringComparer.OrdinalIgnoreCase);
-        var videoAssets = draft.AssetIds.Where(path => videoExts.Contains(Path.GetExtension(path))).ToList();
-        var imageAssets = draft.AssetIds.Where(path => !videoExts.Contains(Path.GetExtension(path))).ToList();
-        var noteKind = ResolveNoteKind(draft.Config, draft.AssetIds);
-        if (videoAssets.Count > 0 && imageAssets.Count > 0)
+        var skipAssetChecks = draft.Config["platform_draft_mode"]?.GetValue<string>() == "restore_draft";
+        if (!skipAssetChecks)
         {
-            issues.Add(Issue("media_mix_invalid", "小红书图文笔记与视频笔记不能混传，请只保留图片或视频其中一种", "asset_ids"));
-            return issues;
-        }
-        if (noteKind == "video" || videoAssets.Count > 0)
-        {
-            if (videoAssets.Count != 1) issues.Add(Issue("video_count_invalid", "视频笔记需要且仅需要 1 个视频文件", "asset_ids"));
-            foreach (var path in videoAssets.Take(1))
+            var videoExts = new HashSet<string>(cap.AllowedVideoExtensions.Concat([".avi", ".mkv", ".webm", ".flv"]), StringComparer.OrdinalIgnoreCase);
+            var videoAssets = draft.AssetIds.Where(path => videoExts.Contains(Path.GetExtension(path))).ToList();
+            var imageAssets = draft.AssetIds.Where(path => !videoExts.Contains(Path.GetExtension(path))).ToList();
+            var noteKind = ResolveNoteKind(draft.Config, draft.AssetIds);
+            if (videoAssets.Count > 0 && imageAssets.Count > 0)
             {
-                var ext = Path.GetExtension(path).ToLowerInvariant();
-                if (!Path.IsPathFullyQualified(path) || !File.Exists(path) || !cap.AllowedVideoExtensions.Contains(ext))
+                issues.Add(Issue("media_mix_invalid", "小红书图文笔记与视频笔记不能混传，请只保留图片或视频其中一种", "asset_ids"));
+            }
+            else if (noteKind == "video" || videoAssets.Count > 0)
+            {
+                if (videoAssets.Count != 1) issues.Add(Issue("video_count_invalid", "视频笔记需要且仅需要 1 个视频文件", "asset_ids"));
+                foreach (var path in videoAssets.Take(1))
                 {
-                    issues.Add(Issue("video_invalid", "视频必须是可读的本地 MP4/MOV 文件", "asset_ids"));
-                    continue;
+                    var ext = Path.GetExtension(path).ToLowerInvariant();
+                    if (!Path.IsPathFullyQualified(path) || !File.Exists(path) || !cap.AllowedVideoExtensions.Contains(ext))
+                    {
+                        issues.Add(Issue("video_invalid", "视频必须是可读的本地 MP4/MOV 文件", "asset_ids"));
+                        continue;
+                    }
+                    if (cap.MaxVideoBytes > 0 && new FileInfo(path).Length > cap.MaxVideoBytes)
+                        issues.Add(Issue("video_too_large", $"单个视频不能超过 {cap.MaxVideoBytes / (1024 * 1024)} MiB", "asset_ids"));
+                    if (Mp4DurationReader.TryReadSeconds(path) is { } seconds && (seconds > cap.MaxVideoDurationSeconds || seconds < cap.MinVideoDurationSeconds))
+                        issues.Add(Issue("video_duration_invalid", $"视频时长需在 {cap.MinVideoDurationSeconds:0}-{cap.MaxVideoDurationSeconds:0} 秒之间", "asset_ids"));
                 }
-                if (cap.MaxVideoBytes > 0 && new FileInfo(path).Length > cap.MaxVideoBytes)
-                    issues.Add(Issue("video_too_large", $"单个视频不能超过 {cap.MaxVideoBytes / (1024 * 1024)} MiB", "asset_ids"));
-                if (Mp4DurationReader.TryReadSeconds(path) is { } seconds && (seconds > cap.MaxVideoDurationSeconds || seconds < cap.MinVideoDurationSeconds))
-                    issues.Add(Issue("video_duration_invalid", $"视频时长需在 {cap.MinVideoDurationSeconds:0}-{cap.MaxVideoDurationSeconds:0} 秒之间", "asset_ids"));
             }
-            return issues;
-        }
-        if (draft.AssetIds.Count < cap.MinMediaCount || draft.AssetIds.Count > cap.MaxMediaCount) issues.Add(Issue("image_count_invalid", $"图片需要 {cap.MinMediaCount}-{cap.MaxMediaCount} 张", "asset_ids"));
-        foreach (var path in draft.AssetIds)
-        {
-            var extension = Path.GetExtension(path).ToLowerInvariant();
-            var validExtension = cap.AllowedImageExtensions.Contains(extension);
-            if (!Path.IsPathFullyQualified(path) || !File.Exists(path) || !validExtension)
+            else
             {
-                issues.Add(Issue("image_invalid", "图片必须是可读的本地 JPEG/PNG/WebP", "asset_ids"));
-            }
-            else if (new FileInfo(path).Length > cap.MaxMediaBytes)
-            {
-                issues.Add(Issue("image_too_large", $"单张图片不能超过 {cap.MaxMediaBytes / (1024 * 1024)} MiB", "asset_ids"));
+                if (draft.AssetIds.Count < cap.MinMediaCount || draft.AssetIds.Count > cap.MaxMediaCount) issues.Add(Issue("image_count_invalid", $"图片需要 {cap.MinMediaCount}-{cap.MaxMediaCount} 张", "asset_ids"));
+                foreach (var path in draft.AssetIds)
+                {
+                    var extension = Path.GetExtension(path).ToLowerInvariant();
+                    var validExtension = cap.AllowedImageExtensions.Contains(extension);
+                    if (!Path.IsPathFullyQualified(path) || !File.Exists(path) || !validExtension)
+                    {
+                        issues.Add(Issue("image_invalid", "图片必须是可读的本地 JPEG/PNG/WebP", "asset_ids"));
+                    }
+                    else if (new FileInfo(path).Length > cap.MaxMediaBytes)
+                    {
+                        issues.Add(Issue("image_too_large", $"单张图片不能超过 {cap.MaxMediaBytes / (1024 * 1024)} MiB", "asset_ids"));
+                    }
+                }
             }
         }
         if (ReadScheduleSetting(draft.Config) is { } schedule)
@@ -249,6 +253,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         var locationText = draft.Config["location"]?.GetValue<string>();
         if (draft.Config["platform_options"] is JsonObject locOpts) locationText ??= (locOpts["location"] ?? locOpts["Location"])?.GetValue<string>();
         if (!string.IsNullOrWhiteSpace(locationText)) data["location_name"] = locationText.Trim();
+        if (draft.Config["platform_options"] is JsonObject clrOpts && (clrOpts["clear_location"] ?? clrOpts["ClearLocation"])?.GetValue<bool>() == true) data["clear_location"] = true;
         if (draft.Config["stop_at_review"]?.GetValue<bool>() == true) data["stop_at_review"] = true;
         var coverIndex = long.TryParse(draft.Config["cover_asset_index"]?.ToJsonString(), out var parsedCoverIdx) ? (int)parsedCoverIdx : -1;
         data["cover_asset_index"] = coverIndex;
@@ -300,7 +305,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     public AdapterDecision Next(AdapterState previous, Observation observation)
     {
         var state = BindObservation(previous, observation);
-        if (GuardPresent(observation)) return Human(state, "页面需要登录或验证，已停止");
+        if (GuardPresent(state, observation)) return Human(state, "页面需要登录或验证，已停止");
         var expected = ExpectedAccount(state);
         var actual = ReadStoredAccount(observation);
         if (expected is not null && actual is not null && actual != expected) return Human(state, "发布账号已变化，已停止");
@@ -487,9 +492,12 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
     private static AdapterDecision? ResumeCompletedTopics(AdapterState state, Observation observation, JsonObject? resume, string existingBody)
     {
-        if (resume is null || Text(state, "resume_step") is not ("topic_start" or "topic_input" or "review" or "visibility" or "declarations" or "schedule" or "cover" or "cover_verify")) return null;
+        if (resume is null || Text(state, "resume_step") is not ("topic_start" or "topic_input" or "review" or "visibility" or "declarations" or "schedule" or "cover" or "cover_verify" or "location" or "collection")) return null;
         var tagIndex = NodeNumber(resume, "tag_index");
-        if (tagIndex == 0 && Text(state, "resume_step") is not ("review" or "visibility" or "declarations" or "schedule" or "cover")) return null;
+        var mentionIndex = NodeNumber(resume, "mention_index");
+        if (SafeNodes(observation, "xhs.mention_node", false).Count != (int)mentionIndex) return null;
+        state.Data["mention_index"] = mentionIndex;
+        if (tagIndex == 0 && Text(state, "resume_step") is not ("review" or "visibility" or "declarations" or "schedule" or "cover" or "location" or "collection")) return null;
         var filledBody = resume["filled_body"]?.GetValue<string>() ?? "";
         if (!NormalizePrefix(filledBody).StartsWith(NormalizePrefix(Text(state, "body")), StringComparison.Ordinal) ||
             Normalize(existingBody) != Normalize(filledBody))
@@ -514,7 +522,9 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         state.Data["caret_scroll_count"] = 0;
         state.Data["end_click_count"] = 0;
         state.Data["end_key_count"] = 0;
-        return tagIndex >= (ulong)tags.Count ? Act(state, NextOptionsStep(state), Wait(0)) : Act(state, "topic_start", Wait(0));
+        if (Text(state, "resume_step") is "topic_start" or "topic_input")
+            return tagIndex >= (ulong)tags.Count ? Act(state, FirstNeededOptionStage(state), Wait(0)) : Act(state, "topic_start", Wait(0));
+        return Act(state, FirstNeededOptionStage(state), Wait(0));
     }
 
     private static string? TopicNodeName(ElementSnapshot node)
@@ -535,6 +545,14 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             return Human(state, "发布页面已有其他草稿，未覆盖");
         var videos = VideoPreviewCount(observation);
         if (videos > 1) return Human(state, "页面已有多个视频预览，与视频笔记要求不符");
+        var existingBodyNow = Field(observation, "xhs.body")?.Value ?? "";
+        if (videos == 1)
+        {
+            var hasResumeEvidence = state.Data["resume_required"]?.GetValue<bool>() == true && state.Data["resume_state"] is JsonObject rsObj && NodeNumber(rsObj, "upload_index") == 1;
+            var matchesDraftBody = Normalize(existingBodyNow) == Normalize(Text(state, "body")) || (existingBodyNow.Trim().Length == 0 && hasResumeEvidence);
+            if (!matchesDraftBody && !(hasResumeEvidence && Normalize(existingTitle) == Normalize(Text(state, "title"))))
+                return Human(state, "页面已有其他视频草稿且缺少同一任务续跑依据，未覆盖");
+        }
         state.Data["upload_index"] = (ulong)videos;
         if (videos == 1)
         {
@@ -697,7 +715,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     private static AdapterDecision ContinueTopicsOrOptions(AdapterState state, Observation observation)
     {
         _ = observation;
-        if (Number(state, "tag_index") >= (ulong)Strings(state, "tags").Count) return Act(state, NextOptionsStep(state), Wait(0));
+        if (Number(state, "tag_index") >= (ulong)Strings(state, "tags").Count) return Act(state, FirstNeededOptionStage(state), Wait(0));
         state.Data["enter_count"] = 0;
         state.Data["end_scroll_count"] = 0;
         state.Data["caret_scroll_count"] = 0;
@@ -934,7 +952,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         state.Data["attempts"] = 0;
         state.Data["filled_body"] = field.Value ?? "";
         return Number(state, "tag_index") >= (ulong)Strings(state, "tags").Count
-            ? Act(state, NextOptionsStep(state), Wait(0))
+            ? Act(state, FirstNeededOptionStage(state), Wait(0))
             : Act(state, "topic_start", Wait(0));
     }
 
@@ -963,7 +981,9 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
         if (EnsureVisibilityAndDeclarationsMatch(state, observation) is { } vdGuard) return vdGuard;
         if (HasCover(state) && !VerifyCoverReadback(state, observation)) return Human(state, "提交前封面回读与目标封面不符");
-        if (HasLocation(state) && !SafeNodes(observation, "xhs.location_chip", false).Any(chip => (chip.Text ?? "").Contains(Text(state, "location_name"), StringComparison.Ordinal)))
+        if (BoolData(state, "clear_location") && SafeNodes(observation, "xhs.location_chip", false).Count > 0)
+            return Human(state, "提交前地点标签未能移除");
+        if (!BoolData(state, "clear_location") && HasLocation(state) && !SafeNodes(observation, "xhs.location_chip", false).Any(chip => (chip.Text ?? "").Contains(Text(state, "location_name"), StringComparison.Ordinal)))
             return Human(state, "提交前地点定位与目标不符");
         if (HasCollection(state) && !CollectionChipAttached(state, observation))
             return Human(state, "提交前合集归属与目标不符");
@@ -1008,31 +1028,16 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
     private static int IntData(AdapterState state, string key) => long.TryParse(state.Data[key]?.ToJsonString(), out var l) ? (int)l : -1;
 
-    private static string NextOptionsStep(AdapterState state)
-    {
-        if (HasCover(state)) return "cover";
-        if (HasLocation(state)) return "location";
-        if (HasCollection(state)) return "collection";
-        if (HasVisibility(state)) return "visibility";
-        if (HasDeclarations(state)) return "declarations";
-        if (HasSchedule(state) && Mode(state) != "save_only") return "schedule";
-        return "review";
-    }
-
     private static bool HasLocation(AdapterState state) => Text(state, "location_name").Length > 0;
-
-    private static string AfterCoverStep(AdapterState state)
-    {
-        if (HasLocation(state)) return "location";
-        if (HasVisibility(state)) return "visibility";
-        if (HasDeclarations(state)) return "declarations";
-        if (HasSchedule(state) && Mode(state) != "save_only") return "schedule";
-        return "review";
-    }
 
     private static AdapterDecision CoverStep(AdapterState state, Observation observation)
     {
-        if (!HasCover(state) || BoolData(state, "cover_done")) return Act(state, AfterCoverStep(state), Wait(0));
+        if (!HasCover(state)) return Act(state, NextOptionStageAfter(state, "cover"), Wait(0));
+        if (BoolData(state, "cover_done") || VerifyCoverReadback(state, observation))
+        {
+            state.Data["cover_done"] = true;
+            return Act(state, NextOptionStageAfter(state, "cover"), Wait(0));
+        }
         var confirmAll = Unique(observation, "xhs.cover_confirm", false);
         if (confirmAll is null)
         {
@@ -1062,7 +1067,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         else
         {
             var coverPath = Text(state, "cover_asset_path");
-            if (coverPath.Length == 0 || !File.Exists(coverPath)) return Human(state, "缺少可读的视频封面图片路径");
+            if (coverPath.Length == 0) return Human(state, "缺少可读的视频封面图片路径");
             if (Number(state, "cover_upload_attempts") >= 2) return Human(state, "封面上传后未确认就绪");
             var uploadInput = observation.Elements.FirstOrDefault(e => e.Key == "xhs.cover_upload_input" && e.Safe && e.Enabled);
             if (uploadInput is not null && Number(state, "cover_uploaded_once") == 0)
@@ -1108,7 +1113,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (!VerifyCoverReadback(state, observation)) return WaitOr(state, "cover_verify", 300, 15);
         state.Data["cover_done"] = true;
         state.Data["attempts"] = 0;
-        return Act(state, AfterCoverStep(state), Wait(0));
+        return Act(state, NextOptionStageAfter(state, "cover"), Wait(0));
     }
 
     private static bool VerifyCoverReadback(AdapterState state, Observation observation)
@@ -1117,7 +1122,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (current is null) return false;
         var coverIndex = IntData(state, "cover_asset_index");
         var indexAttr = current.Attributes.GetValueOrDefault("data-cover-index");
-        if (coverIndex >= 0 && !string.IsNullOrWhiteSpace(indexAttr) && indexAttr != coverIndex.ToString()) return false;
+        if (coverIndex >= 0 && indexAttr != coverIndex.ToString()) return false;
         var ratio = Text(state, "cover_crop_ratio");
         var ratioAttr = current.Attributes.GetValueOrDefault("data-cover-ratio");
         if (ratio.Length > 0 && !string.IsNullOrWhiteSpace(ratioAttr) && ratioAttr != ratio) return false;
@@ -1126,29 +1131,25 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
     private static bool HasCollection(AdapterState state) => Text(state, "collection_name").Length > 0;
 
-    private static string AfterLocationStep(AdapterState state)
-    {
-        if (HasCollection(state)) return "collection";
-        return AfterCollectionStep(state);
-    }
-
-    private static string AfterCollectionStep(AdapterState state)
-    {
-        if (HasVisibility(state)) return "visibility";
-        if (HasDeclarations(state)) return "declarations";
-        if (HasSchedule(state) && Mode(state) != "save_only") return "schedule";
-        return "review";
-    }
-
     private static string FirstLineOf(string? text) => (text ?? "").Split('\n')[0].Trim().TrimStart('#').Trim();
 
     private static AdapterDecision LocationStep(AdapterState state, Observation observation)
     {
+        if (BoolData(state, "clear_location"))
+        {
+            var attachedChips = SafeNodes(observation, "xhs.location_chip", false);
+            if (attachedChips.Count == 0) return Act(state, NextOptionStageAfter(state, "location"), Wait(0));
+            var removeBtn = Unique(observation, "xhs.location_remove", true);
+            if (removeBtn is null) return Human(state, "已挂地点未找到唯一可点击的移除控件");
+            if (Number(state, "location_chip_clear_attempts") >= 4) return Human(state, "多次移除后地点标签仍存在");
+            state.Data["location_chip_clear_attempts"] = Number(state, "location_chip_clear_attempts") + 1;
+            return Act(state, "location", new BrowserAction { Kind = ActionType.Click, Target = "xhs.location_remove" });
+        }
         var expected = Text(state, "location_name");
-        if (expected.Length == 0) return Act(state, AfterLocationStep(state), Wait(0));
+        if (expected.Length == 0) return Act(state, NextOptionStageAfter(state, "location"), Wait(0));
         var chips = SafeNodes(observation, "xhs.location_chip", false).ToArray();
         if (chips.Any(chip => (chip.Text ?? "").Contains(expected, StringComparison.Ordinal)))
-            return Act(state, AfterLocationStep(state), Wait(0));
+            return Act(state, NextOptionStageAfter(state, "location"), Wait(0));
         if (chips.Length > 0) return Human(state, "页面已挂其他地点，未覆盖，需人工核对");
 
         var input = Unique(observation, "xhs.location_search_input", true);
@@ -1193,8 +1194,11 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (value.Length == 0)
         {
             var bodyNow = Field(observation, "xhs.body")?.Value ?? "";
-            _ = bodyNow;
-            return Human(state, "未找到匹配的地点候选，已安全清空地点搜索词并停止（正文未受影响）");
+            var expectedBody = Text(state, "filled_body").Length > 0 ? Text(state, "filled_body") : Text(state, "body");
+            var topicOk = TopicNodes(observation).Count == (int)Number(state, "topic_count");
+            if (Normalize(bodyNow) != Normalize(expectedBody) || !topicOk)
+                return Human(state, "地点搜索清理后正文或话题节点与原记录不一致，请立即人工核对");
+            return Human(state, "未找到匹配的地点候选，已安全清空地点搜索词并停止（正文与话题已核验未受影响）");
         }
         if (Number(state, "location_clear_attempts") >= 5) return Human(state, "地点搜索词未能安全清空，需人工核对（未点击发布）");
         state.Data["location_clear_attempts"] = Number(state, "location_clear_attempts") + 1;
@@ -1212,7 +1216,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                 state.Data["location_esc_sent"] = 1;
                 return Act(state, "location_verify", new BrowserAction { Kind = ActionType.KeyPress, Key = "Escape" });
             }
-            return Act(state, AfterLocationStep(state), Wait(0));
+            return Act(state, NextOptionStageAfter(state, "location"), Wait(0));
         }
         return WaitOr(state, "location_verify", 300, 15);
     }
@@ -1223,7 +1227,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     private static AdapterDecision CollectionStep(AdapterState state, Observation observation)
     {
         var name = Text(state, "collection_name");
-        if (name.Length == 0 || CollectionChipAttached(state, observation)) return Act(state, AfterCollectionStep(state), Wait(0));
+        if (name.Length == 0 || CollectionChipAttached(state, observation)) return Act(state, NextOptionStageAfter(state, "collection"), Wait(0));
 
         if (BoolData(state, "create_new_collection"))
         {
@@ -1288,7 +1292,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
     private static AdapterDecision CollectionVerifyStep(AdapterState state, Observation observation)
     {
-        if (CollectionChipAttached(state, observation)) return Act(state, AfterCollectionStep(state), Wait(0));
+        if (CollectionChipAttached(state, observation)) return Act(state, NextOptionStageAfter(state, "collection"), Wait(0));
 
         var name = Text(state, "collection_name");
         var exact = SafeNodes(observation, "xhs.collection_option", true)
@@ -1301,10 +1305,32 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         return WaitOr(state, "collection_verify", 300, 12);
     }
 
-    private static string AfterVisibilityStep(AdapterState state)
+    private static readonly string[] OptionStageOrder = ["cover", "location", "collection", "visibility", "declarations", "schedule"];
+
+    private static bool IsOptionStageNeeded(AdapterState state, string stage) => stage switch
     {
-        if (HasDeclarations(state)) return "declarations";
-        return HasSchedule(state) ? "schedule" : "review";
+        "cover" => HasCover(state),
+        "location" => HasLocation(state) || BoolData(state, "clear_location"),
+        "collection" => HasCollection(state),
+        "visibility" => HasVisibility(state),
+        "declarations" => HasDeclarations(state),
+        "schedule" => HasSchedule(state) && Mode(state) != "save_only",
+        _ => false,
+    };
+
+    private static string FirstNeededOptionStage(AdapterState state)
+    {
+        foreach (var stage in OptionStageOrder)
+            if (IsOptionStageNeeded(state, stage)) return stage;
+        return "review";
+    }
+
+    private static string NextOptionStageAfter(AdapterState state, string current)
+    {
+        var idx = Array.IndexOf(OptionStageOrder, current);
+        for (var i = idx + 1; i < OptionStageOrder.Length; i++)
+            if (IsOptionStageNeeded(state, OptionStageOrder[i])) return OptionStageOrder[i];
+        return "review";
     }
 
     private static bool HasVisibility(AdapterState state) => Text(state, "visibility").Length > 0;
@@ -1317,14 +1343,14 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     private static AdapterDecision VisibilityStep(AdapterState state, Observation observation)
     {
         var expected = Text(state, "visibility");
-        if (expected.Length == 0) return Act(state, AfterVisibilityStep(state), Wait(0));
+        if (expected.Length == 0) return Act(state, NextOptionStageAfter(state, "visibility"), Wait(0));
         var visibleOptions = SafeNodes(observation, "xhs.visibility_option", true).Where(node => MatchesVisibilityLabel(node.Text, expected)).ToArray();
         var trigger = Unique(observation, "xhs.visibility_trigger", true);
 
         if (visibleOptions.Length > 1) return Human(state, "目标可见范围选项不唯一");
         if (visibleOptions.Length == 1)
         {
-            if (IsOptionSelected(visibleOptions[0])) return Act(state, AfterVisibilityStep(state), Wait(0));
+            if (IsOptionSelected(visibleOptions[0])) return Act(state, NextOptionStageAfter(state, "visibility"), Wait(0));
             if (Number(state, "attempts") >= 8) return Human(state, "可见范围选择后回读仍不一致");
             state.Data["attempts"] = Number(state, "attempts") + 1;
             return Act(state, "visibility", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.visibility_option", visibleOptions[0]) });
@@ -1332,7 +1358,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
         // 弹层未展开或已收起：先看触发器摘要是否已符合预期
         if (trigger is not null && MatchesVisibilityLabel(trigger.Text, expected))
-            return Act(state, AfterVisibilityStep(state), Wait(0));
+            return Act(state, NextOptionStageAfter(state, "visibility"), Wait(0));
         if (trigger is not null)
         {
             if (Number(state, "attempts") >= 8) return Human(state, "无法打开或确认可见范围选择弹层");
@@ -1344,7 +1370,9 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
     private static AdapterDecision DeclarationsStep(AdapterState state, Observation observation)
     {
-        var nextStep = HasSchedule(state) && Mode(state) != "save_only" ? "schedule" : "review";
+        if (Unique(observation, "xhs.declaration_confirm", true) is not null)
+            return Act(state, "declarations", new BrowserAction { Kind = ActionType.Click, Target = "xhs.declaration_confirm", Committing = false });
+        var nextStep = NextOptionStageAfter(state, "declarations");
         if (BoolData(state, "original_declaration"))
         {
             var switches = SafeNodes(observation, "xhs.original_switch", true).ToArray();
@@ -1535,6 +1563,15 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
     private static AdapterDecision RestoreDraftStep(AdapterState state, Observation observation)
     {
+        if (ReadStoredAccount(observation) is null || (ExpectedAccount(state) is { } expAcc && ReadStoredAccount(observation) != expAcc))
+            return Human(state, "恢复草稿前无法确认当前页面登录账号与目标账号一致，已停止");
+        var draftBoxOpenAlready = SafeNodes(observation, "xhs.draft_box_item", true).Count > 0;
+        var curTitle = Field(observation, "xhs.title")?.Value ?? "";
+        var curBody = Field(observation, "xhs.body")?.Value ?? "";
+        if (!draftBoxOpenAlready && (Normalize(curTitle).Length > 0 && Normalize(curTitle) != Normalize(Text(state, "restore_title"))))
+            return Human(state, "发布页面已有其他草稿内容，未点击草稿箱覆盖");
+        if (!draftBoxOpenAlready && curBody.Trim().Length > 0 && !Normalize(curBody).StartsWith(Normalize(Text(state, "restore_body"))))
+            return Human(state, "发布页面已有未确认正文内容，未点击草稿箱恢复");
         var expectedTitle = Text(state, "restore_title");
         var currentTitle = Field(observation, "xhs.title")?.Value ?? "";
         var currentBody = Field(observation, "xhs.body")?.Value ?? "";
@@ -1582,14 +1619,14 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         state.Data["body"] = actualBody;
         state.Data["filled_body"] = actualBody;
         RecordPreviewOrder(state, observation, expectedImages);
-        return Act(state, NextOptionsStep(state), Wait(0));
+        return Act(state, FirstNeededOptionStage(state), Wait(0));
     }
 
     private static string CompactText(string text) => string.Concat(text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static AdapterDecision CommitAfterOrderCheck(AdapterState state, Observation observation, string target)
     {
-        if (BoolData(state, "stop_at_review") || Mode(state) == "restore_draft")
+        if (BoolData(state, "stop_at_review"))
             return Human(state, "已从平台草稿恢复并完成提交前复核，请人工确认后再发布");
         if (IsVideoMode(state)) return Act(state, "confirm", new BrowserAction { Kind = ActionType.Click, Target = target, Committing = true });
         var expectedCount = Mode(state) == "restore_draft" ? (int)Number(state, "restore_image_count") : Strings(state, "assets").Count;
@@ -1747,16 +1784,30 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         try { return state.Data["account"]?.Deserialize<Account>(MokoJson.Options); } catch { return null; }
     }
 
-    private static bool GuardPresent(Observation observation)
+    private static bool GuardPresent(AdapterState state, Observation observation)
     {
+        var dialogText = observation.PageState.GetValueOrDefault("dialog_text")?.GetValue<string>() ?? "";
         var knownGuide = SafeNodes(observation, "xhs.guide", true).Any(guide =>
             (guide.Text ?? "").Contains("图片可以编辑啦", StringComparison.Ordinal) &&
             (guide.Text ?? "").Contains("我知道了", StringComparison.Ordinal));
+        if (dialogText.Length > 0 && !IsBenignFeatureDialog(state, dialogText) && !knownGuide) return true;
         return observation.Url.Contains("login", StringComparison.Ordinal) ||
             observation.PageState.GetValueOrDefault("challenge")?.GetValue<bool>() == true ||
             !string.IsNullOrEmpty(observation.PageState.GetValueOrDefault("error")?.GetValue<string>()) ||
-            (!string.IsNullOrEmpty(observation.PageState.GetValueOrDefault("dialog_text")?.GetValue<string>()) && !knownGuide) ||
             SafeNodes(observation, "xhs.guard", true).Count > 0;
+    }
+
+    private static bool IsBenignFeatureDialog(AdapterState state, string dialogText)
+    {
+        if (dialogText.Contains("验证", StringComparison.Ordinal) || dialogText.Contains("安全", StringComparison.Ordinal) ||
+            dialogText.Contains("登录", StringComparison.Ordinal) || dialogText.Contains("captcha", StringComparison.OrdinalIgnoreCase)) return false;
+        return state.Step switch
+        {
+            "cover" or "cover_verify" => dialogText.Contains("封面", StringComparison.Ordinal),
+            "declarations" => dialogText.Contains("声明", StringComparison.Ordinal),
+            "restore_open" or "restore_verify" => dialogText.Contains("草稿", StringComparison.Ordinal),
+            _ => false,
+        };
     }
 
     private static bool AcceptsImage(string? accept) => accept?.Split(',').Any(part =>

@@ -24,7 +24,8 @@ public static partial class NoteCommentParser
             var likeMatch = Regex.Match(text, @"(\d[\d,]*)\s*赞", RegexOptions.None, TimeSpan.FromMilliseconds(50));
             var like = likeMatch.Success ? likeMatch.Value : null;
             var isAuthor = node.Attributes.GetValueOrDefault("data-is-author") == "true" || text.Contains("作者", StringComparison.Ordinal);
-            result.Add(new NoteCommentItem(id, author, body, like, isAuthor));
+            var timeMatch = Regex.Match(text, @"\d{4}-\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{2})?|\d+\s*(?:分钟|小时|天)前", RegexOptions.None, TimeSpan.FromMilliseconds(50));
+            result.Add(new NoteCommentItem(id, author, body, like, isAuthor, timeMatch.Success ? timeMatch.Value : null));
         }
         return result;
     }

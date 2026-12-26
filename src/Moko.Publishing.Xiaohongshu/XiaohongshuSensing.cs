@@ -119,7 +119,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
                 Description = "设置并回读原创声明、AI 生成内容声明与转载来源；弹层内控件未展开时不误报失效。",
                 EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
                 RequiredControlSelectorKeys = ["xhs.original_switch"],
-                OptionalControlSelectorKeys = ["xhs.ai_declaration_option", "xhs.declaration_add_trigger", "xhs.repost_input"],
+                OptionalControlSelectorKeys = ["xhs.ai_declaration_option", "xhs.declaration_add_trigger", "xhs.declaration_confirm", "xhs.repost_input"],
                 ReadbackSelectorKeys = ["xhs.original_switch"],
             },
             new PlatformFeatureDefinition
@@ -128,7 +128,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
                 Description = "搜索地点候选并回读已挂地点标签；候选列表仅在搜索时出现。",
                 EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor", "compose_video_editor"],
                 RequiredControlSelectorKeys = ["xhs.location_add_trigger"],
-                OptionalControlSelectorKeys = ["xhs.location_search_input", "xhs.location_candidate"],
+                OptionalControlSelectorKeys = ["xhs.location_search_input", "xhs.location_candidate", "xhs.location_remove"],
                 ReadbackSelectorKeys = ["xhs.location_chip"],
             },
             new PlatformFeatureDefinition
@@ -220,8 +220,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
                 ReadbackSelectorKeys = ["xhs.body", "xhs.topic_node"],
             },
         ],
-        ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host", "xhs.save_draft", "xhs.cancel_schedule_button", "xhs.confirm_dialog_button", "xhs.comment_reply_submit"],
-        ProtectedCommitSelectors = [],
+        ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host"],
+        ProtectedCommitSelectors = ["xhs-publish-btn button.ce-btn.white", ".ce-btn.white", ".cancel-schedule-btn, [data-cancel-schedule]", ".confirm-modal button.confirm, .confirm-dialog button.confirm", ".comment-reply-submit, .reply-submit-btn"],
         AccountStorageKeys = ["USER_INFO_FOR_BIZ", "USER_INFO", "snsWebPublishCurrentUser"],
     };
 }

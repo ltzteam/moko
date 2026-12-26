@@ -151,7 +151,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public ObservableCollection<PlatformAccountProfile> AccountProfiles { get; } = [];
     public ObservableCollection<CoverAssetChoice> CoverAssetChoices { get; } = [];
     private static readonly VisibilityChoice[] VisibilityChoicesList =
-        [new("public", "公开（所有人可见）"), new("private", "仅自己可见"), new("friends", "好友可见")];
+        [new("", "沿用页面默认（未指定）"), new("public", "公开（所有人可见）"), new("private", "仅自己可见"), new("friends", "好友可见")];
     public IReadOnlyList<VisibilityChoice> VisibilityChoices => VisibilityChoicesList;
     [ObservableProperty] private string _pendingAttachmentText = "";
     [ObservableProperty] private bool _busy;
@@ -1123,7 +1123,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         return new PlatformDraftOptions(
             ScheduleEnabled: EditorScheduleEnabled,
             ScheduleTime: when,
-            Visibility: SelectedVisibility.Value,
+            Visibility: string.IsNullOrWhiteSpace(SelectedVisibility.Value) ? null : SelectedVisibility.Value,
             OriginalDeclaration: EditorOriginalDeclaration,
             AiContentDeclaration: EditorAiContentDeclaration,
             RepostSource: string.IsNullOrWhiteSpace(EditorRepostSource) ? null : EditorRepostSource.Trim(),
@@ -1133,7 +1133,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             Mentions: EditorMentions.Split(new[] { (char)44, (char)65292 }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             CollectionName: string.IsNullOrWhiteSpace(EditorCollectionName) ? null : EditorCollectionName.Trim(),
             CreateNewCollection: EditorCreateNewCollection,
-            TargetAccountId: SelectedTargetAccount?.AccountId ?? _draft?.Content.Options?.TargetAccountId);
+            TargetAccountId: SelectedTargetAccount?.AccountId);
     }
     partial void OnBusyChanged(bool value)
     {
@@ -1313,7 +1313,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             EditorTopics = string.Join("，", draft.Content.Topics);
             EditorScheduleEnabled = draft.Content.Options?.ScheduleEnabled ?? false;
             EditorScheduleTimeText = draft.Content.Options?.ScheduleTime is { } scheduleAt ? PlatformScheduleTime.FormatShanghai(scheduleAt) : "";
-            SelectedVisibility = VisibilityChoicesList.FirstOrDefault(c => c.Value == (draft.Content.Options?.Visibility ?? "public")) ?? VisibilityChoicesList[0];
+            SelectedVisibility = VisibilityChoicesList.FirstOrDefault(c => c.Value == (draft.Content.Options?.Visibility ?? "")) ?? VisibilityChoicesList[0];
             EditorOriginalDeclaration = draft.Content.Options?.OriginalDeclaration ?? false;
             EditorAiContentDeclaration = draft.Content.Options?.AiContentDeclaration ?? false;
             EditorRepostSource = draft.Content.Options?.RepostSource ?? "";

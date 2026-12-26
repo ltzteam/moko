@@ -122,7 +122,8 @@ public sealed class XiaohongshuPlatformDraftBoxTests
         var profile = ((IPlatformSensingProvider)adapter).SensingProfile;
         var keys = ((IPlatformSelectorSource)adapter).Selectors.Select(s => s.Key).ToHashSet();
         foreach (var key in new[] { "xhs.save_draft", "xhs.draft_saved", "xhs.draft_box_trigger", "xhs.draft_box_item" }) Assert.Contains(key, keys);
-        Assert.Contains("xhs.save_draft", profile.ProtectedCommitSelectorKeys);
+        Assert.DoesNotContain("xhs.save_draft", profile.ProtectedCommitSelectorKeys);
+        Assert.NotEmpty(profile.ProtectedCommitSelectors);
         Assert.DoesNotContain(profile.Features.Where(f => f.FinalSubmitSelectorKeys.Contains("xhs.save_draft")), f => true);
         Assert.Contains(profile.Features, f => f.Id == "compose.save_draft");
     }
@@ -160,6 +161,22 @@ public sealed class XiaohongshuPlatformDraftBoxTests
             SaveCalls++;
             return Task.FromResult(new PublishTaskResult(Guid.NewGuid(), "xiaohongshu", PublishTaskStatus.Succeeded, AdapterState.Create("save_draft_confirm"), "已保存到小红书平台草稿箱（未发布）", [], []));
         }
+    }
+
+    [Fact]
+    public async Task Runner_restore_method_wires_restore_mode_from_local_draft_and_keeps_status_draft()
+    {
+        using var fixture = new TestStore();
+        var session = fixture.Store.CreateSession("运行器恢复草稿");
+        var draft = fixture.Store.CreateDraft(session.Id, new DraftContent("平台草稿标题", "平台草稿正文", [], []), PlatformIds.Xiaohongshu);
+        var sim = new DraftBoxSimulator();
+        var runner = new PublishTaskRunner(fixture.Store, new SerialRunner(), sim, new Dictionary<string, IPlatformAdapter> { ["xiaohongshu"] = new XiaohongshuAdapter() });
+
+        var result = await runner.RestoreDraftFromPlatformAsync(draft.Id, draft.Revision, publishAfterRestore: false, CancellationToken.None);
+        Assert.Equal(PublishTaskStatus.NeedsHuman, result.Status);
+        Assert.Equal(1, sim.DraftItemClicks);
+        Assert.Equal(0, sim.PublishClicks);
+        Assert.Equal(DraftStatus.Draft, fixture.Store.GetDraft(draft.Id)!.Status);
     }
 
     private static PublishDraft MakeDraft(string imagePath, string mode, string title = "测试标题", string body = "测试正文", int images = 1, JsonObject? extraConfig = null)

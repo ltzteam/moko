@@ -164,7 +164,8 @@ public sealed record PlatformDraftOptions(
     string? CollectionName = null,
     bool CreateNewCollection = false,
     string? CollectionDescription = null,
-    string? TargetAccountId = null);
+    string? TargetAccountId = null,
+    bool ClearLocation = false);
 
 public sealed record DraftContent(
     string Title,
@@ -279,7 +280,7 @@ public sealed record PlatformAccountProfile(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
-public sealed record NoteCommentItem(string CommentId, string Author, string Text, string? LikeText, bool IsAuthor);
+public sealed record NoteCommentItem(string CommentId, string Author, string Text, string? LikeText, bool IsAuthor, string? PublishedAt = null);
 
 public sealed record NoteMetricsSnapshot(
     Guid Id,

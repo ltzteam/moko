@@ -11,11 +11,11 @@ public static class AccountBindingRules
         if (defaults is null) return result;
         return result with
         {
-            Visibility = defaults.Visibility ?? result.Visibility,
+            Visibility = result.Visibility ?? defaults.Visibility,
             OriginalDeclaration = result.OriginalDeclaration || defaults.OriginalDeclaration,
             AiContentDeclaration = result.AiContentDeclaration || defaults.AiContentDeclaration,
-            CollectionName = defaults.CollectionName ?? result.CollectionName,
-            CreateNewCollection = defaults.CollectionName is not null ? defaults.CreateNewCollection : result.CreateNewCollection,
+            CollectionName = result.CollectionName ?? defaults.CollectionName,
+            CreateNewCollection = current.CollectionName is null && defaults.CollectionName is not null ? defaults.CreateNewCollection : result.CreateNewCollection,
         };
     }
 }

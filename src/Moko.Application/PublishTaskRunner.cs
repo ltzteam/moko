@@ -11,6 +11,29 @@ public sealed class PublishTaskRunner(
     IEffectExecutor executor,
     IReadOnlyDictionary<string, IPlatformAdapter> adapters) : IPublishTaskRunner
 {
+    public async Task<PublishTaskResult> RestoreDraftFromPlatformAsync(Guid draftId, long expectedRevision, bool publishAfterRestore, CancellationToken cancellationToken)
+    {
+        var draft = store.GetDraft(draftId) ?? throw new InvalidOperationException("创作不存在");
+        if (draft.Revision != expectedRevision) throw new RevisionConflictException(draft.Revision);
+        if (!adapters.TryGetValue(draft.PlatformId, out var adapter)) throw new InvalidOperationException($"不支持的平台：{draft.PlatformId}");
+        var config = new JsonObject
+        {
+            ["platform_draft_mode"] = "restore_draft",
+            ["restore_draft_title"] = draft.Content.Title,
+            ["restore_draft_body"] = draft.Content.Body,
+            ["restore_draft_image_count"] = draft.Content.AssetIds.Count,
+            ["stop_at_review"] = !publishAfterRestore,
+        };
+        ApplyBoundAccountConfig(config, draft.PlatformId, draft.Content.Options);
+        if (draft.Content.Options is { } options) config["platform_options"] = JsonSerializer.SerializeToNode(options, MokoJson.Options);
+        // 恢复模式的目标指纹来自本地草稿记录，而非本地 AssetIds 上传路径。
+        config["restore_draft_image_count"] = draft.Content.AssetIds.Count;
+        var publishDraft = new PublishDraft(
+            draft.Id.ToString(), draft.PlatformId, draft.CreationRevision, draft.Revision,
+            draft.Content.Title, draft.Content.Body, [], draft.Content.Topics, config);
+        return await runner.RunAsync(adapter, executor, publishDraft, cancellationToken).ConfigureAwait(false);
+    }
+
     private void ApplyBoundAccountConfig(JsonObject config, string platformId, Moko.Domain.PlatformDraftOptions? options)
     {
         if (options?.TargetAccountId is not { Length: > 0 } boundId) return;

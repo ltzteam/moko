@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Moko.Domain;
 using Moko.Publishing;
 
 namespace Moko.Application;
@@ -17,6 +19,8 @@ public sealed class NoteCommentManager
     private readonly Func<DateTimeOffset> _clock;
     private readonly object _sync = new();
     private readonly Dictionary<string, TicketEntry> _tickets = new(StringComparer.Ordinal);
+    private readonly IMokoStore? _store;
+    private const string TicketKind = "comment_reply";
 
     private sealed class TicketEntry(ReplyCommentTicket Ticket)
     {
@@ -24,11 +28,14 @@ public sealed class NoteCommentManager
         public bool Consumed { get; set; }
     }
 
-    public NoteCommentManager(IReadOnlyList<SelectorQuery> selectors, Func<DateTimeOffset>? clock = null)
+    public NoteCommentManager(IReadOnlyList<SelectorQuery> selectors, Func<DateTimeOffset>? clock = null, IMokoStore? store = null)
     {
         _selectors = selectors;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
+        _store = store;
     }
+
+    public NoteCommentManager(IReadOnlyList<SelectorQuery> selectors, IMokoStore store) : this(selectors, null, store) { }
 
     public ReplyCommentTicket CreateReplyTicket(ReplyCommentSnapshot snapshot)
     {
@@ -37,7 +44,10 @@ public sealed class NoteCommentManager
         var text = (snapshot.ReplyText ?? "").Trim();
         if (text.Length == 0 || text.Length > 300) throw new ArgumentException("回复内容需在 1-300 字以内", nameof(snapshot));
         var ticket = new ReplyCommentTicket(Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"), _clock().AddMinutes(5), snapshot with { ReplyText = text });
-        lock (_sync) _tickets[ticket.Token] = new TicketEntry(ticket);
+        if (_store is not null)
+            _store.SaveActionTicket(ticket.Token, TicketKind, JsonSerializer.Serialize(ticket.Snapshot), ticket.ExpiresAt);
+        else
+            lock (_sync) _tickets[ticket.Token] = new TicketEntry(ticket);
         return ticket;
     }
 
@@ -46,20 +56,30 @@ public sealed class NoteCommentManager
 
     public async Task<CommentActionResult> ReplyToCommentAsync(string token, IEffectExecutor executor, CancellationToken cancellationToken)
     {
-        TicketEntry? entry;
-        lock (_sync)
+        ReplyCommentSnapshot? snapshot;
+        if (_store is not null)
         {
-            if (!_tickets.TryGetValue(token ?? "", out entry) || entry.Consumed)
-                return new CommentActionResult(false, "token_invalid", "回复确认凭证不存在或已使用");
-            if (_clock() > entry.Ticket.ExpiresAt)
-            {
-                entry.Consumed = true;
-                return new CommentActionResult(false, "token_expired", "回复确认凭证已过期，请重新确认回复内容");
-            }
-            entry.Consumed = true;
+            var payload = _store.TryConsumeActionTicket(token ?? "", TicketKind, _clock());
+            if (payload is null) return new CommentActionResult(false, "token_invalid", "回复确认凭证不存在、已使用或已过期");
+            snapshot = JsonSerializer.Deserialize<ReplyCommentSnapshot>(payload);
         }
-
-        var snapshot = entry.Ticket.Snapshot;
+        else
+        {
+            TicketEntry? entry;
+            lock (_sync)
+            {
+                if (!_tickets.TryGetValue(token ?? "", out entry) || entry.Consumed)
+                    return new CommentActionResult(false, "token_invalid", "回复确认凭证不存在或已使用");
+                if (_clock() > entry.Ticket.ExpiresAt)
+                {
+                    entry.Consumed = true;
+                    return new CommentActionResult(false, "token_expired", "回复确认凭证已过期，请重新确认回复内容");
+                }
+                entry.Consumed = true;
+            }
+            snapshot = entry.Ticket.Snapshot;
+        }
+        if (snapshot is null) return new CommentActionResult(false, "token_invalid", "回复确认快照损坏");
         var query = new ObservationQuery
         {
             Selectors = _selectors.Where(s => s.Key is "xhs.comment_row" or "xhs.comment_reply_input" or "xhs.comment_reply_submit" or "xhs.comment_reply_trigger" or "xhs.guard").ToArray(),
@@ -127,7 +147,10 @@ public sealed class NoteCommentManager
                 }
 
                 var input = inputs[0];
-                if ((input.Value ?? "").Trim() != snapshot.ReplyText)
+                var currentInput = (input.Value ?? "").Trim();
+                if (currentInput.Length > 0 && currentInput != snapshot.ReplyText)
+                    return new CommentActionResult(false, "needs_human", "回复输入框存在其它未提交文本，为避免覆盖已停止操作");
+                if (currentInput != snapshot.ReplyText)
                 {
                     if (pasteAttempts++ >= 5) return new CommentActionResult(false, "needs_human", "回复内容写入后回读与确认快照不符，未点击提交");
                     await executor.ExecuteAsync(new BrowserAction

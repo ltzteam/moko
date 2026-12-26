@@ -41,6 +41,8 @@ public interface IMokoStore
     PublishTaskDetail? GetPublishTaskDetail(Guid taskId);
     void RecoverInterruptedPublishTasks();
     void CompletePublish(PublishCompletion completion);
+    void SaveActionTicket(string token, string kind, string payloadJson, DateTimeOffset expiresAt);
+    string? TryConsumeActionTicket(string token, string kind, DateTimeOffset now);
     void SaveAccountProfile(PlatformAccountProfile profile);
     PlatformAccountProfile? GetAccountProfile(string platformId, string accountId);
     IReadOnlyList<PlatformAccountProfile> ListAccountProfiles(string platformId);
