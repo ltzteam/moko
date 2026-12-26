@@ -161,6 +161,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                     }
                 }
                 state.Data["upload_index"] = uploadedCount;
+                RecordPreviewOrder(state, observation, uploadedCount);
                 if (ResumePendingTopic(state, observation, resume, existingBody) is { } resumed) return resumed;
                 if (ResumeTopicVerification(state, resume) is { } resumedVerification) return resumedVerification;
                 if (ResumeCompletedTopics(state, observation, resume, existingBody) is { } resumedTopics) return resumedTopics;
@@ -379,6 +380,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         {
             state.Data["upload_index"] = pending;
             state.Data["attempts"] = 0;
+            RecordPreviewOrder(state, observation, pending);
             return Act(state, "upload", Wait(250));
         }
         if (actual > pending) return Human(state, "图片数量意外增加");
@@ -605,7 +607,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             var submitText = host.Attributes.GetValueOrDefault("submit-text");
             if (submitText is "发布" or "立即发布")
             {
-                return Act(state, "confirm", new BrowserAction { Kind = ActionType.Click, Target = "xhs.publish_host", Committing = true });
+                return CommitAfterOrderCheck(state, observation, "xhs.publish_host");
             }
         }
         if (publish is null)
@@ -619,7 +621,48 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         }
         var publishText = publish.Text?.Trim() ?? "";
         if (publish.Role != "button" || publishText is not ("发布" or "立即发布")) return Human(state, "发布按钮身份不明确，停止提交");
-        return Act(state, "confirm", new BrowserAction { Kind = ActionType.Click, Target = "xhs.publish", Committing = true });
+        return CommitAfterOrderCheck(state, observation, "xhs.publish");
+    }
+
+    private static AdapterDecision CommitAfterOrderCheck(AdapterState state, Observation observation, string target)
+    {
+        var expectedCount = Strings(state, "assets").Count;
+        if (expectedCount > 0)
+        {
+            var recorded = Strings(state, "preview_order");
+            var current = ReadPreviewOrder(observation, expectedCount);
+            if (recorded.Count != expectedCount || current is null)
+                return Human(state, "缺少稳定的图片顺序证据，无法核对首图与顺序");
+            if (!current.SequenceEqual(recorded, StringComparer.Ordinal))
+                return Human(state, "提交前图片顺序或首图与上传记录不一致");
+        }
+        return Act(state, "confirm", new BrowserAction { Kind = ActionType.Click, Target = target, Committing = true });
+    }
+
+    private static void RecordPreviewOrder(AdapterState state, Observation observation, int count)
+    {
+        if (count <= 0) return;
+        if (ReadPreviewOrder(observation, count) is { } order)
+            state.Data["preview_order"] = new JsonArray(order.Select(id => (JsonNode)id).ToArray());
+    }
+
+    // 优先用 <img src> 序列作为身份；纯数字的 .img-idx 角标只是位置序号，不能证明图片没有被换序。
+    private static List<string>? ReadPreviewOrder(Observation observation, int count)
+    {
+        if (count <= 0) return null;
+        var images = observation.Elements.Where(node => node.Key == "xhs.preview_image" && node.Safe && node.Enabled).ToList();
+        if (images.Count == count)
+        {
+            var srcs = images.Select(image => image.Attributes.GetValueOrDefault("src") is { Length: > 0 } src ? src : image.Attributes.GetValueOrDefault("data-src") ?? "").ToList();
+            if (srcs.All(src => !string.IsNullOrWhiteSpace(src)) && srcs.Distinct(StringComparer.Ordinal).Count() == count) return srcs;
+        }
+        var nodes = observation.Elements.Where(node => node.Key == "xhs.preview" && node.Safe && node.Enabled).ToList();
+        if (nodes.Count == count)
+        {
+            var values = nodes.Select(node => node.Attributes.GetValueOrDefault("src") is { Length: > 0 } src ? src : (node.Text ?? "").Trim()).ToList();
+            if (values.All(value => value.Length > 0 && !value.All(char.IsDigit)) && values.Distinct(StringComparer.Ordinal).Count() == count) return values;
+        }
+        return null;
     }
 
     /// <summary>未配置定时发布时，宁可停止交人工也绝不带着开启的定时或「定时发布」按钮提交。</summary>
@@ -750,7 +793,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     private static bool AcceptsImage(string? accept) => accept?.Split(',').Any(part =>
     {
         var value = part.Trim().ToLowerInvariant();
-        return value.StartsWith("image/", StringComparison.Ordinal) || value is ".jpg" or ".jpeg" or ".png" or ".webp" or ".heic";
+        return value.StartsWith("image/", StringComparison.Ordinal) || value is ".jpg" or ".jpeg" or ".png" or ".webp";
     }) == true;
 
     private static string? UploadTarget(Observation observation, ElementSnapshot file)

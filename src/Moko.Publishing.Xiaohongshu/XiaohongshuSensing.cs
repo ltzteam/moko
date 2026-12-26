@@ -41,8 +41,10 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 90, RequiredSelectorKeys = ["xhs.success"] },
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 89, PageStateFlag = "published" },
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 88, PageStateFlag = "submission_succeeded" },
-            new PageStateRule { Id = "compose_editor", Label = "图文发布编辑器", Priority = 50, UrlIncludes = "/publish" },
-            new PageStateRule { Id = "compose_editor", Label = "图文发布编辑器", Priority = 45, RequiredSelectorKeys = ["xhs.title", "xhs.body"] },
+            new PageStateRule { Id = "compose_video_editor", Label = "视频发布编辑器", Priority = 60, UrlIncludes = "target=video" },
+            new PageStateRule { Id = "compose_video_editor", Label = "视频发布编辑器", Priority = 55, RequiredSelectorKeys = ["xhs.title", "xhs.video_file"] },
+            new PageStateRule { Id = "compose_editor", Label = "图文发布编辑器", Priority = 50, UrlIncludes = "/publish", ForbiddenSelectorKeys = ["xhs.video_file"] },
+            new PageStateRule { Id = "compose_editor", Label = "图文发布编辑器", Priority = 45, RequiredSelectorKeys = ["xhs.title", "xhs.body"], ForbiddenSelectorKeys = ["xhs.video_file"] },
         ],
         EditorReadySelectorKeys = ["xhs.title", "xhs.body"],
         Features =

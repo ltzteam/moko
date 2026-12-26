@@ -156,9 +156,21 @@ public sealed class XiaohongshuScheduleGuardTests
         Assert.DoesNotContain("xhs.schedule_switch", profile.ProtectedCommitSelectorKeys);
     }
 
-    private static AdapterState ReadyForReview(XiaohongshuAdapter adapter) => adapter.InitialState(Draft()) with { Step = "review" };
+    private static AdapterState ReadyForReview(XiaohongshuAdapter adapter)
+    {
+        var baseline = ReviewPage("发布");
+        var state = adapter.InitialState(Draft()) with { Step = "preflight" };
+        for (var i = 0; i < 15 && state.Step != "review"; i++)
+        {
+            var decision = adapter.Next(state, baseline);
+            Assert.NotEqual(DecisionType.NeedsHuman, decision.Type);
+            state = decision.State;
+        }
+        Assert.Equal("review", state.Step);
+        return state;
+    }
 
-    private static PublishDraft Draft() => new("draft-1", "xiaohongshu", 1, 1, "测试标题", "测试正文", ["/tmp/one.png"], [], []);
+    private static PublishDraft Draft() => new("draft-1", "xiaohongshu", 1, 1, "测试标题", "测试正文", ["/tmp/one.png"], [], new System.Text.Json.Nodes.JsonObject { ["account_id"] = "user-1", ["red_id"] = "red-1" });
 
     private static Observation ReviewPage(string publishText)
     {
@@ -175,7 +187,6 @@ public sealed class XiaohongshuScheduleGuardTests
             Enabled = true,
             Safe = true,
         });
-        page.Storage["USER_INFO_FOR_BIZ"] = "{\"userId\":\"u1\",\"redId\":\"r1\"}";
         return page;
     }
 

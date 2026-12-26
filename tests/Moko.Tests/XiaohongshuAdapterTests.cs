@@ -247,16 +247,13 @@ public sealed class XiaohongshuAdapterTests
     public void Review_reads_offscreen_fields_and_scrolls_to_publish_instead_of_failing()
     {
         var adapter = new XiaohongshuAdapter();
-        var state = adapter.InitialState(Draft()) with { Step = "review" };
         var page = Editor();
-        var title = page.Elements.Single(element => element.Key == "xhs.title");
-        title.Value = "测试标题";
-        title.Bounds = new Rect(245.5, -173, 499.9375, 24);
-        title.Visible = false;
-        var body = page.Elements.Single(element => element.Key == "xhs.body");
-        body.Value = "测试正文";
-        body.Visible = false;
+        SetValue(page, "xhs.title", "测试标题");
+        SetValue(page, "xhs.body", "测试正文");
         AddNode(page, "xhs.preview", "image 1");
+        var state = ReachReview(adapter, page);
+        page.Elements.Single(element => element.Key == "xhs.title").Visible = false;
+        page.Elements.Single(element => element.Key == "xhs.body").Visible = false;
         page.Elements.Single(element => element.Key == "xhs.publish").Visible = false;
 
         var scroll = adapter.Next(state, page);
@@ -271,14 +268,12 @@ public sealed class XiaohongshuAdapterTests
     public void Review_scrolls_to_an_offscreen_closed_shadow_publish_host()
     {
         var adapter = new XiaohongshuAdapter();
-        var state = adapter.InitialState(Draft()) with { Step = "review" };
-        var page = Editor() with
-        {
-            Elements = Editor().Elements.Where(element => element.Key != "xhs.publish").ToList(),
-        };
+        var page = Editor();
         SetValue(page, "xhs.title", "测试标题");
         SetValue(page, "xhs.body", "测试正文");
         AddNode(page, "xhs.preview", "image 1");
+        var state = ReachReview(adapter, page);
+        page.Elements.Remove(page.Elements.Single(element => element.Key == "xhs.publish"));
         AddNode(page, "xhs.publish_host", "");
         var host = page.Elements[^1];
         host.Role = null;
@@ -300,14 +295,12 @@ public sealed class XiaohongshuAdapterTests
     public void Review_uses_host_for_a_closed_shadow_publish_button()
     {
         var adapter = new XiaohongshuAdapter();
-        var state = adapter.InitialState(Draft()) with { Step = "review" };
-        var page = Editor() with
-        {
-            Elements = Editor().Elements.Where(element => element.Key != "xhs.publish").ToList(),
-        };
+        var page = Editor();
         SetValue(page, "xhs.title", "测试标题");
         SetValue(page, "xhs.body", "测试正文");
         AddNode(page, "xhs.preview", "image 1");
+        var state = ReachReview(adapter, page);
+        page.Elements.Remove(page.Elements.Single(element => element.Key == "xhs.publish"));
         AddNode(page, "xhs.publish_host", "");
         var host = page.Elements[^1];
         host.Role = null;
@@ -913,7 +906,20 @@ public sealed class XiaohongshuAdapterTests
     private static Observation Editor() => JsonSerializer.Deserialize<Observation>(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "synthetic-editor.json")), MokoJson.Options)!;
 
-    private static PublishDraft Draft() => new("draft-1", "xiaohongshu", 1, 1, "测试标题", "测试正文", ["/tmp/one.png"], [], []);
+    private static AdapterState ReachReview(XiaohongshuAdapter adapter, Observation page)
+    {
+        var state = adapter.InitialState(Draft()) with { Step = "preflight" };
+        for (var i = 0; i < 15 && state.Step != "review"; i++)
+        {
+            var decision = adapter.Next(state, page);
+            Assert.NotEqual(DecisionType.NeedsHuman, decision.Type);
+            state = decision.State;
+        }
+        Assert.Equal("review", state.Step);
+        return state;
+    }
+
+    private static PublishDraft Draft() => new("draft-1", "xiaohongshu", 1, 1, "测试标题", "测试正文", ["/tmp/one.png"], [], new System.Text.Json.Nodes.JsonObject { ["account_id"] = "user-1", ["red_id"] = "red-1" });
 
     private static void SetValue(Observation observation, string key, string value)
     {
