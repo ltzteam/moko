@@ -29,5 +29,6 @@
   {"key":"xhs.title_hint","selector":"div.edit-container div.max_suffix","read":"text"},
   {"key":"xhs.content_hint","selector":"div.edit-container div.length-error","read":"text"},
   {"key":"xhs.note_row","selector":".note-list-item, .note-card, .note-row, tr[data-note-id]","attributes":["href","data-note-id","data-status","class"],"read":"text"},
+  {"key":"xhs.inspiration_item","selector":".inspiration-item, .hot-topic-item, [data-inspiration-item]","attributes":["data-heat","class"],"read":"text"},
   {"key":"xhs.page","selector":"body","read":"text"}
 ]

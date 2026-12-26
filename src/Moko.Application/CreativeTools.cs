@@ -102,6 +102,12 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID" },
                     ["fresh"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选，true 强制重新读取" },
                 }, ["platform"])),
+            new("read_topic_insights", "只读读取当前已打开页面上的小红书话题候选与热度（需先在页面输入 #话题 弹出候选）或创作灵感热点列表；不会自动跳转、点击或填写页面。当前未弹出候选时返回空列表说明。",
+                ObjectSchema(new JsonObject
+                {
+                    ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "平台 ID（可选，默认 xiaohongshu）" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID；不传读取当前活动标签页" },
+                }, [])),
         ];
     }
 
@@ -128,6 +134,8 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     return await InspectPlatformAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "verify_platform_selectors":
                     return await VerifyPlatformSelectorsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "read_topic_insights":
+                    return await ReadTopicInsightsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
             }
 
             var result = call.Name switch
@@ -204,6 +212,29 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             Fresh = fresh,
         }, ct).ConfigureAwait(false);
         return MokoJson.Serialize(result);
+    }
+
+    private async Task<string> ReadTopicInsightsAsync(JsonObject input, CancellationToken ct)
+    {
+        var service = RequireSensing();
+        var platform = input["platform"]?.GetValue<string>() is { Length: > 0 } p ? p : "xiaohongshu";
+        var result = await service.ReadTopicInsightsAsync(new TopicInsightsRequest { Platform = platform, TabId = ReadTabId(input) }, ct).ConfigureAwait(false);
+        var items = result.Items.Take(50).Select(item => new
+        {
+            name = PlatformSensingService.Truncate(item.Name, 120),
+            heat_value = item.HeatValue,
+            is_new_topic = item.IsNewTopic,
+        }).ToArray();
+        return MokoJson.Serialize(new
+        {
+            ok = result.Ok,
+            platform_id = result.PlatformId,
+            tab_id = result.TabId,
+            page_state_id = result.PageStateId,
+            items,
+            note = items.Length == 0 ? "当前页面未弹出话题候选或未读取到灵感列表；本工具只读，不会自动跳转页面。请在目标标签页打开候选/灵感后重试。" : null,
+            error = result.Error is null ? null : new { code = result.Error.Code, message = result.Error.Message, retryable = result.Error.Retryable },
+        });
     }
 
     private async Task<string> VerifyPlatformSelectorsAsync(JsonObject input, CancellationToken ct)

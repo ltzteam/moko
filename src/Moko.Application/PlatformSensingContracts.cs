@@ -9,6 +9,32 @@ public interface IPlatformSensingService
     Task<PlatformInspectionResult> InspectPlatformAsync(InspectPlatformRequest request, CancellationToken cancellationToken = default);
     Task<SelectorHealthReport> VerifySelectorsAsync(VerifySelectorsRequest request, CancellationToken cancellationToken = default);
     Task<DiagnosticActionResult> RunDiagnosticActionAsync(DiagnosticActionRequest request, CancellationToken cancellationToken = default);
+    Task<TopicInsightsResult> ReadTopicInsightsAsync(TopicInsightsRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new TopicInsightsResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现话题/灵感只读读取" } });
+}
+
+public sealed record TopicInsightsRequest
+{
+    public string Platform { get; init; } = "xiaohongshu";
+    public ulong? TabId { get; init; }
+}
+
+public sealed record TopicInsightItem
+{
+    public string Name { get; init; } = "";
+    public double? HeatValue { get; init; }
+    public string? RawHeatText { get; init; }
+    public bool IsNewTopic { get; init; }
+}
+
+public sealed record TopicInsightsResult
+{
+    public bool Ok { get; init; } = true;
+    public string PlatformId { get; init; } = "";
+    public ulong? TabId { get; init; }
+    public string PageStateId { get; init; } = "";
+    public IReadOnlyList<TopicInsightItem> Items { get; init; } = [];
+    public SensingErrorInfo? Error { get; init; }
 }
 
 public sealed record SensingErrorInfo

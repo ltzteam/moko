@@ -71,7 +71,7 @@ public sealed class SensingToolIntegrationTests
         var result = await agent.SendAsync(new AgentRequest(null, "我浏览器现在是什么平台、能发图文吗", [], []), e => { events.Add(e); return Task.CompletedTask; }, CancellationToken.None);
 
         Assert.Equal(3, model.Requests.Count);
-        Assert.Equal(10, model.Requests[0].Tools.Count); // 6 个创作工具 + 4 个只读感知工具
+        Assert.Equal(11, model.Requests[0].Tools.Count); // 6 个创作工具 + 5 个只读感知工具
         Assert.Contains(model.Requests[1].Messages, m => m.ToolCallId == "c1");
         Assert.Contains(model.Requests[2].Messages, m => m.ToolName == "inspect_platform");
         Assert.Contains(events, e => e.Type == AgentEventType.Completed);

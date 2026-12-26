@@ -41,6 +41,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 90, RequiredSelectorKeys = ["xhs.success"] },
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 89, PageStateFlag = "published" },
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 88, PageStateFlag = "submission_succeeded" },
+            new PageStateRule { Id = "topic_inspiration", Label = "创作灵感/热点话题", Priority = 75, UrlIncludes = "inspiration" },
             new PageStateRule { Id = "note_management", Label = "笔记管理列表", Priority = 70, UrlIncludes = "notemanage" },
             new PageStateRule { Id = "compose_video_editor", Label = "视频发布编辑器", Priority = 60, UrlIncludes = "target=video" },
             new PageStateRule { Id = "compose_video_editor", Label = "视频发布编辑器", Priority = 55, RequiredSelectorKeys = ["xhs.title", "xhs.video_file"] },
@@ -108,6 +109,23 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
                 RequiredControlSelectorKeys = ["xhs.schedule_switch"],
                 OptionalControlSelectorKeys = ["xhs.schedule_input"],
                 ReadbackSelectorKeys = ["xhs.schedule_switch", "xhs.schedule_input"],
+            },
+            new PlatformFeatureDefinition
+            {
+                Id = "topics.insight", DisplayName = "话题候选与热度读取", Category = "topics",
+                Description = "读取已弹出话题候选的名称与浏览量；候选弹层未弹出时报告未触发而非选择器失效。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
+                OptionalControlSelectorKeys = ["xhs.topic_candidate"],
+                ReadbackSelectorKeys = ["xhs.topic_candidate"],
+                OnDemandTrigger = true,
+            },
+            new PlatformFeatureDefinition
+            {
+                Id = "inspiration.read", DisplayName = "创作灵感热点读取", Category = "topics",
+                Description = "在创作灵感页面只读读取热点话题与热度列表。",
+                EntryUrl = "https://creator.xiaohongshu.com/creator/inspiration", ApplicablePageStateIds = ["topic_inspiration"],
+                OptionalControlSelectorKeys = ["xhs.inspiration_item"],
+                ReadbackSelectorKeys = ["xhs.inspiration_item"],
             },
             new PlatformFeatureDefinition
             {
