@@ -41,6 +41,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 90, RequiredSelectorKeys = ["xhs.success"] },
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 89, PageStateFlag = "published" },
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 88, PageStateFlag = "submission_succeeded" },
+            new PageStateRule { Id = "data_analytics", Label = "数据中心/笔记数据", Priority = 72, UrlIncludes = "data-analysis" },
+            new PageStateRule { Id = "data_analytics", Label = "数据中心/笔记数据", Priority = 71, UrlIncludes = "/statistics" },
             new PageStateRule { Id = "topic_inspiration", Label = "创作灵感/热点话题", Priority = 75, UrlIncludes = "inspiration" },
             new PageStateRule { Id = "note_management", Label = "笔记管理列表", Priority = 70, UrlIncludes = "notemanage" },
             new PageStateRule { Id = "compose_video_editor", Label = "视频发布编辑器", Priority = 60, UrlIncludes = "target=video" },
@@ -51,6 +53,15 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
         EditorReadySelectorKeys = ["xhs.title", "xhs.body"],
         Features =
         [
+            new PlatformFeatureDefinition
+            {
+                Id = "analytics.note", DisplayName = "笔记数据读取", Category = "analytics",
+                Description = "在数据中心只读读取笔记曝光/观看/互动/完播指标；空列表或未加载时报告未触发而非选择器损坏。",
+                EntryUrl = "https://creator.xiaohongshu.com/statistics/data-analysis", ApplicablePageStateIds = ["data_analytics"],
+                OptionalControlSelectorKeys = ["xhs.analytics_row"],
+                ReadbackSelectorKeys = ["xhs.analytics_row"],
+                OnDemandTrigger = true,
+            },
             new PlatformFeatureDefinition
             {
                 Id = "notes.manage", DisplayName = "笔记管理列表读取", Category = "notes",

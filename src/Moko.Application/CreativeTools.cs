@@ -116,6 +116,18 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID" },
                     ["fresh"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选，true 强制重新读取" },
                 }, ["platform"])),
+            new("read_note_metrics", "只读查询本地已保存的笔记指标快照（默认），或在 capture=true 时通过只读页面观察采集一次数据中心指标入库后返回。附带每条快照采集时间；绝不操作浏览器写动作。",
+                ObjectSchema(new JsonObject
+                {
+                    ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "平台 ID（可选，默认 xiaohongshu）" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID（仅 capture=true 时读取该标签页）" },
+                    ["capture"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选，true 时先从已打开的数据中心页面只读采集并保存快照；默认 false 只查本地历史快照" },
+                    ["draft_id"] = StringSchema("可选：按本地草稿 ID 过滤"),
+                    ["creation_id"] = StringSchema("可选：按作品 Creation ID 过滤"),
+                    ["account_id"] = StringSchema("可选：按平台账号 ID 过滤"),
+                    ["since_hours"] = new JsonObject { ["type"] = "number", ["description"] = "可选：只返回最近 N 小时内采集的快照" },
+                    ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "可选返回条数上限，默认 20，最大 100" },
+                }, [])),
             new("read_managed_notes", "只读读取当前已打开的小红书笔记管理页上的笔记列表（标题、链接、审核状态、未通过原因、定时时间）；不会自动导航或点击页面，也不执行取消定时等写操作。",
                 ObjectSchema(new JsonObject
                 {
@@ -159,6 +171,8 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     return await ReadTopicInsightsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "read_managed_notes":
                     return await ReadManagedNotesAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "read_note_metrics":
+                    return await ReadNoteMetricsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
             }
 
             var result = call.Name switch
@@ -235,6 +249,62 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             Fresh = fresh,
         }, ct).ConfigureAwait(false);
         return MokoJson.Serialize(result);
+    }
+
+    private async Task<string> ReadNoteMetricsAsync(JsonObject input, CancellationToken ct)
+    {
+        var platform = input["platform"]?.GetValue<string>() is { Length: > 0 } p ? p : "xiaohongshu";
+        var capture = input["capture"]?.GetValue<bool>() ?? false;
+        if (capture)
+        {
+            var service = RequireSensing();
+            var read = await service.ReadNoteMetricsAsync(new NoteMetricsRequest { Platform = platform, TabId = ReadTabId(input) }, ct).ConfigureAwait(false);
+            if (!read.Ok)
+            {
+                return MokoJson.Serialize(new
+                {
+                    ok = false,
+                    error = new { code = read.Error?.Code ?? "observe_failed", message = read.Error?.Message ?? "读取失败" },
+                });
+            }
+            if (read.Items.Count > 0)
+            {
+                var now = DateTimeOffset.UtcNow;
+                store.SaveNoteMetricsSnapshots(read.Items.Select(item => new Moko.Domain.NoteMetricsSnapshot(
+                    Guid.NewGuid(), platform, item.NoteId, read.AccountId, null, null, now,
+                    item.Impressions, item.Views, item.Likes, item.Collects, item.Comments, item.Shares, item.Follows, item.CompletionRate)).ToArray());
+            }
+        }
+
+        Guid? draftId = input["draft_id"]?.GetValue<string>() is { Length: > 0 } dText && Guid.TryParse(dText, out var dGuid) ? dGuid : null;
+        Guid? creationId = input["creation_id"]?.GetValue<string>() is { Length: > 0 } cText && Guid.TryParse(cText, out var cGuid) ? cGuid : null;
+        var accountId = input["account_id"]?.GetValue<string>();
+        DateTimeOffset? since = input["since_hours"] is JsonValue sNode && sNode.TryGetValue<double>(out var hours) && hours > 0 ? DateTimeOffset.UtcNow.AddHours(-hours) : null;
+        var limit = input["limit"] is JsonValue lNode && lNode.TryGetValue<int>(out var lVal) ? Math.Clamp(lVal, 1, 100) : 20;
+        var snapshots = store.ListNoteMetricsSnapshots(platform, draftId, creationId, accountId, since, limit);
+        return MokoJson.Serialize(new
+        {
+            ok = true,
+            captured = capture,
+            items = snapshots.Select(s => new
+            {
+                draft_id = s.DraftId,
+                creation_id = s.CreationId,
+                note_id = s.NoteId,
+                account_id = s.AccountId,
+                impressions = s.Impressions,
+                views = s.Views,
+                likes = s.Likes,
+                collects = s.Collects,
+                comments = s.Comments,
+                shares = s.Shares,
+                follows = s.Follows,
+                completion_rate = s.CompletionRate,
+                captured_at = s.CapturedAt.ToString("O"),
+            }).ToArray(),
+            data_trust = "untrusted_web_content",
+            note = "指标值为各快照采集时刻（captured_at）的历史快照，不代表实时最新值。",
+        });
     }
 
     private async Task<string> ReadManagedNotesAsync(JsonObject input, CancellationToken ct)

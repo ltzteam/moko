@@ -9,10 +9,41 @@ public interface IPlatformSensingService
     Task<PlatformInspectionResult> InspectPlatformAsync(InspectPlatformRequest request, CancellationToken cancellationToken = default);
     Task<SelectorHealthReport> VerifySelectorsAsync(VerifySelectorsRequest request, CancellationToken cancellationToken = default);
     Task<DiagnosticActionResult> RunDiagnosticActionAsync(DiagnosticActionRequest request, CancellationToken cancellationToken = default);
+    Task<NoteMetricsReadResult> ReadNoteMetricsAsync(NoteMetricsRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new NoteMetricsReadResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现笔记数据只读采集" } });
     Task<ManagedNotesResult> ReadManagedNotesAsync(ManagedNotesRequest request, CancellationToken cancellationToken = default) =>
         Task.FromResult(new ManagedNotesResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现笔记管理只读列表读取" } });
     Task<TopicInsightsResult> ReadTopicInsightsAsync(TopicInsightsRequest request, CancellationToken cancellationToken = default) =>
         Task.FromResult(new TopicInsightsResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现话题/灵感只读读取" } });
+}
+
+public sealed record NoteMetricsRequest
+{
+    public string Platform { get; init; } = "xiaohongshu";
+    public ulong? TabId { get; init; }
+}
+
+public sealed record NoteMetricItem
+{
+    public string NoteId { get; init; } = "";
+    public double? Impressions { get; init; }
+    public double? Views { get; init; }
+    public double? Likes { get; init; }
+    public double? Collects { get; init; }
+    public double? Comments { get; init; }
+    public double? Shares { get; init; }
+    public double? Follows { get; init; }
+    public double? CompletionRate { get; init; }
+}
+
+public sealed record NoteMetricsReadResult
+{
+    public bool Ok { get; init; } = true;
+    public string PlatformId { get; init; } = "";
+    public ulong? TabId { get; init; }
+    public string? AccountId { get; init; }
+    public IReadOnlyList<NoteMetricItem> Items { get; init; } = [];
+    public SensingErrorInfo? Error { get; init; }
 }
 
 public sealed record ManagedNotesRequest

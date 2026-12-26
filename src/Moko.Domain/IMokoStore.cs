@@ -41,6 +41,8 @@ public interface IMokoStore
     PublishTaskDetail? GetPublishTaskDetail(Guid taskId);
     void RecoverInterruptedPublishTasks();
     void CompletePublish(PublishCompletion completion);
+    void SaveNoteMetricsSnapshots(IReadOnlyList<NoteMetricsSnapshot> snapshots);
+    IReadOnlyList<NoteMetricsSnapshot> ListNoteMetricsSnapshots(string platformId, Guid? draftId = null, Guid? creationId = null, string? accountId = null, DateTimeOffset? since = null, int limit = 100);
     PublishTask? GetPublishTask(Guid taskId);
     void UpdateRunningPublishTask(Guid taskId, string? adapterStateJson, string? message, bool commitAttempted, IReadOnlyList<AuditEventRecord> events);
     PublishBatchResult PrepareBatch(Guid creationId, IReadOnlyList<Guid> draftIds);

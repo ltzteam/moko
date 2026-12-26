@@ -268,6 +268,23 @@ public sealed record PublishTask(
     string? PublishedUrl = null,
     string? PlatformStatus = null);
 
+public sealed record NoteMetricsSnapshot(
+    Guid Id,
+    string PlatformId,
+    string NoteId,
+    string? AccountId,
+    Guid? DraftId,
+    Guid? CreationId,
+    DateTimeOffset CapturedAt,
+    double? Impressions,
+    double? Views,
+    double? Likes,
+    double? Collects,
+    double? Comments,
+    double? Shares,
+    double? Follows,
+    double? CompletionRate);
+
 public sealed record PublishTaskOverview(
     PublishTask Task,
     Guid SessionId,

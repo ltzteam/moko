@@ -41,6 +41,11 @@ public sealed class SqliteMokoStore : IMokoStore
                     succeeded_count INTEGER NOT NULL,created_at TEXT NOT NULL,started_at TEXT,finished_at TEXT);
                 CREATE INDEX IF NOT EXISTS idx_publish_tasks_batch ON publish_tasks(batch_id,batch_ordinal);
                 CREATE INDEX IF NOT EXISTS idx_confirmations_batch ON publish_confirmations(batch_id);
+                CREATE TABLE IF NOT EXISTS note_metrics_snapshots(
+                    id TEXT PRIMARY KEY,platform_id TEXT NOT NULL,note_id TEXT NOT NULL,account_id TEXT,
+                    draft_id TEXT,creation_id TEXT,captured_at TEXT NOT NULL,
+                    impressions REAL,views REAL,likes REAL,collects REAL,comments REAL,shares REAL,follows REAL,completion_rate REAL);
+                CREATE INDEX IF NOT EXISTS idx_note_metrics_lookup ON note_metrics_snapshots(platform_id,note_id,captured_at);
                 """;
             batchIndex.ExecuteNonQuery();
         }
@@ -1127,6 +1132,84 @@ public sealed class SqliteMokoStore : IMokoStore
         command.Parameters.AddWithValue("$now", Text(DateTimeOffset.UtcNow));
         command.ExecuteNonQuery();
         transaction.Commit();
+    }
+
+    public void SaveNoteMetricsSnapshots(IReadOnlyList<NoteMetricsSnapshot> snapshots)
+    {
+        if (snapshots.Count == 0) return;
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        foreach (var snapshot in snapshots)
+        {
+            var draftId = snapshot.DraftId;
+            var creationId = snapshot.CreationId;
+            if (draftId is null || creationId is null)
+            {
+                using var lookup = connection.CreateCommand();
+                lookup.Transaction = transaction;
+                lookup.CommandText = "SELECT id,creation_id FROM platform_drafts WHERE platform_id=$platform AND platform_content_id=$noteId ORDER BY updated_at DESC LIMIT 1;";
+                lookup.Parameters.AddWithValue("$platform", snapshot.PlatformId);
+                lookup.Parameters.AddWithValue("$noteId", snapshot.NoteId);
+                using (var reader = lookup.ExecuteReader())
+                {
+                    if (reader.Read())
+                    {
+                        draftId ??= ReadGuid(reader, 0);
+                        creationId ??= ReadGuid(reader, 1);
+                    }
+                }
+            }
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO note_metrics_snapshots(id,platform_id,note_id,account_id,draft_id,creation_id,captured_at,impressions,views,likes,collects,comments,shares,follows,completion_rate)
+                VALUES($id,$platform,$noteId,$account,$draft,$creation,$captured,$imp,$views,$likes,$collects,$comments,$shares,$follows,$completion);
+                """;
+            command.Parameters.AddWithValue("$id", snapshot.Id.ToString());
+            command.Parameters.AddWithValue("$platform", snapshot.PlatformId);
+            command.Parameters.AddWithValue("$noteId", snapshot.NoteId);
+            command.Parameters.AddWithValue("$account", (object?)snapshot.AccountId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$draft", (object?)draftId?.ToString() ?? DBNull.Value);
+            command.Parameters.AddWithValue("$creation", (object?)creationId?.ToString() ?? DBNull.Value);
+            command.Parameters.AddWithValue("$captured", Text(snapshot.CapturedAt));
+            command.Parameters.AddWithValue("$imp", (object?)snapshot.Impressions ?? DBNull.Value);
+            command.Parameters.AddWithValue("$views", (object?)snapshot.Views ?? DBNull.Value);
+            command.Parameters.AddWithValue("$likes", (object?)snapshot.Likes ?? DBNull.Value);
+            command.Parameters.AddWithValue("$collects", (object?)snapshot.Collects ?? DBNull.Value);
+            command.Parameters.AddWithValue("$comments", (object?)snapshot.Comments ?? DBNull.Value);
+            command.Parameters.AddWithValue("$shares", (object?)snapshot.Shares ?? DBNull.Value);
+            command.Parameters.AddWithValue("$follows", (object?)snapshot.Follows ?? DBNull.Value);
+            command.Parameters.AddWithValue("$completion", (object?)snapshot.CompletionRate ?? DBNull.Value);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    public IReadOnlyList<NoteMetricsSnapshot> ListNoteMetricsSnapshots(string platformId, Guid? draftId = null, Guid? creationId = null, string? accountId = null, DateTimeOffset? since = null, int limit = 100)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        var clauses = new List<string> { "platform_id=$platform" };
+        command.Parameters.AddWithValue("$platform", platformId);
+        if (draftId is { } d) { clauses.Add("draft_id=$draft"); command.Parameters.AddWithValue("$draft", d.ToString()); }
+        if (creationId is { } c) { clauses.Add("creation_id=$creation"); command.Parameters.AddWithValue("$creation", c.ToString()); }
+        if (!string.IsNullOrWhiteSpace(accountId)) { clauses.Add("account_id=$account"); command.Parameters.AddWithValue("$account", accountId); }
+        if (since is { } s) { clauses.Add("captured_at >= $since"); command.Parameters.AddWithValue("$since", Text(s)); }
+        command.CommandText = $"SELECT id,platform_id,note_id,account_id,draft_id,creation_id,captured_at,impressions,views,likes,collects,comments,shares,follows,completion_rate FROM note_metrics_snapshots WHERE {string.Join(" AND ", clauses)} ORDER BY captured_at DESC LIMIT $limit;";
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
+        using var reader = command.ExecuteReader();
+        var result = new List<NoteMetricsSnapshot>();
+        double? Num(int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetDouble(ordinal);
+        while (reader.Read())
+        {
+            result.Add(new NoteMetricsSnapshot(
+                ReadGuid(reader, 0), reader.GetString(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.IsDBNull(4) ? null : ReadGuid(reader, 4),
+                reader.IsDBNull(5) ? null : ReadGuid(reader, 5),
+                Date(reader, 6), Num(7), Num(8), Num(9), Num(10), Num(11), Num(12), Num(13), Num(14)));
+        }
+        return result;
     }
 
     public void CompletePublish(PublishCompletion completion)
