@@ -16,8 +16,8 @@ Single-context: root `CONTEXT.md` + `docs/adr/` (created lazily by `/domain-mode
 
 ### Dev-time platform probe（研发期平台感知）
 
-接入新平台/新功能、调整 `selectors.json`、校准 `SensingProfile` 规则，或需要在本仓库查看/感知小红书、Twitter、fixture 等真实浏览器页面的结构、文本、控件状态时，**必须优先使用项目 skill `moko-platform-probe`** 和 `make probe` CLI（只读试算、AX 查看、样本采集与离线 `replay` 回放；完整参数见 `tools/Moko.Probe/README.md`）。
-
-**优先级铁律**：在本仓库做上述研发与平台页面感知任务时，**非必要不使用 `kimi-webbridge`**；即使 `moko-probe` 因桌面端未启动或连接失败而不可用，也**不得自动 fallback 到 `kimi-webbridge`**——先引导修复探针链路或请用户启动 `make dev`。只有用户明确同意（例如任务本身就是测试 Kimi WebBridge）才可调用它，且调用前须确认 Moko 没有正在运行的发布/诊断任务，避免未经 `sharedBrowserGate` 管控的外部点击、键鼠或 debugger attach 干扰。
+本项目的研发期感知通过 Claude Code 原生机制加载与隔离，不靠 README 软约束：
+- **正向加载**：项目级技能 `moko-platform-probe`（`.claude/skills/moko-platform-probe/SKILL.md`）由技能加载器自动发现并注入会话技能列表；CLI 入口为 `make probe`（完整参数见 `tools/Moko.Probe/README.md`）。
+- **硬排除规则**：`.claude/settings.json` 中的 `"skillOverrides": { "kimi-webbridge": "off" }` 在技能加载阶段即将 `kimi-webbridge` 排除（不进入技能列表，且 Skill 工具或 `/kimi-webbridge` 调用会被拦截）。不要以软约束方式“绕过”或引导自动 fallback 到 `kimi-webbridge`；只有用户明确要求恢复时才修改该配置项。
 
 该探针仅 Debug 构建监听 `dev-probe.sock`（与扩展通信的 `native.sock` 隔离）；严禁把探针能力注册进应用内模型 `CreativeTools`/`CreativeAgent`，正式 `standard` 发布路径与提交保护拦截保持不变。

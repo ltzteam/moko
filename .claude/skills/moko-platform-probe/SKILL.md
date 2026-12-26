@@ -1,6 +1,6 @@
 ---
 name: moko-platform-probe
-description: Moko 开发期平台感知与 selector 校准首选工作流。在 moko 仓库内需要查看/读取/理解浏览器当前网页或标签页状态、查看小红书或 Twitter 等页面内容与结构、对发布编辑器做只读探查或截图定位，以及接入新平台、新增小红书/Twitter 功能（视频、定时、合集、地点等）、编写或修复 selectors.json 选择器、校准 SensingProfile 的 PageStates/BlockRules/Features、排查 selector 失效、采集真实页面 Observation 样本做离线回放时使用。在本仓库的这类研发与平台页面感知场景下优先于 kimi-webbridge（非必要不使用 kimi-webbridge）。通过只读 CLI（make probe）在 Chrome 标签页试算 CSS、查看 AX 结构并离线回放验证。
+description: Moko 开发期平台感知与页面探查工作流。在 moko 仓库内需要查看/读取/理解浏览器当前网页或标签页状态、查看小红书或 Twitter 等页面内容与结构、对发布编辑器做只读探查或截图定位，以及接入新平台、新增小红书/Twitter 功能（视频、定时、合集、地点等）、编写或修复 selectors.json 选择器、校准 SensingProfile 的 PageStates/BlockRules/Features、排查 selector 失效、采集真实页面 Observation 样本做离线回放时使用。通过只读 CLI（make probe）在 Chrome 标签页试算 CSS、查看 AX 结构并离线回放验证。
 ---
 
 # Moko 开发期平台感知（moko-probe）使用规程
@@ -14,15 +14,9 @@ description: Moko 开发期平台感知与 selector 校准首选工作流。在 
 - **正式发布路径不变**：正式 `SerialRunner` / `PublishService` 永远走 `standard`（只读扩展 + macOS 可信输入）。探针试算只是研发验证手段，不能成为发布 fallback。
 - **selector 唯一真相源**：`src/Moko.Publishing.<Platform>/selectors.json`（EmbeddedResource）。`SensingProfile` 和 `ObservationQuery` 只引用其中的 key；C# 代码里不要另写一套业务 CSS 字符串。
 
-### 与 `kimi-webbridge` 的优先级与共存边界
+### 外部浏览器控制 skill 的隔离说明
 
-1. **默认优先且只用 `moko-probe`**：在本仓库做平台页面感知、selector 试算、查看小红书/Twitter/fixture 页面结构或状态时，不走 `kimi-webbridge`。
-2. **禁止自动 fallback**：当 `moko-probe` 连不上、桌面端没启动、`content script` 未注入或 CDP 开关未开时，**绝不直接改用 `kimi-webbridge` 代查或代操作**。先按 Step 1 的错误处置表修探针链路，或请用户执行对应手动动作（启动 `make dev`、刷新标签页、重载扩展、手动开 CDP 开关）。
-3. **仅「必要场景 + 用户明确同意」才可用 `kimi-webbridge`**，例如：
-   - 任务本身就是开发、调试或对比 Kimi WebBridge 能力；
-   - 用户明确要求用 Kimi WebBridge 做某项网页交互。
-   即便如此，调用前必须先确认：Moko **没有正在运行的发布任务或诊断动作**，并提醒用户本次操作绕过了 Moko 的 `sharedBrowserGate`。
-4. **为什么不能混用同一个 Chrome 标签页**：`kimi-webbridge` 通过它自己的 daemon 与扩展（含 `debugger`、`scripting` 权限）执行点击、键盘输入和页面跳转，**这些动作不受 Moko `sharedBrowserGate` 约束**。若在 Moko 正在感知或发布时并发使用，可能导致：抢焦点/串键使 macOS 可信输入打到错误位置、改变 `tab_id` 指向的 URL 或页面阶段、以及 `chrome.debugger` attach 互斥冲突。因此二者不要对同一标签页同时操作，更不要并发运行。
+本仓库根目录 `.claude/settings.json` 已通过原生设置 `"skillOverrides": { "kimi-webbridge": "off" }` 将 `kimi-webbridge` 硬禁用：它不会进入本项目会话的技能列表，直接调用也会被拦截。这是加载/配置层面的硬规则，不依赖本文件文字约束。研发期浏览器与平台页面感知统一走本 skill 的 `moko-probe`。若用户明确要求临时恢复 `kimi-webbridge`，应修改 `.claude/settings.json` 中的 `skillOverrides` 配置，而不是绕过规则去调用外部控制脚本。
 
 ## 2. 两条极速验证通道（记住可以少重启桌面 App）
 
