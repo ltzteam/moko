@@ -57,8 +57,9 @@ public partial class App : Avalonia.Application
             var executor = new BrowserExecutor(transport, input);
             var sharedBrowserGate = new SemaphoreSlim(1, 1);
             var cdpSession = new DiagnosticSessionState();
+            var evidenceStore = new DiagnosticEvidenceStore();
             var primitiveCoordinator = new BrowserPrimitiveCoordinator(transport, executor, cdpSession);
-            var sensingService = new PlatformSensingService(platforms, primitiveCoordinator, sharedBrowserGate, cdpSession);
+            var sensingService = new PlatformSensingService(platforms, primitiveCoordinator, sharedBrowserGate, cdpSession, evidenceStore: evidenceStore);
             var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load(), platforms, sensingService);
             var runner = new SerialRunner(gate: sharedBrowserGate);
             var taskRunner = new PublishTaskRunner(store, runner, executor, platforms.Adapters);
@@ -74,7 +75,7 @@ public partial class App : Avalonia.Application
                     UiPreferences.SaveThemeMode(mode);
                     RequestedThemeVariant = UiPreferences.ResolveVariant(mode);
                 }, endpointStore: endpointStore, environment: Environment.GetEnvironmentVariable),
-                new DiagnosticsViewModel(runner, executor, interactions, sensingService, primitiveCoordinator, new DiagnosticEvidenceStore(), sharedBrowserGate, platforms));
+                new DiagnosticsViewModel(runner, executor, interactions, sensingService, primitiveCoordinator, evidenceStore, sharedBrowserGate, platforms, revealInFolder: null, cdpSession: cdpSession));
             window.DataContext = _main;
             desktop.MainWindow = window;
             window.Closing += async (_, args) =>
@@ -91,7 +92,17 @@ public partial class App : Avalonia.Application
                     window.Close();
                 }
             };
-            desktop.Exit += (_, _) => Shutdown();
+            desktop.Exit += (_, _) =>
+            {
+                try
+                {
+                    cdpSession.SetCdpEnabled(false);
+                    var closeTask = (primitiveCoordinator as IDiagnosticSessionTransport)?.CloseDiagnosticSessionAsync(new CancellationTokenSource(TimeSpan.FromSeconds(3)).Token);
+                    closeTask?.GetAwaiter().GetResult();
+                }
+                catch { }
+                Shutdown();
+            };
         }
         base.OnFrameworkInitializationCompleted();
     }

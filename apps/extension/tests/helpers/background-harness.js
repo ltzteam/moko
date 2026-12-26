@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
@@ -45,8 +46,9 @@ export function createBackgroundHarness(overrides = {}) {
         return overrides.tabsSendMessage ? overrides.tabsSendMessage(tabId, msg) : { ok: true };
       },
       remove: overrides.tabsRemove || (() => { throw new Error('tabs.remove must never be called'); }),
+      onRemoved: { addListener() {} },
     },
-    debugger: overrides.debuggerApi,
+    debugger: overrides.debuggerApi || { onDetach: { addListener() {} }, onEvent: { addListener() {} } },
   };
   const context = {
     chrome, console, URL,
@@ -55,7 +57,14 @@ export function createBackgroundHarness(overrides = {}) {
     Promise, JSON, Math, Date, Array, Object, String, Number, RegExp, Error, Map, Set,
   };
   Object.assign(context, overrides.extraGlobals || {});
-  vm.runInNewContext(source, context);
+  context.importScripts = (...files) => {
+    for (const file of files) {
+      const code = readFileSync(new URL(file, new URL('../../', import.meta.url)), 'utf8');
+      vm.runInContext(code, ctx);
+    }
+  };
+  const ctx = vm.createContext(context);
+  vm.runInContext(source, ctx);
 
   const port = ports[0];
   async function dispatch(msg) {

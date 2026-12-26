@@ -16,6 +16,7 @@ public sealed record SensingErrorInfo
     public string Code { get; init; } = "";
     public string Message { get; init; } = "";
     public bool Retryable { get; init; }
+    public JsonObject? Details { get; init; }
 }
 
 public sealed record BrowserContextRequest

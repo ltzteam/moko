@@ -25,7 +25,7 @@ test('extension_info reports version and protocol capabilities', async () => {
   assert.equal(response.ok, true);
   assert.equal(response.primitive, 'extension_info');
   assert.equal(response.result.protocol_version, 1);
-  assert.equal(response.result.cdp_available, false);
+  assert.equal(response.result.cdp_available, true);
   assert.ok(response.result.supported_primitives.includes('list_tabs'));
   assert.equal(typeof response.result.extension_version, 'string');
 });

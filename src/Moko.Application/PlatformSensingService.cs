@@ -17,6 +17,7 @@ public sealed partial class PlatformSensingService : IPlatformSensingService
     private readonly SemaphoreSlim _browserGate;
     private readonly DiagnosticSessionState _cdpSession;
     private readonly TimeProvider _timeProvider;
+    private readonly DiagnosticEvidenceStore? _evidenceStore;
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, Observation Observation)> _microCache = new(StringComparer.Ordinal);
 
     public PlatformSensingService(
@@ -24,13 +25,15 @@ public sealed partial class PlatformSensingService : IPlatformSensingService
         IBrowserPrimitiveTransport transport,
         SemaphoreSlim browserGate,
         DiagnosticSessionState? cdpSession = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        DiagnosticEvidenceStore? evidenceStore = null)
     {
         _registry = registry;
         _transport = transport;
         _browserGate = browserGate;
         _cdpSession = cdpSession ?? new DiagnosticSessionState();
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _evidenceStore = evidenceStore;
     }
 
     public bool IsBrowserGateBusy => !_browserGate.Wait(0) ? true : ReleaseAndReportFalse(_browserGate);
@@ -255,19 +258,6 @@ public sealed partial class PlatformSensingService : IPlatformSensingService
             SummaryCounts = selectors.Counts,
             FixtureStatus = profile.FixtureStatus,
             DurationMs = stopwatch.ElapsedMilliseconds,
-        };
-    }
-
-    public async Task<DiagnosticActionResult> RunDiagnosticActionAsync(DiagnosticActionRequest request, CancellationToken cancellationToken = default)
-    {
-        await Task.CompletedTask;
-        return new DiagnosticActionResult
-        {
-            Ok = false,
-            Primitive = request.Primitive,
-            Mode = request.Mode,
-            TabId = request.TabId,
-            Error = new SensingErrorInfo { Code = "diagnostic_unavailable", Message = "诊断动作通道尚未启用", Retryable = false },
         };
     }
 

@@ -1,6 +1,9 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Moko.Desktop.Views.DiagnosticsView">
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CancelLabCommand}" />
+  </UserControl.KeyBindings>
   <Grid ColumnDefinitions="390,18,*">
     <Border Classes="card" Padding="18">
       <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -74,6 +77,30 @@
               </Border>
             </StackPanel>
           </Expander>
+          <Expander Header="原子原语实验室（显式诊断模式）" IsExpanded="{Binding ShowAdvanced}">
+            <StackPanel Spacing="8" Margin="0,10,0,0">
+              <TextBlock Text="仅开发者诊断使用。真实域名状态变更需逐次确认；发布/删除保护目标硬拦截。本机 localhost fixture 免确认。" Classes="caption" TextWrapping="Wrap" />
+              <ComboBox ItemsSource="{Binding LabPrimitiveChoices}" SelectedItem="{Binding SelectedLabPrimitive}" HorizontalAlignment="Stretch" />
+              <ComboBox ItemsSource="{Binding LabModeChoices}" SelectedItem="{Binding LabMode}" HorizontalAlignment="Stretch" />
+              <TextBox Text="{Binding LabTabIdText}" Watermark="tab_id（留空用上方选中的标签页）" />
+              <TextBox Text="{Binding LabParamsJson}" AcceptsReturn="True" MinHeight="96" TextWrapping="Wrap" FontFamily="Menlo, monospace" FontSize="11" Watermark="JSON params" />
+              <TextBox Text="{Binding LabTimeoutText}" Watermark="超时 ms" />
+              <WrapPanel>
+                <Button Content="执行原语" Classes="primary small" Command="{Binding RunLabPrimitiveCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,6" />
+                <Button Content="取消执行" Classes="small" Command="{Binding CancelLabCommand}" Margin="0,0,8,6" />
+              </WrapPanel>
+              <TextBlock TextWrapping="Wrap" Classes="caption">
+                <Run Text="error.code: " /><Run Text="{Binding LabErrorCode}" /><Run Text=" · 耗时 ms: " /><Run Text="{Binding LabElapsedMs}" />
+              </TextBlock>
+              <TextBlock Text="{Binding LabScreenshotPath}" Classes="caption" TextWrapping="Wrap" />
+              <Button Content="在 Finder 中显示实验室截图" Classes="small" HorizontalAlignment="Left" Command="{Binding RevealLabScreenshotCommand}" />
+              <Border Classes="paper" Padding="8">
+                <ScrollViewer MaxHeight="280">
+                  <TextBlock Text="{Binding LabResultJson}" FontFamily="SFMono-Regular, Menlo, monospace" FontSize="11" TextWrapping="Wrap" />
+                </ScrollViewer>
+              </Border>
+            </StackPanel>
+          </Expander>
         </StackPanel>
       </ScrollViewer>
     </Border>
@@ -84,6 +111,16 @@
         <StackPanel Spacing="6">
           <TextBlock Text="运行结果" Classes="h2" />
           <TextBlock Text="优先查看结论；需要排查时再展开左侧高级区域。" Classes="secondary" />
+          <Border Classes="status" Padding="12,10">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{Binding CdpBannerText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <WrapPanel>
+                <Button Content="开启 CDP 诊断" Classes="small" Command="{Binding EnableCdpDiagnosticsCommand}" IsEnabled="{Binding !CdpEnabled}" Margin="0,0,8,6" />
+                <Button Content="关闭 CDP 诊断" Classes="small" Command="{Binding DisableCdpDiagnosticsCommand}" IsEnabled="{Binding CdpEnabled}" Margin="0,0,8,6" />
+                <Button Content="断开全部调试器" Classes="small" Command="{Binding DisconnectAllDebuggersCommand}" Margin="0,0,0,6" />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
         </StackPanel>
         <Border Classes="status" Classes.success="{Binding !ResultIsError}" Classes.error="{Binding ResultIsError}" IsVisible="{Binding HasResult}">
           <StackPanel Spacing="7">

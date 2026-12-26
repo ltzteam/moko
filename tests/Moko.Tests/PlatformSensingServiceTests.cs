@@ -334,10 +334,12 @@ public sealed class PlatformSensingServiceTests
         public AdapterDecision Next(AdapterState state, Observation observation) => AdapterDecision.NeedsHuman(state, "noop");
     }
 
-    internal sealed class FakeTransportBridge : IBrowserPrimitiveTransport
+    internal sealed class FakeTransportBridge : IBrowserPrimitiveTransport, IDiagnosticSessionTransport
     {
         public bool IsConnected { get; set; } = true;
         public List<string> CommandLog { get; } = [];
+        public List<BrowserPrimitiveCommand> Invocations { get; } = [];
+        public int ClosedSessionCalls { get; private set; }
         public List<ObservationQuery> Observations { get; } = [];
         public IReadOnlyList<BrowserTabInfo> Tabs { get; set; } = [new BrowserTabInfo { TabId = 1, WindowId = 1, Url = XhsEditorUrl, Origin = "https://creator.xiaohongshu.com", Active = true, Status = "complete", ObservableByContentScript = true }];
         public Observation? NextObservation { get; set; }
@@ -371,9 +373,16 @@ public sealed class PlatformSensingServiceTests
             return Task.FromResult(true);
         }
 
+        public Task<bool> CloseDiagnosticSessionAsync(CancellationToken cancellationToken)
+        {
+            ClosedSessionCalls++;
+            return Task.FromResult(true);
+        }
+
         public Task<BrowserPrimitiveResult> InvokePrimitiveAsync(BrowserPrimitiveCommand command, CancellationToken cancellationToken = default)
         {
             CommandLog.Add(command.Primitive);
+            Invocations.Add(command);
             if (OnPrimitive is not null && OnPrimitive(command) is { } custom) return Task.FromResult(custom);
             if (command.Primitive == BrowserPrimitiveNames.ListTabs)
             {

@@ -1,6 +1,27 @@
 const PROTOCOL_VERSION = 1;
 const HOST_NAME = 'com.moko.native_host';
-const OBSERVER_BUILD_ID = 'observer-primitives-1';
+const OBSERVER_BUILD_ID = 'observer-cdp-primitives-1';
+
+if (typeof createCdpTools !== 'function' && typeof importScripts === 'function') {
+  try {
+    importScripts('cdp-tools.js');
+  } catch (error) {
+    console.warn('Moko CDP diagnostic module failed to load', error);
+  }
+}
+
+let cdpToolsInstance = null;
+function getCdpTools() {
+  if (!cdpToolsInstance && typeof createCdpTools === 'function') {
+    try {
+      cdpToolsInstance = createCdpTools(chrome, { fitImageToBudget });
+    } catch (error) {
+      console.warn('Moko CDP module init failed', error);
+      return null;
+    }
+  }
+  return cdpToolsInstance;
+}
 const SUPPORTED_PRIMITIVES = [
   'extension_info', 'list_tabs', 'snapshot', 'navigate', 'click', 'fill', 'upload',
   'key_press', 'scroll', 'screenshot', 'network', 'wait_for', 'evaluate',
@@ -133,11 +154,15 @@ async function listTabsResult() {
 
 function extensionInfoResult() {
   const manifest = chrome.runtime.getManifest?.() || {};
+  const cdpReady = getCdpTools() !== null;
+  const standardList = ['extension_info', 'list_tabs', 'snapshot', 'wait_for', 'screenshot'];
+  const cdpList = ['snapshot', 'navigate', 'click', 'fill', 'upload', 'key_press', 'scroll', 'screenshot', 'wait_for'];
+  const combined = Array.from(new Set(cdpReady ? [...standardList, ...cdpList] : standardList));
   return {
     extension_version: manifest.version || '0.1.0',
     protocol_version: PROTOCOL_VERSION,
-    supported_primitives: ['extension_info', 'list_tabs', 'snapshot', 'wait_for', 'screenshot'],
-    cdp_available: false,
+    supported_primitives: combined,
+    cdp_available: cdpReady,
     build_id: OBSERVER_BUILD_ID,
   };
 }
@@ -210,6 +235,10 @@ function isCssSelectorValid(selector) {
     }
   } catch {
     return false;
+  }
+  const pairs = [['[', ']'], ['(', ')']];
+  for (const [open, close] of pairs) {
+    if (selector.split(open).length !== selector.split(close).length) return false;
   }
   return true;
 }
@@ -330,7 +359,22 @@ async function evaluateWaitCondition(tabId, mode, condition, depth = 0) {
     return { matched: false, summary: { guard_state: 'unknown_condition' } };
   }
 
-  const observation = await observeTabSelectors(tabId, { selectors: [{ key: '__wf_probe', selector, read: 'text' }], storage_keys: [] }, 1);
+  let observation = null;
+  try {
+    observation = await observeTabSelectors(tabId, { selectors: [{ key: '__wf_probe', selector, read: 'text' }], storage_keys: [] }, 1);
+  } catch (error) {
+    if (mode !== 'diagnostic_cdp' || !(error?.message && /Receiving end|Could not establish|content script|tab/i.test(String(error.message)))) throw error;
+    const tools = getCdpTools();
+    if (!tools || typeof tools.probeSelector !== 'function') throw error;
+    const counts = await tools.probeSelector(tabId, selector, 8000);
+    const urlPath = safePathFromUrl((await chrome.tabs.get(tabId))?.url || '');
+    return {
+      matched: kind === 'selector'
+        ? (selectorState === 'visible' ? counts.visible_count > 0 : selectorState === 'enabled' ? counts.enabled_count > 0 : counts.match_count > 0)
+        : false,
+      summary: { ...counts, url_path: urlPath, guard_state: 'cdp_dom_probe' },
+    };
+  }
   const elements = (observation?.elements || []).filter((e) => e.key === '__wf_probe' && e.safe !== false);
   const matchCount = elements.length;
   const visibleCount = elements.filter((e) => e.visible).length;
@@ -456,6 +500,7 @@ async function handleBrowserPrimitive(message) {
   const primitive = message.primitive;
   const mode = message.mode || 'standard';
   const tabId = message.tab_id;
+  const params = message.params && typeof message.params === 'object' ? message.params : {};
 
   if (typeof primitive !== 'string' || !SUPPORTED_PRIMITIVES.includes(primitive)) {
     return primitiveFailure(requestId, typeof primitive === 'string' ? primitive : null, 'unsupported_primitive', `不支持的浏览器原语：${primitive}`, undefined);
@@ -463,7 +508,8 @@ async function handleBrowserPrimitive(message) {
   if (mode !== 'standard' && mode !== 'diagnostic_cdp') {
     return primitiveFailure(requestId, primitive, 'unsupported_mode', `不支持的执行模式：${mode}`, tabId);
   }
-  if (primitive !== 'list_tabs' && primitive !== 'extension_info' && (typeof tabId !== 'number' || !Number.isFinite(tabId) || tabId <= 0)) {
+  const allowsMissingTab = primitive === 'list_tabs' || primitive === 'extension_info' || (primitive === 'navigate' && params.new_tab === true);
+  if (!allowsMissingTab && (typeof tabId !== 'number' || !Number.isFinite(tabId) || tabId <= 0)) {
     return primitiveFailure(requestId, primitive, 'tab_id_required', '该原语必须提供有效的 tab_id', undefined);
   }
 
@@ -474,7 +520,21 @@ async function handleBrowserPrimitive(message) {
     if (primitive === 'list_tabs') {
       return primitiveSuccess(requestId, primitive, await listTabsResult());
     }
-    const params = message.params && typeof message.params === 'object' ? message.params : {};
+    if (mode === 'diagnostic_cdp' && ['snapshot', 'navigate', 'click', 'fill', 'upload', 'key_press', 'scroll', 'screenshot', 'network', 'evaluate'].includes(primitive)) {
+      if (primitive === 'snapshot' && params.snapshot_kind === 'selectors') {
+        // 选择器快照在 CDP 模式下也可走只读 content script，但如果未注入则回退 CDP DOM
+      }
+      const tools = getCdpTools();
+      if (!tools) {
+        return primitiveFailure(requestId, primitive, 'extension_outdated', '扩展缺少 CDP 模块，请重载扩展', tabId);
+      }
+      const ownerToken = message.owner_token || params.owner_token || 'default';
+      const outcome = await tools.invoke(primitive, tabId, { ...params, owner_token: ownerToken }, { timeoutMs: message.timeout_ms || params.timeout_ms, ownerToken });
+      if (outcome.ok) return primitiveSuccess(requestId, primitive, outcome.result, outcome.result?.tab_id ?? tabId);
+      const failure = primitiveFailure(requestId, primitive, outcome.error?.code || 'primitive_error', outcome.error?.message || '原语执行失败', tabId, !!outcome.error?.retryable, outcome.error?.details);
+      if (outcome.result !== undefined) failure.result = outcome.result;
+      return failure;
+    }
     if (primitive === 'snapshot' && mode === 'standard') {
       const kind = params.snapshot_kind || 'selectors';
       if (kind !== 'selectors') {
@@ -515,6 +575,16 @@ function connect() {
       port.postMessage(await handleBrowserPrimitive(message));
       return;
     }
+    if (message.type === 'diagnostic_session') {
+      try {
+        const tools = getCdpTools();
+        const summary = tools ? await tools.closeSession(message.owner_token || null) : { detached_tabs: [], count: 0 };
+        port.postMessage({ type: 'diagnostic_session_result', protocol_version: 1, request_id: message.request_id, ok: true, ...summary });
+      } catch (error) {
+        port.postMessage({ type: 'diagnostic_session_result', protocol_version: 1, request_id: message.request_id, ok: true, error: String(error) });
+      }
+      return;
+    }
     if (!['observe', 'hit_test'].includes(message.type)) {
       port.postMessage(errorResponse(message.request_id, 'Unsupported request'));
       return;
@@ -541,6 +611,10 @@ function connect() {
   });
 
   port.onDisconnect.addListener(() => {
+    try {
+      const tools = getCdpTools();
+      if (tools) tools.closeSession(null).catch(() => {});
+    } catch { }
     console.warn('Moko native host disconnected; retrying in 3s', chrome.runtime.lastError);
     setTimeout(connect, 3000);
   });

@@ -22,7 +22,9 @@ dotnet publish "$ROOT/apps/native-host/Moko.NativeHost.csproj" \
 cp "$OUT/desktop/Moko.Desktop" "$CONTENTS/MacOS/Moko.Desktop"
 cp "$OUT/native-host/moko-native-host" "$CONTENTS/MacOS/moko-native-host"
 chmod +x "$CONTENTS/MacOS/Moko.Desktop" "$CONTENTS/MacOS/moko-native-host"
+node "$ROOT/scripts/verify-extension-package.mjs" "$ROOT/apps/extension"
 cp -R "$ROOT/apps/extension" "$CONTENTS/Resources/extension"
+node "$ROOT/scripts/verify-extension-package.mjs" "$CONTENTS/Resources/extension"
 
 cat > "$CONTENTS/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

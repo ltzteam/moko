@@ -29,6 +29,7 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
     private readonly Action<string>? _revealInFolder;
     private CancellationTokenSource? _cancellation;
     private CancellationTokenSource? _senseCts;
+    private readonly DiagnosticSessionState _cdpSession;
 
     private static readonly IReadOnlyList<DiagnosticScenario> XhsScenarios =
     [
@@ -69,7 +70,8 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
         Moko.Application.DiagnosticEvidenceStore? evidenceStore = null,
         System.Threading.SemaphoreSlim? browserGate = null,
         PlatformRegistry? platforms = null,
-        Action<string>? revealInFolder = null)
+        Action<string>? revealInFolder = null,
+        DiagnosticSessionState? cdpSession = null)
     {
         _runner = runner;
         _executor = executor;
@@ -80,11 +82,13 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
         _browserGate = browserGate;
         _platforms = platforms;
         _revealInFolder = revealInFolder;
+        _cdpSession = cdpSession ?? new DiagnosticSessionState();
         _selectedFlow = Flows[0];
         _scenarios = XhsScenarios;
         _selectedScenario = XhsScenarios[0];
         _selectedExpectedPlatform = ExpectedPlatformOptions[0];
         _selectedSelectorFilter = SelectorFilterOptions[0];
+        InitializeLabState();
     }
 
     public IReadOnlyList<DiagnosticFlow> Flows { get; } =

@@ -9,7 +9,7 @@ namespace Moko.Publishing;
 public sealed class BrowserPrimitiveCoordinator(
     IBrowserPrimitiveTransport transport,
     BrowserExecutor? executor = null,
-    DiagnosticSessionState? cdpSession = null) : IBrowserPrimitiveTransport
+    DiagnosticSessionState? cdpSession = null) : IBrowserPrimitiveTransport, IDiagnosticSessionTransport
 {
     public bool IsConnected => transport.IsConnected;
 
@@ -34,12 +34,28 @@ public sealed class BrowserPrimitiveCoordinator(
             return await RunStandardInteractiveAsync(command, cancellationToken).ConfigureAwait(false);
         }
 
-        return await transport.InvokePrimitiveAsync(command, cancellationToken).ConfigureAwait(false);
+        var effective = WithOwnerToken(command);
+        return await transport.InvokePrimitiveAsync(effective, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<bool> CloseDiagnosticSessionAsync(CancellationToken cancellationToken)
+    {
+        return transport is IDiagnosticSessionTransport session
+            ? await session.CloseDiagnosticSessionAsync(cancellationToken).ConfigureAwait(false)
+            : false;
+    }
+
+    private BrowserPrimitiveCommand WithOwnerToken(BrowserPrimitiveCommand command)
+    {
+        if (cdpSession is null) return command;
+        var clone = command.Params?.DeepClone() as JsonObject ?? new JsonObject();
+        if (clone["owner_token"] is null) clone["owner_token"] = cdpSession.OwnerToken;
+        return command with { Params = clone };
     }
 
     private static bool IsInteractive(string primitive) => primitive is
         BrowserPrimitiveNames.Click or BrowserPrimitiveNames.Fill or BrowserPrimitiveNames.Upload or
-        BrowserPrimitiveNames.KeyPress or BrowserPrimitiveNames.Scroll;
+        BrowserPrimitiveNames.KeyPress or BrowserPrimitiveNames.Scroll or BrowserPrimitiveNames.Navigate;
 
     private static bool RequiresCdpSession(BrowserPrimitiveCommand command)
     {
@@ -58,6 +74,22 @@ public sealed class BrowserPrimitiveCoordinator(
             return BrowserPrimitiveResult.Failure(command.Primitive, "standard_executor_unavailable", "standard 交互执行器未配置", command.TabId);
 
         var target = command.Params["target"]?.GetValue<string>() ?? command.Params["selector"]?.GetValue<string>();
+        if (command.Primitive == BrowserPrimitiveNames.Navigate)
+        {
+            var url = command.Params["url"]?.GetValue<string>() ?? "";
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var navUri) || (navUri.Scheme != "http" && navUri.Scheme != "https"))
+                return BrowserPrimitiveResult.Failure(command.Primitive, "invalid_url", "navigate 仅允许 http/https URL", command.TabId);
+            try
+            {
+                await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Navigate, Url = url }, new Observation(), cancellationToken).ConfigureAwait(false);
+                return new BrowserPrimitiveResult { Ok = true, Primitive = command.Primitive, TabId = command.TabId, Result = new JsonObject { ["mode"] = "standard", ["url"] = url } };
+            }
+            catch (ExecutorException error)
+            {
+                return BrowserPrimitiveResult.Failure(command.Primitive, "navigate_failed", error.Message, command.TabId, true);
+            }
+        }
+
         if (command.Primitive is BrowserPrimitiveNames.Click or BrowserPrimitiveNames.Fill or BrowserPrimitiveNames.Upload &&
             string.IsNullOrWhiteSpace(target))
         {
