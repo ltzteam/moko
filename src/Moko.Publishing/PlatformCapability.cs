@@ -22,6 +22,10 @@ public sealed record PlatformCapability(
     public bool SupportsSchedule { get; init; }
     public bool SupportsVisibility { get; init; }
     public bool SupportsDeclarations { get; init; }
+    public IReadOnlyList<string> AllowedVideoExtensions { get; init; } = [];
+    public long MaxVideoBytes { get; init; }
+    public double MinVideoDurationSeconds { get; init; }
+    public double MaxVideoDurationSeconds { get; init; }
 
     public static PlatformCapability DefaultFor(PlatformDescriptor descriptor) => new(
         descriptor.Id,

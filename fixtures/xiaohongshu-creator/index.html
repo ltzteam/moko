@@ -560,6 +560,33 @@
         $('draftBoxModal').hidden = true;
         updatePublishState();
       });
+      if (scenario === 'video' || scenario === 'video-fail' || params.get('target') === 'video') {
+        const videoInput = document.createElement('input');
+        videoInput.type = 'file';
+        videoInput.id = 'videoFileInput';
+        videoInput.accept = 'video/mp4,video/quicktime,.mp4,.mov';
+        videoInput.hidden = true;
+        document.body.append(videoInput);
+        $('uploadInitialSurface').hidden = true;
+        $('editor').hidden = false;
+        videoInput.addEventListener('change', () => {
+          $('preview').innerHTML = '<div class="video-preview-item" style="padding:20px;border:1px solid #ddd;border-radius:8px">视频已上传</div>';
+          const loading = document.createElement('div');
+          loading.className = 'transcode-loading';
+          loading.textContent = '转码中';
+          if (scenario !== 'video-fail') document.body.append(loading);
+          setTimeout(() => {
+            loading.remove();
+            if (scenario === 'video-fail') {
+              const err = document.createElement('div');
+              err.className = 'transcode-error';
+              err.textContent = '视频转码失败（本地 Mock）';
+              document.body.append(err);
+            }
+            updatePublishState();
+          }, scenario === 'video-fail' ? 10 : 400);
+        });
+      }
       if (scenario === 'captcha') showDialog('captchaTemplate');
       if (scenario === 'existing') {
         $('uploadInitialSurface').hidden = true;

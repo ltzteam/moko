@@ -727,7 +727,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         foreach (var path in paths)
         {
             var ext = Path.GetExtension(path).ToLowerInvariant();
-            if (ext is ".jpg" or ".jpeg" or ".png" or ".webp") imagePaths.Add(path);
+            if (ext is ".jpg" or ".jpeg" or ".png" or ".webp" or ".mp4" or ".mov") imagePaths.Add(path);
             else if (ext is ".md" or ".txt") docPaths.Add(path);
             else errors.Add($"{Path.GetFileName(path)}：仅支持图片或 md/txt 参考文档");
         }

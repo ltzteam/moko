@@ -9,6 +9,7 @@ namespace Moko.Publishing.Xiaohongshu;
 public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTargetReader
 {
     public const string EditorUrl = "https://creator.xiaohongshu.com/publish/publish?source=official&target=image";
+    public const string VideoEditorUrl = "https://creator.xiaohongshu.com/publish/publish?source=official&target=video";
     private static readonly string[] StorageKeys = ["USER_INFO_FOR_BIZ", "USER_INFO", "snsWebPublishCurrentUser"];
     private static readonly Lazy<IReadOnlyList<SelectorQuery>> SelectorSet = new(LoadSelectors);
 
@@ -36,7 +37,15 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         MaxMediaBytes: 10L * 1024 * 1024,
         [".jpg", ".jpeg", ".png", ".webp"],
         MeasureXiaohongshuBodyLength)
-    { SupportsSchedule = true, SupportsVisibility = true, SupportsDeclarations = true };
+    {
+        SupportsSchedule = true,
+        SupportsVisibility = true,
+        SupportsDeclarations = true,
+        AllowedVideoExtensions = [".mp4", ".mov"],
+        MaxVideoBytes = 500L * 1024 * 1024,
+        MinVideoDurationSeconds = 0,
+        MaxVideoDurationSeconds = 1800
+    };
 
     private static int MeasureXiaohongshuBodyLength(string body, IReadOnlyList<string> tags)
     {
@@ -66,6 +75,33 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         }
         if (string.IsNullOrWhiteSpace(draft.Body) || (cap.MaxBodyWithTopicsLength is { } maxBody && length > maxBody)) issues.Add(Issue("content_length_invalid", $"正文及话题合计需在 1-{cap.MaxBodyWithTopicsLength} 字以内", "body"));
         if (draft.Config["platform_draft_mode"]?.GetValue<string>() == "restore_draft") return issues;
+        var videoExts = new HashSet<string>(cap.AllowedVideoExtensions.Concat([".avi", ".mkv", ".webm", ".flv"]), StringComparer.OrdinalIgnoreCase);
+        var videoAssets = draft.AssetIds.Where(path => videoExts.Contains(Path.GetExtension(path))).ToList();
+        var imageAssets = draft.AssetIds.Where(path => !videoExts.Contains(Path.GetExtension(path))).ToList();
+        var noteKind = ResolveNoteKind(draft.Config, draft.AssetIds);
+        if (videoAssets.Count > 0 && imageAssets.Count > 0)
+        {
+            issues.Add(Issue("media_mix_invalid", "小红书图文笔记与视频笔记不能混传，请只保留图片或视频其中一种", "asset_ids"));
+            return issues;
+        }
+        if (noteKind == "video" || videoAssets.Count > 0)
+        {
+            if (videoAssets.Count != 1) issues.Add(Issue("video_count_invalid", "视频笔记需要且仅需要 1 个视频文件", "asset_ids"));
+            foreach (var path in videoAssets.Take(1))
+            {
+                var ext = Path.GetExtension(path).ToLowerInvariant();
+                if (!Path.IsPathFullyQualified(path) || !File.Exists(path) || !cap.AllowedVideoExtensions.Contains(ext))
+                {
+                    issues.Add(Issue("video_invalid", "视频必须是可读的本地 MP4/MOV 文件", "asset_ids"));
+                    continue;
+                }
+                if (cap.MaxVideoBytes > 0 && new FileInfo(path).Length > cap.MaxVideoBytes)
+                    issues.Add(Issue("video_too_large", $"单个视频不能超过 {cap.MaxVideoBytes / (1024 * 1024)} MiB", "asset_ids"));
+                if (Mp4DurationReader.TryReadSeconds(path) is { } seconds && (seconds > cap.MaxVideoDurationSeconds || seconds < cap.MinVideoDurationSeconds))
+                    issues.Add(Issue("video_duration_invalid", $"视频时长需在 {cap.MinVideoDurationSeconds:0}-{cap.MaxVideoDurationSeconds:0} 秒之间", "asset_ids"));
+            }
+            return issues;
+        }
         if (draft.AssetIds.Count < cap.MinMediaCount || draft.AssetIds.Count > cap.MaxMediaCount) issues.Add(Issue("image_count_invalid", $"图片需要 {cap.MinMediaCount}-{cap.MaxMediaCount} 张", "asset_ids"));
         foreach (var path in draft.AssetIds)
         {
@@ -106,6 +142,14 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         return issues;
     }
 
+    private static string ResolveNoteKind(JsonObject config, IReadOnlyList<string> assetIds)
+    {
+        if ((config["platform_options"] as JsonObject)?["note_kind"]?.GetValue<string>() is { } explicitKind && explicitKind == "video")
+            return "video";
+        if (assetIds.Any(path => new XiaohongshuAdapter().Capability.AllowedVideoExtensions.Contains(Path.GetExtension(path).ToLowerInvariant()))) return "video";
+        return "image";
+    }
+
     private static (bool Enabled, DateTimeOffset? Time)? ReadScheduleSetting(JsonObject config)
     {
         if (config["platform_options"] is not JsonObject options) return null;
@@ -129,8 +173,11 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             ["upload_index"] = 0,
             ["topic_count"] = 0,
             ["attempts"] = 0,
-            ["editor_url"] = draft.Config["editor_url"]?.GetValue<string>() ?? EditorUrl,
+            ["editor_url"] = draft.Config["editor_url"]?.GetValue<string>() ?? (ResolveNoteKind(draft.Config, draft.AssetIds) == "video" ? VideoEditorUrl : EditorUrl),
         };
+        data["note_kind"] = ResolveNoteKind(draft.Config, draft.AssetIds);
+        var maxTranscode = ulong.TryParse(draft.Config["transcode_max_attempts"]?.ToJsonString(), out var parsedMax) && parsedMax > 0 ? parsedMax : 380UL;
+        data["transcode_max_attempts"] = maxTranscode;
         if (draft.Config["resume_state"]?.DeepClone() is { } resumeState) data["resume_state"] = resumeState;
         if (draft.Config["resume_step"]?.GetValue<string>() is { } resumeStep) data["resume_step"] = resumeStep;
         if (draft.Config["resume_required"]?.GetValue<bool>() == true) data["resume_required"] = true;
@@ -197,7 +244,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                     ? WaitOr(state, "await_editor", 0, 1)
                     : Act(state, "await_editor", new BrowserAction { Kind = ActionType.Navigate, Url = Text(state, "editor_url") });
             case "await_editor":
-                if (OnEditor(state, observation) && UploadReady(observation) && actual is not null)
+                var uploadControlReady = IsVideoMode(state) ? SafeNodes(observation, "xhs.video_file", false).Count > 0 : UploadReady(observation);
+                if (OnEditor(state, observation) && uploadControlReady && actual is not null)
                 {
                     if (observation.TabId is { } tabId) state.Data["tab_id"] = tabId;
                     return Act(state, "preflight", Wait(0));
@@ -205,6 +253,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                 return WaitOr(state, "await_editor", 750, 120);
             case "preflight":
                 if (Mode(state) == "restore_draft") return RestoreDraftStep(state, observation);
+                if (IsVideoMode(state)) return VideoPreflight(state, observation, expected);
                 if (expected is null) return Human(state, "创作者账号信息未就绪");
                 var existingTitle = Field(observation, "xhs.title")?.Value ?? "";
                 var existingBody = Field(observation, "xhs.body")?.Value ?? "";
@@ -234,6 +283,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                 }
                 return UploadDecision(state, observation);
             case "upload": return UploadDecision(state, observation);
+            case "video_transcode": return VideoTranscodeStep(state, observation);
             case "upload_settle": return UploadSettle(state, observation);
             case "guide": return GuideDecision(state, observation);
             case "guide_wait":
@@ -392,8 +442,76 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         try { return data is null ? null : JsonNode.Parse(data)?["name"]?.GetValue<string>(); } catch { return null; }
     }
 
+    private static bool IsVideoMode(AdapterState state) => Text(state, "note_kind") == "video";
+
+    private static int VideoPreviewCount(Observation observation) => SafeNodes(observation, "xhs.video_preview", false).Count;
+
+    private static AdapterDecision VideoPreflight(AdapterState state, Observation observation, Account? expected)
+    {
+        if (expected is null) return Human(state, "创作者账号信息未就绪");
+        var existingTitle = Field(observation, "xhs.title")?.Value ?? "";
+        if (!string.IsNullOrWhiteSpace(existingTitle) && Normalize(existingTitle) != Normalize(Text(state, "title")))
+            return Human(state, "发布页面已有其他草稿，未覆盖");
+        var videos = VideoPreviewCount(observation);
+        if (videos > 1) return Human(state, "页面已有多个视频预览，与视频笔记要求不符");
+        state.Data["upload_index"] = (ulong)videos;
+        if (videos == 1)
+        {
+            // 同一页面已存在视频预览：续跑直接跳过上传，不重复追加。
+            if (SafeNodes(observation, "xhs.transcode_loading", true).Count > 0 || SafeNodes(observation, "xhs.upload_loading", true).Count > 0)
+                return Act(state, "video_transcode", Wait(0));
+            return Act(state, "guide", Wait(0));
+        }
+        return VideoUploadDecision(state, observation);
+    }
+
+    private static AdapterDecision VideoUploadDecision(AdapterState state, Observation observation)
+    {
+        if (UploadError(observation) is { } uploadError) return Human(state, $"视频上传失败：{uploadError}");
+        if (VideoPreviewCount(observation) >= 1) return Act(state, "video_transcode", Wait(0));
+        var files = observation.Elements.Where(e => e.Key == "xhs.video_file" && e.Safe && e.Enabled && AcceptsVideo(e.Attributes.GetValueOrDefault("accept"))).ToArray();
+        if (files.Length != 1) return Human(state, "视频上传控件不唯一或不可用");
+        string? target;
+        if (files[0].Visible) target = IndexedTarget(observation, "xhs.video_file", files[0]);
+        else
+        {
+            var surfaces = SafeNodes(observation, "xhs.upload_surface", true).Where(s => (s.Text ?? "").Contains("上传视频", StringComparison.Ordinal)).ToArray();
+            target = surfaces.Length == 1 ? IndexedTarget(observation, "xhs.upload_surface", surfaces[0]) : null;
+        }
+        if (target is null) return Human(state, "视频上传控件缺少唯一可见上传区域");
+        var videoPath = Strings(state, "assets").FirstOrDefault() ?? "";
+        if (videoPath.Length == 0) return Human(state, "缺少视频素材路径");
+        state.Data["upload_index"] = 1UL;
+        state.Data["transcode_wait_attempts"] = 0UL;
+        return Act(state, "video_transcode", new BrowserAction { Kind = ActionType.UploadFiles, Target = target, Paths = [videoPath], TimeoutMs = 600_000 });
+    }
+
+    private static AdapterDecision VideoTranscodeStep(AdapterState state, Observation observation)
+    {
+        if (UploadError(observation) is { } uploadError) return Human(state, $"视频上传失败：{uploadError}");
+        var transcodeError = SafeNodes(observation, "xhs.transcode_error", true).Select(e => e.Text?.Trim()).FirstOrDefault(t => !string.IsNullOrEmpty(t));
+        if (transcodeError is not null) return Human(state, $"视频转码失败：{transcodeError}");
+
+        var stillLoading = SafeNodes(observation, "xhs.transcode_loading", true).Count > 0 || SafeNodes(observation, "xhs.upload_loading", true).Count > 0;
+        if (!stillLoading && VideoPreviewCount(observation) == 1 && Field(observation, "xhs.title") is not null)
+        {
+            state.Data["upload_index"] = 1UL;
+            return Act(state, "guide", Wait(0));
+        }
+
+        var attempts = Number(state, "transcode_wait_attempts");
+        var maxAttempts = Number(state, "transcode_max_attempts") > 0 ? Number(state, "transcode_max_attempts") : 380UL;
+        if (attempts >= maxAttempts) return Human(state, "视频上传或转码等待超时，请人工在页面核对进度");
+        state.Data["transcode_wait_attempts"] = attempts + 1;
+        return Act(state, "video_transcode", Wait(500));
+    }
+
+    private static bool AcceptsVideo(string? accept) =>
+        accept is { Length: > 0 } && (accept.Contains("video", StringComparison.OrdinalIgnoreCase) || accept.Contains(".mp4", StringComparison.OrdinalIgnoreCase) || accept.Contains(".mov", StringComparison.OrdinalIgnoreCase));
+
     private static AdapterDecision UploadDecision(AdapterState state, Observation observation)
     {
+        if (IsVideoMode(state)) return VideoUploadDecision(state, observation);
         if (UploadError(observation) is { } uploadError) return Human(state, $"图片上传失败：{uploadError}");
         var index = (int)Number(state, "upload_index");
         if (PreviewCount(observation) != index) return Human(state, "图片预览数量与上传进度不符");
@@ -668,7 +786,11 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         var body = RequiredReadback(observation, "xhs.body").Value ?? "";
         if (Normalize(title) != Normalize(Text(state, "title")) || Normalize(body) != Normalize(Text(state, "filled_body"))) return Human(state, "提交前标题或正文与填写结果不符");
         var reviewImageCount = Mode(state) == "restore_draft" ? (int)Number(state, "restore_image_count") : Strings(state, "assets").Count;
-        if (PreviewCount(observation) != reviewImageCount) return Human(state, "提交前图片数量不符");
+        if (IsVideoMode(state))
+        {
+            if (VideoPreviewCount(observation) != 1) return Human(state, "提交前视频预览数量不符");
+        }
+        else if (PreviewCount(observation) != reviewImageCount) return Human(state, "提交前图片数量不符");
         if (Unique(observation, "xhs.title_hint", true) is not null || Unique(observation, "xhs.content_hint", true) is not null) return Human(state, "页面显示标题或正文长度错误");
         if (Mode(state) == "save_only") return SaveDraftReview(state, observation);
         var scheduled = HasSchedule(state);
@@ -1014,6 +1136,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     {
         if (BoolData(state, "stop_at_review") || Mode(state) == "restore_draft")
             return Human(state, "已从平台草稿恢复并完成提交前复核，请人工确认后再发布");
+        if (IsVideoMode(state)) return Act(state, "confirm", new BrowserAction { Kind = ActionType.Click, Target = target, Committing = true });
         var expectedCount = Mode(state) == "restore_draft" ? (int)Number(state, "restore_image_count") : Strings(state, "assets").Count;
         if (expectedCount > 0)
         {
@@ -1127,7 +1250,10 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (Uri.TryCreate(configured, UriKind.Absolute, out var editor))
         {
             var prefix = editor.GetLeftPart(UriPartial.Path);
-            return observation.Url.StartsWith(prefix, StringComparison.Ordinal);
+            if (!observation.Url.StartsWith(prefix, StringComparison.Ordinal)) return false;
+            if (editor.Query.Contains("target=video", StringComparison.OrdinalIgnoreCase) &&
+                !observation.Url.Contains("target=video", StringComparison.OrdinalIgnoreCase)) return false;
+            return true;
         }
         return observation.Url.StartsWith("https://creator.xiaohongshu.com/publish/publish", StringComparison.Ordinal);
     }

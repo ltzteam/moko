@@ -19,7 +19,7 @@ public sealed class AvaloniaUserInteractions(Window owner) : IUserInteractions
         return await dialog.ShowDialog<bool>(owner);
     }
 
-    public async Task<IReadOnlyList<string>> PickImagesAsync() => await PickAsync("选择图片", [new FilePickerFileType("JPEG / PNG / WebP") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp"] }]);
+    public async Task<IReadOnlyList<string>> PickImagesAsync() => await PickAsync("选择图片或视频", [new FilePickerFileType("图片 / 视频") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.mp4", "*.mov"] }]);
 
     public async Task<IReadOnlyList<string>> PickDocumentsAsync() => await PickAsync("选择参考文档", [new FilePickerFileType("Markdown / 文本") { Patterns = ["*.md", "*.txt"] }]);
 

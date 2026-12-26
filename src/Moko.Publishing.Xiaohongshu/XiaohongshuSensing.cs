@@ -146,6 +146,15 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             },
             new PlatformFeatureDefinition
             {
+                Id = "media.video_upload", DisplayName = "视频上传与转码状态", Category = "media",
+                Description = "上传视频并回读预览、传输与转码状态；转码进行中 loading 选择器命中属正常。",
+                EntryUrl = VideoEditorUrl, ApplicablePageStateIds = ["compose_video_editor"],
+                RequiredControlSelectorKeys = ["xhs.video_file"],
+                OptionalControlSelectorKeys = ["xhs.transcode_loading"],
+                ReadbackSelectorKeys = ["xhs.video_preview", "xhs.transcode_loading", "xhs.upload_error", "xhs.title", "xhs.body"],
+            },
+            new PlatformFeatureDefinition
+            {
                 Id = "topics.suggest", DisplayName = "话题候选与回读", Category = "topics",
                 Description = "在正文中输入话题触发候选；候选弹窗仅在输入话题时出现，当前候选数为 0 不代表功能失效。",
                 EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
