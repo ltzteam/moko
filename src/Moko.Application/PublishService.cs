@@ -6,6 +6,8 @@ namespace Moko.Application;
 public interface IPublishTaskRunner
 {
     Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken);
+    Task<PublishTaskResult> SaveDraftToPlatformAsync(Guid draftId, long expectedRevision, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("当前发布执行器不支持保存到平台草稿箱");
     Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken, IProgress<PublishTaskProgress>? progress)
         => ExecuteAsync(task, cancellationToken);
 }
@@ -45,6 +47,15 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
     }
 
     public PublishConfirmation Cancel(Guid confirmationId) => store.CancelPublish(confirmationId);
+
+    public Task<PublishTaskResult> SaveDraftToPlatformAsync(Guid draftId, long expectedRevision, CancellationToken cancellationToken)
+    {
+        var draft = store.GetDraft(draftId) ?? throw new InvalidOperationException("创作不存在");
+        if (draft.Status != DraftStatus.Draft) throw new DraftLockedException();
+        if (draft.Revision != expectedRevision) throw new RevisionConflictException(draft.Revision);
+        if (draft.PlatformId != PlatformIds.Xiaohongshu) throw new InvalidOperationException("仅小红书支持保存到平台草稿箱");
+        return runner.SaveDraftToPlatformAsync(draftId, expectedRevision, cancellationToken);
+    }
 
     public Task<PublishTask> ConfirmAsync(Guid confirmationId)
     {

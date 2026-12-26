@@ -161,7 +161,7 @@
         <div class="upload-container">
           <div class="editor-tabs">
             <span class="editor-tab">上传视频</span><span class="editor-tab active">上传图文</span><span class="editor-tab">写长文</span><span class="editor-tab">发播客</span>
-            <span class="drafts">▱ 草稿箱(0)</span>
+            <span class="drafts" id="draftBoxTrigger" role="button">▱ 草稿箱(1)</span>
           </div>
 
           <div id="uploadInitialSurface" class="upload-wrapper initial-surface">
@@ -244,6 +244,7 @@
   <input id="fileInput" class="upload-input" type="file" multiple accept=".jpg,.jpeg,.png,.webp" hidden />
   <template id="guideTemplate"><div id="guide" class="image-editor-ai-guide" role="dialog"><div class="guide-card"><h2>图片可以编辑啦</h2><p>拖动图片可以调整顺序，首图会作为封面。<br/>这是一个只用于本地自动化验收的提示。</p><button id="guideButton" class="feature-guide__btn" type="button">我知道了</button></div></div></template>
   <template id="captchaTemplate"><div id="captcha" class="verify-container" role="dialog"><div class="verify-card"><h2>安全验证</h2><p>请完成验证码后继续。Mock 不会自动处理验证。</p></div></div></template>
+  <div id="draftBoxModal" class="draft-box-modal" role="dialog" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:50;display:grid;place-items:center"><div class="draft-list" style="width:420px;background:#fff;border-radius:10px;padding:20px"><h3>草稿箱</h3><div class="draft-item" data-draft-id="local-draft-1" style="padding:10px;border:1px solid #eee;border-radius:6px;cursor:pointer">本地示例草稿标题</div></div></div>
   <template id="errorTemplate"><div id="errorDialog" class="error-dialog" role="dialog"><div class="error-card">系统繁忙，请稍后核对实际提交状态。</div></div></template>
 
   <script>
@@ -521,6 +522,16 @@
       bodyEditor.addEventListener('paste', () => setTimeout(() => { updatePublishState(); updateTopicCandidates(); }, 0));
       publishButton.addEventListener('click', () => {
         if (publishButton.getAttribute('submit-disabled') === 'true') return;
+        if (scenario === 'save-draft') {
+          let toast = document.querySelector('.draft-saved-toast');
+          if (!toast) {
+            toast = document.createElement('div');
+            toast.className = 'draft-saved-toast';
+            toast.textContent = '草稿保存成功（本地 Mock，未发布）';
+            document.body.append(toast);
+          }
+          return;
+        }
         if (scenario === 'account-change') {
           localStorage.setItem('USER_INFO_FOR_BIZ', JSON.stringify({ userId: 'local-user-2', redId: 'changed-creator' }));
         }
@@ -536,6 +547,19 @@
         history.pushState({}, '', `${location.pathname}?scenario=success&next=/publish/success`);
       });
 
+      $('draftBoxTrigger').addEventListener('click', () => { $('draftBoxModal').hidden = !$('draftBoxModal').hidden; });
+      document.querySelector('#draftBoxModal .draft-item').addEventListener('click', () => {
+        $('uploadInitialSurface').hidden = true;
+        $('editor').hidden = false;
+        if (!$('preview .pr')) {
+          state.files.push({ name: 'draft-sample.png', url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' });
+          renderImages();
+        }
+        titleInput.value = titleInput.value || '本地示例草稿标题';
+        bodyEditor.textContent = bodyEditor.innerText.trim() || '本地示例草稿正文';
+        $('draftBoxModal').hidden = true;
+        updatePublishState();
+      });
       if (scenario === 'captcha') showDialog('captchaTemplate');
       if (scenario === 'existing') {
         $('uploadInitialSurface').hidden = true;

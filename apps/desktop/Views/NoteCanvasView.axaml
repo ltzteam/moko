@@ -39,6 +39,7 @@
         <Button Content="同步主稿到…" Classes="small" Command="{Binding OpenSyncPanelCommand}" IsVisible="{Binding HasMultipleVariantTabs}" IsEnabled="{Binding !Busy}" Margin="0,0,6,6" />
         <Button Content="AI 改写适配到此平台" Classes="small" Command="{Binding AdaptCurrentVariantCommand}" IsVisible="{Binding ShowAdaptCurrentVariant}" IsEnabled="{Binding IsEditorEditable}" Margin="0,0,6,6" />
         <Button Content="撤销 AI 修改" Classes="small" Command="{Binding UndoCommand}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding CanUndo}" Margin="0,0,6,6" />
+        <Button Content="存到平台草稿箱" Classes="small" Command="{Binding SaveToPlatformDraftCommand}" IsVisible="{Binding ShowSaveToPlatformDraftButton}" IsEnabled="{Binding IsEditorEditable}" Margin="0,0,6,6" />
         <Button Content="发布前检查" Classes="primary small" Command="{Binding OpenPublishCommand}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding IsEditorEditable}" Margin="0,0,0,6" />
       </WrapPanel>
     <Border x:Name="SyncPanelBorder" Classes="card" Padding="14" Margin="0,0,0,12" IsVisible="{Binding SyncPanelOpen}">

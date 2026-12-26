@@ -65,6 +65,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             if (tag.Length == 0 || tag.IndexOfAny(['\r', '\n']) >= 0 || !seen.Add(tag)) issues.Add(Issue("topic_invalid", "话题不能为空、重复或包含换行", "tags"));
         }
         if (string.IsNullOrWhiteSpace(draft.Body) || (cap.MaxBodyWithTopicsLength is { } maxBody && length > maxBody)) issues.Add(Issue("content_length_invalid", $"正文及话题合计需在 1-{cap.MaxBodyWithTopicsLength} 字以内", "body"));
+        if (draft.Config["platform_draft_mode"]?.GetValue<string>() == "restore_draft") return issues;
         if (draft.AssetIds.Count < cap.MinMediaCount || draft.AssetIds.Count > cap.MaxMediaCount) issues.Add(Issue("image_count_invalid", $"图片需要 {cap.MinMediaCount}-{cap.MaxMediaCount} 张", "asset_ids"));
         foreach (var path in draft.AssetIds)
         {
@@ -133,6 +134,17 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (draft.Config["resume_state"]?.DeepClone() is { } resumeState) data["resume_state"] = resumeState;
         if (draft.Config["resume_step"]?.GetValue<string>() is { } resumeStep) data["resume_step"] = resumeStep;
         if (draft.Config["resume_required"]?.GetValue<bool>() == true) data["resume_required"] = true;
+        var draftMode = draft.Config["platform_draft_mode"]?.GetValue<string>() ?? "publish";
+        data["draft_mode"] = draftMode;
+        if (draftMode == "restore_draft")
+        {
+            data["restore_title"] = draft.Config["restore_draft_title"]?.GetValue<string>() ?? draft.Title ?? "";
+            data["restore_body"] = draft.Config["restore_draft_body"]?.GetValue<string>() ?? draft.Body;
+            var restoreImages = draft.Config["restore_draft_image_count"]?.GetValue<int>() ?? draft.AssetIds.Count;
+            data["restore_image_count"] = restoreImages;
+            data["assets"] = new JsonArray();
+        }
+        if (draft.Config["stop_at_review"]?.GetValue<bool>() == true) data["stop_at_review"] = true;
         var scheduleSetting = ReadScheduleSetting(draft.Config);
         if (scheduleSetting is { Enabled: true })
         {
@@ -192,6 +204,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                 }
                 return WaitOr(state, "await_editor", 750, 120);
             case "preflight":
+                if (Mode(state) == "restore_draft") return RestoreDraftStep(state, observation);
                 if (expected is null) return Human(state, "创作者账号信息未就绪");
                 var existingTitle = Field(observation, "xhs.title")?.Value ?? "";
                 var existingBody = Field(observation, "xhs.body")?.Value ?? "";
@@ -251,6 +264,9 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                     : Human(state, "话题候选已变化，停止选择");
             case "topic_verify": return TopicVerify(state, observation);
             case "topic_plain_verify": return TopicPlainVerify(state, observation);
+            case "restore_open": return RestoreDraftStep(state, observation);
+            case "restore_verify": return RestoreVerifyStep(state, observation);
+            case "save_draft_confirm": return SaveDraftConfirmStep(state, observation);
             case "visibility": return VisibilityStep(state, observation);
             case "declarations": return DeclarationsStep(state, observation);
             case "schedule": return ScheduleSetup(state, observation);
@@ -651,8 +667,10 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         var title = RequiredReadback(observation, "xhs.title").Value ?? "";
         var body = RequiredReadback(observation, "xhs.body").Value ?? "";
         if (Normalize(title) != Normalize(Text(state, "title")) || Normalize(body) != Normalize(Text(state, "filled_body"))) return Human(state, "提交前标题或正文与填写结果不符");
-        if (PreviewCount(observation) != Strings(state, "assets").Count) return Human(state, "提交前图片数量不符");
+        var reviewImageCount = Mode(state) == "restore_draft" ? (int)Number(state, "restore_image_count") : Strings(state, "assets").Count;
+        if (PreviewCount(observation) != reviewImageCount) return Human(state, "提交前图片数量不符");
         if (Unique(observation, "xhs.title_hint", true) is not null || Unique(observation, "xhs.content_hint", true) is not null) return Human(state, "页面显示标题或正文长度错误");
+        if (Mode(state) == "save_only") return SaveDraftReview(state, observation);
         var scheduled = HasSchedule(state);
         if (scheduled)
         {
@@ -696,11 +714,13 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         return CommitAfterOrderCheck(state, observation, "xhs.publish");
     }
 
+    private static string Mode(AdapterState state) => Text(state, "draft_mode") is { Length: > 0 } m ? m : "publish";
+
     private static string NextOptionsStep(AdapterState state)
     {
         if (HasVisibility(state)) return "visibility";
         if (HasDeclarations(state)) return "declarations";
-        if (HasSchedule(state)) return "schedule";
+        if (HasSchedule(state) && Mode(state) != "save_only") return "schedule";
         return "review";
     }
 
@@ -747,7 +767,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
     private static AdapterDecision DeclarationsStep(AdapterState state, Observation observation)
     {
-        var nextStep = HasSchedule(state) ? "schedule" : "review";
+        var nextStep = HasSchedule(state) && Mode(state) != "save_only" ? "schedule" : "review";
         if (BoolData(state, "original_declaration"))
         {
             var switches = SafeNodes(observation, "xhs.original_switch", true).ToArray();
@@ -913,9 +933,88 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         return null;
     }
 
+    private static AdapterDecision SaveDraftReview(AdapterState state, Observation observation)
+    {
+        var save = Unique(observation, "xhs.save_draft", true);
+        if (save is null || save.Role != "button" || save.Text?.Trim() is not ("暂存离开" or "保存草稿" or "保存为草稿"))
+            return Human(state, "未找到唯一且身份明确的保存草稿按钮，已停止");
+        // 非最终发布提交：Committing=false，绝不写入最终提交防重标记。
+        return Act(state, "save_draft_confirm", new BrowserAction { Kind = ActionType.Click, Target = "xhs.save_draft", Committing = false });
+    }
+
+    private static AdapterDecision SaveDraftConfirmStep(AdapterState state, Observation observation)
+    {
+        var toast = Unique(observation, "xhs.draft_saved", true);
+        var toastText = toast?.Text?.Trim() ?? "";
+        if (toastText.Contains("草稿", StringComparison.Ordinal) && (toastText.Contains("成功", StringComparison.Ordinal) || toastText.Contains("已保存", StringComparison.Ordinal)))
+        {
+            return AdapterDecision.Succeeded(state, "已保存到小红书平台草稿箱（未发布）");
+        }
+        var successText = Unique(observation, "xhs.success", true)?.Text ?? "";
+        if (observation.Url.Contains("/publish/success", StringComparison.Ordinal) || successText.Contains("发布成功", StringComparison.Ordinal))
+            return Human(state, "点击保存草稿后页面却进入发布成功状态，请立即人工核对是否误发布");
+        return WaitOr(state, "save_draft_confirm", 500, 20);
+    }
+
+    private static AdapterDecision RestoreDraftStep(AdapterState state, Observation observation)
+    {
+        var expectedTitle = Text(state, "restore_title");
+        var currentTitle = Field(observation, "xhs.title")?.Value ?? "";
+        var currentBody = Field(observation, "xhs.body")?.Value ?? "";
+        if (!string.IsNullOrWhiteSpace(currentTitle) && currentTitle.Trim() == expectedTitle.Trim())
+            return Act(state, "restore_verify", Wait(0));
+
+        var items = SafeNodes(observation, "xhs.draft_box_item", true).ToArray();
+        if (items.Length == 0)
+        {
+            var trigger = Unique(observation, "xhs.draft_box_trigger", true);
+            if (trigger is null) return Human(state, "未找到草稿箱入口按钮");
+            if (Number(state, "attempts") >= 5) return Human(state, "无法打开平台草稿箱列表");
+            state.Data["attempts"] = Number(state, "attempts") + 1;
+            return Act(state, "restore_open", new BrowserAction { Kind = ActionType.Click, Target = "xhs.draft_box_trigger" });
+        }
+
+        var probe = expectedTitle.Length > 0 ? expectedTitle : Text(state, "restore_body");
+        var compactProbe = CompactText(probe);
+        var matching = items.Where(item => CompactText(item.Text ?? "").Contains(compactProbe, StringComparison.Ordinal)).ToArray();
+        if (matching.Length > 1) return Human(state, "草稿箱中匹配草稿不唯一，无法确定恢复目标");
+        if (matching.Length == 0) return WaitOr(state, "restore_open", 400, 15);
+        var item = matching[0];
+        return Act(state, "restore_verify", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.draft_box_item", item), Committing = false });
+    }
+
+    private static AdapterDecision RestoreVerifyStep(AdapterState state, Observation observation)
+    {
+        var expectedTitle = Text(state, "restore_title").Trim();
+        var expectedBody = Text(state, "restore_body").Trim();
+        var expectedImages = (int)Number(state, "restore_image_count");
+        var actualTitle = (Field(observation, "xhs.title")?.Value ?? "").Trim();
+        var actualBody = (Field(observation, "xhs.body")?.Value ?? "").Trim();
+
+        if (actualTitle.Length == 0 || PreviewCount(observation) < expectedImages)
+            return WaitOr(state, "restore_verify", 300, 20);
+
+        if ((expectedTitle.Length > 0 && Normalize(actualTitle) != Normalize(expectedTitle)) ||
+            (expectedBody.Length > 0 && Normalize(actualBody) != Normalize(expectedBody)) ||
+            PreviewCount(observation) != expectedImages)
+        {
+            return Human(state, "平台草稿加载后的标题/正文/图片与目标指纹不一致，未继续操作");
+        }
+
+        state.Data["title"] = actualTitle;
+        state.Data["body"] = actualBody;
+        state.Data["filled_body"] = actualBody;
+        RecordPreviewOrder(state, observation, expectedImages);
+        return Act(state, NextOptionsStep(state), Wait(0));
+    }
+
+    private static string CompactText(string text) => string.Concat(text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
     private static AdapterDecision CommitAfterOrderCheck(AdapterState state, Observation observation, string target)
     {
-        var expectedCount = Strings(state, "assets").Count;
+        if (BoolData(state, "stop_at_review") || Mode(state) == "restore_draft")
+            return Human(state, "已从平台草稿恢复并完成提交前复核，请人工确认后再发布");
+        var expectedCount = Mode(state) == "restore_draft" ? (int)Number(state, "restore_image_count") : Strings(state, "assets").Count;
         if (expectedCount > 0)
         {
             var recorded = Strings(state, "preview_order");

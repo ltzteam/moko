@@ -420,7 +420,7 @@ internal static class FeatureTruthEvaluator
             }
             else if (feature.OnDemandTrigger)
             {
-                var triggered = presentRequired > 0 || feature.OptionalControlSelectorKeys.Any(k => PageStateEvaluator.SafeMatches(observation, k).Count > 0);
+                var triggered = presentRequired > 0 || observation is not null && feature.OptionalControlSelectorKeys.Any(k => PageStateEvaluator.SafeMatches(observation, k).Count > 0);
                 if (triggered)
                 {
                     availability = "ready";

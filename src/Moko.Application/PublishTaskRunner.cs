@@ -11,6 +11,21 @@ public sealed class PublishTaskRunner(
     IEffectExecutor executor,
     IReadOnlyDictionary<string, IPlatformAdapter> adapters) : IPublishTaskRunner
 {
+    public async Task<PublishTaskResult> SaveDraftToPlatformAsync(Guid draftId, long expectedRevision, CancellationToken cancellationToken)
+    {
+        var draft = store.GetDraft(draftId) ?? throw new InvalidOperationException("创作不存在");
+        if (draft.Revision != expectedRevision) throw new RevisionConflictException(draft.Revision);
+        if (!adapters.TryGetValue(draft.PlatformId, out var adapter)) throw new InvalidOperationException($"不支持的平台：{draft.PlatformId}");
+        var assets = store.GetAssets(draft.Content.AssetIds);
+        var config = new JsonObject { ["platform_draft_mode"] = "save_only" };
+        if (draft.Content.Options is { } options) config["platform_options"] = JsonSerializer.SerializeToNode(options, MokoJson.Options);
+        var publishDraft = new PublishDraft(
+            draft.Id.ToString(), draft.PlatformId, draft.CreationRevision, draft.Revision,
+            draft.Content.Title, draft.Content.Body, assets.Select(a => a.Path).ToArray(), draft.Content.Topics, config);
+        // 不调用 store.CompletePublish：平台草稿保存绝不改变本地 DraftStatus 或写入 PublishedUrl。
+        return await runner.RunAsync(adapter, executor, publishDraft, cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken) =>
         ExecuteAsync(task, cancellationToken, null);
 

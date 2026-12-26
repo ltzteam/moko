@@ -873,6 +873,26 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         if (_draft?.Id == draftId) await OpenPublishAsync();
     }
 
+    public bool ShowSaveToPlatformDraftButton => ShowScheduleField && !ReadOnly && HasDraft;
+
+    [RelayCommand]
+    private async Task SaveToPlatformDraftAsync()
+    {
+        if (_draft is null || Busy || !await SaveNowAsync()) return;
+        SetStatus("正在保存草稿到小红书平台草稿箱（不会发布）…", "info");
+        try
+        {
+            var latest = _store.GetDraft(_draft.Id) ?? _draft;
+            var result = await _publish.SaveDraftToPlatformAsync(latest.Id, latest.Revision, CancellationToken.None);
+            SetStatus(result.Message ?? "草稿保存流程已结束", result.Status == PublishTaskStatus.Succeeded ? "success" : "warning");
+        }
+        catch (Exception error)
+        {
+            SetStatus("保存到平台草稿箱未完成：" + error.Message, "warning");
+        }
+        OnPropertyChanged(nameof(ShowSaveToPlatformDraftButton));
+    }
+
     [RelayCommand]
     private async Task OpenPublishAsync()
     {
@@ -955,6 +975,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(AssetCoverHint));
         OnPropertyChanged(nameof(TopicsHintText));
         OnPropertyChanged(nameof(ShowScheduleField));
+        OnPropertyChanged(nameof(ShowSaveToPlatformDraftButton));
         OnPropertyChanged(nameof(ShowVisibilityField));
         OnPropertyChanged(nameof(ShowDeclarationFields));
         NotifyValidationProperties();
@@ -1061,6 +1082,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     }
     partial void OnReadOnlyChanged(bool value)
     {
+        OnPropertyChanged(nameof(ShowSaveToPlatformDraftButton));
         OnPropertyChanged(nameof(DraftStatusText));
         OnPropertyChanged(nameof(IsEditorEditable));
         OnPropertyChanged(nameof(EditTabLabel));

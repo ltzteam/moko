@@ -103,6 +103,23 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             },
             new PlatformFeatureDefinition
             {
+                Id = "compose.save_draft", DisplayName = "保存草稿到平台草稿箱", Category = "compose",
+                Description = "暂存草稿按钮独立于发布按钮，受保护目标策略拦截实验室误点。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
+                RequiredControlSelectorKeys = ["xhs.save_draft"],
+                FinalSubmitSelectorKeys = [],
+            },
+            new PlatformFeatureDefinition
+            {
+                Id = "draftbox.list", DisplayName = "草稿箱列表读取", Category = "compose",
+                Description = "打开草稿箱入口与读取草稿条目；未打开弹窗时草稿条目为 0 属正常。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
+                RequiredControlSelectorKeys = ["xhs.draft_box_trigger"],
+                OptionalControlSelectorKeys = ["xhs.draft_box_item"],
+                ReadbackSelectorKeys = ["xhs.draft_box_item"],
+            },
+            new PlatformFeatureDefinition
+            {
                 Id = "compose.schedule", DisplayName = "定时发布设置", Category = "compose",
                 Description = "读取定时开关与时间输入框；未开启定时时时间输入框未展开属于正常状态。",
                 EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
@@ -137,7 +154,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
                 ReadbackSelectorKeys = ["xhs.body", "xhs.topic_node"],
             },
         ],
-        ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host"],
+        ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host", "xhs.save_draft"],
         ProtectedCommitSelectors = [],
         AccountStorageKeys = ["USER_INFO_FOR_BIZ", "USER_INFO", "snsWebPublishCurrentUser"],
     };

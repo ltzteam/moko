@@ -47,7 +47,7 @@ test('Xiaohongshu mock preserves all adapter selector contracts', () => {
 });
 
 test('Xiaohongshu mock includes normal and failure scenario drivers', () => {
-  for (const scenario of ['normal', 'guide', 'plain-topics', 'existing', 'captcha', 'upload-mismatch', 'account-change', 'no-success', 'error-dialog', 'length-error', 'schedule-on', 'schedule-stuck', 'schedule-unknown']) {
+  for (const scenario of ['normal', 'guide', 'plain-topics', 'existing', 'captcha', 'upload-mismatch', 'account-change', 'no-success', 'error-dialog', 'length-error', 'schedule-on', 'schedule-stuck', 'schedule-unknown', 'save-draft']) {
     assert.ok(html.includes(scenario), `missing scenario ${scenario}`);
   }
   assert.ok(html.includes("userId: 'local-user-1'"));
