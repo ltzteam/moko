@@ -24,5 +24,7 @@
     <None Include="../../src/Moko.Publishing.Twitter/Fixtures/recorded-fail-seq6.json" Link="Fixtures/recorded-fail-seq6.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Moko.Publishing.Twitter/Fixtures/recorded-fail-seq9.json" Link="Fixtures/recorded-fail-seq9.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Moko.Publishing.Twitter/Fixtures/recorded-bodyverify.json" Link="Fixtures/recorded-bodyverify.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../fixtures/captures/xiaohongshu/editor_baseline.json" Link="Captures/xiaohongshu/editor_baseline.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../fixtures/captures/twitter/editor_baseline.json" Link="Captures/twitter/editor_baseline.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

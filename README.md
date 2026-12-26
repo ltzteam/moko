@@ -12,6 +12,7 @@ Moko 是一个 local-first 的 AI 共创与可靠发布桌面应用。当前版�
 - 正式创作发布路径：真实 Chrome + 严格只读 MV3 扩展（content script 无 DOM 写入/脚本点击）+ .NET Native Messaging + macOS 可信输入；正式状态机固定 `standard` 通道、不使用 `chrome.debugger` / CDP。
 - 平台与功能感知：模型新增且只新增 4 个只读语义工具（`get_browser_context`、`list_platform_features`、`inspect_platform`、`verify_platform_selectors`），基于平台感知描述（Profile，selector 键只引用各平台 `selectors.json`）识别平台/本地 fixture、页面阶段、账号、功能可用性与选择器健康；模型仍无任何浏览器动作工具或确认发布工具，发布只能由 `prepare_publish` 发起核对卡并由用户确认。
 - 可选会话级 CDP 诊断：默认关闭、仅内存保存、重启不自动恢复。用户在「发布 → 诊断工具」显式开启后，扩展 background 可对指定 `tab_id` 临时 attach `chrome.debugger`，提供 AX snapshot/@e ref、CDP 鼠标键盘文本/上传/截图/受控网络观察等命名原语（原子原语实验室）。实验室在真实域名需逐次确认，并硬拦截发布/删除保护目标（`protected_commit_target`）；`evaluate` 需独立勾选与单次确认 token，绝不向模型开放。
+- 开发期平台感知基建（仅 Debug，详见 [`tools/Moko.Probe/README.md`](tools/Moko.Probe/README.md)）：桌面端额外监听与 `native.sock` 隔离的 `dev-probe.sock`，提供 `make probe` CLI（`doctor`/`tabs`/`ax`/`probe`/`health`/`capture`/`replay`）。研发者或 AI 编码助手可在终端只读试算临时 CSS、采集脱敏后的真实 `Observation` 场景样本（`fixtures/captures/`），并在本地离线回放平台识别、页面阶段、功能可用性与 `Adapter.Next` 状态机冒烟；Release 构建不包含该监听。
 - 小红书上传、readback、话题、提交前复核、明确成功证据和提交后人工核对状态。
 - Twitter（X）无标题推文（280 加权字符：中文按 2、链接按 23；0–4 张图片）、纯文本 `#话题` 拼接回读（默认不走候选弹窗，X 自动解析标签）、个人主页链接账号核对、账号一致性保护与明确 toast 成功证据。默认进入 `https://x.com/home` 后点击左侧栏 Post 按钮打开撰写弹窗（不直接导航撰写 URL，降低触发安全验证概率），所有撰写操作 scoped 在弹窗内。
 

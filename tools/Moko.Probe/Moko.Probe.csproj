@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>moko-probe</AssemblyName>
+    <RootNamespace>Moko.Probe</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Moko.Application/Moko.Application.csproj" />
+    <ProjectReference Include="../../src/Moko.Publishing/Moko.Publishing.csproj" />
+    <ProjectReference Include="../../src/Moko.Publishing.Twitter/Moko.Publishing.Twitter.csproj" />
+    <ProjectReference Include="../../src/Moko.Publishing.Xiaohongshu/Moko.Publishing.Xiaohongshu.csproj" />
+  </ItemGroup>
+</Project>
