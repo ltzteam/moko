@@ -215,7 +215,7 @@
                   <div class="setting-row"><span class="setting-name">转载来源</span><div class="repost-source-input" style="margin-left:auto"><input type="text" placeholder="转载时填写来源" style="padding:4px 8px;border:1px solid #ddd;border-radius:4px" /></div></div>
                   <div class="setting-row"><span class="setting-name">添加内容类型声明</span><span class="setting-plus">＋</span></div>
                   <div class="setting-row"><span class="setting-name">添加组件</span><span class="setting-plus">＋</span></div>
-                  <div class="setting-row"><span class="setting-name">添加地点</span></div>
+                  <div class="setting-row"><span class="setting-name">添加地点</span><button type="button" class="location-add-trigger" id="locationAddBtn">添加地点</button></div><div id="locationChipHost"></div>
                   <div class="setting-row"><span class="setting-name">选择群聊</span></div>
                   <div class="setting-row"><span class="setting-name">引用笔记</span></div>
                   <div class="setting-row"><span class="setting-name">添加投票</span></div>
@@ -244,6 +244,7 @@
   <input id="fileInput" class="upload-input" type="file" multiple accept=".jpg,.jpeg,.png,.webp" hidden />
   <template id="guideTemplate"><div id="guide" class="image-editor-ai-guide" role="dialog"><div class="guide-card"><h2>图片可以编辑啦</h2><p>拖动图片可以调整顺序，首图会作为封面。<br/>这是一个只用于本地自动化验收的提示。</p><button id="guideButton" class="feature-guide__btn" type="button">我知道了</button></div></div></template>
   <template id="captchaTemplate"><div id="captcha" class="verify-container" role="dialog"><div class="verify-card"><h2>安全验证</h2><p>请完成验证码后继续。Mock 不会自动处理验证。</p></div></div></template>
+  <div id="locationPanel" class="location-panel" hidden style="position:fixed;left:300px;bottom:120px;background:#fff;border:1px solid #ddd;border-radius:8px;padding:14px;z-index:55;width:360px"><input type="text" class="location-search-input" id="locationSearchInput" placeholder="搜索地点" style="width:100%;padding:6px" /><div class="location-candidate-list" id="locationCandidates"></div></div>
   <div id="coverModal" class="cover-modal" role="dialog" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:60;display:grid;place-items:center"><div style="width:520px;background:#fff;border-radius:10px;padding:20px"><h3>选择封面</h3><div class="cover-select-list" id="coverList" style="display:flex;gap:10px;margin:12px 0"></div><div style="display:flex;gap:8px;margin-bottom:16px"><button type="button" class="cover-ratio-option" data-cover-ratio="3:4">3:4</button><button type="button" class="cover-ratio-option" data-cover-ratio="1:1">1:1</button></div><button type="button" class="cover-confirm" id="coverConfirmBtn" style="background:#ff2442;color:#fff;border:0;border-radius:16px;padding:8px 22px">确认</button></div></div>
   <div id="draftBoxModal" class="draft-box-modal" role="dialog" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:50;display:grid;place-items:center"><div class="draft-list" style="width:420px;background:#fff;border-radius:10px;padding:20px"><h3>草稿箱</h3><div class="draft-item" data-draft-id="local-draft-1" style="padding:10px;border:1px solid #eee;border-radius:6px;cursor:pointer">本地示例草稿标题</div></div></div>
   <template id="errorTemplate"><div id="errorDialog" class="error-dialog" role="dialog"><div class="error-card">系统繁忙，请稍后核对实际提交状态。</div></div></template>
@@ -305,6 +306,33 @@
         visibility = btn.getAttribute('data-visibility');
         syncVisibilityUi();
 
+      $('locationAddBtn').addEventListener('click', () => { $('locationPanel').hidden = !$('locationPanel').hidden; });
+      const localPois = [
+        { name: '西湖风景区', addr: '杭州市西湖区龙井路' },
+        { name: '西湖文化广场', addr: '杭州市拱墅区' },
+        { name: '朝阳公园', addr: '北京市朝阳区' },
+      ];
+      $('locationSearchInput').addEventListener('input', () => {
+        const kw = $('locationSearchInput').value.trim();
+        const box = $('locationCandidates');
+        box.innerHTML = '';
+        localPois.filter(p => kw && p.name.includes(kw)).forEach(p => {
+          const item = document.createElement('div');
+          item.className = 'location-candidate';
+          item.textContent = p.name + '\n' + p.addr;
+          item.addEventListener('click', () => {
+            const chip = document.createElement('span');
+            chip.className = 'location-chip';
+            chip.setAttribute('data-location-chip', 'true');
+            chip.textContent = p.name;
+            $('locationChipHost').replaceChildren(chip);
+            $('locationPanel').hidden = true;
+            $('locationSearchInput').value = '';
+          });
+          box.append(item);
+        });
+      });
+
       let coverRatio = '';
       $('coverEditBtn').addEventListener('click', () => {
         const list = $('coverList');
@@ -353,6 +381,33 @@
         aiDeclOption.setAttribute('aria-checked', aiOn ? 'true' : 'false');
       });
       syncVisibilityUi();
+
+      $('locationAddBtn').addEventListener('click', () => { $('locationPanel').hidden = !$('locationPanel').hidden; });
+      const localPois = [
+        { name: '西湖风景区', addr: '杭州市西湖区龙井路' },
+        { name: '西湖文化广场', addr: '杭州市拱墅区' },
+        { name: '朝阳公园', addr: '北京市朝阳区' },
+      ];
+      $('locationSearchInput').addEventListener('input', () => {
+        const kw = $('locationSearchInput').value.trim();
+        const box = $('locationCandidates');
+        box.innerHTML = '';
+        localPois.filter(p => kw && p.name.includes(kw)).forEach(p => {
+          const item = document.createElement('div');
+          item.className = 'location-candidate';
+          item.textContent = p.name + '\n' + p.addr;
+          item.addEventListener('click', () => {
+            const chip = document.createElement('span');
+            chip.className = 'location-chip';
+            chip.setAttribute('data-location-chip', 'true');
+            chip.textContent = p.name;
+            $('locationChipHost').replaceChildren(chip);
+            $('locationPanel').hidden = true;
+            $('locationSearchInput').value = '';
+          });
+          box.append(item);
+        });
+      });
 
       let coverRatio = '';
       $('coverEditBtn').addEventListener('click', () => {

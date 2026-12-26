@@ -42,6 +42,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         SupportsVisibility = true,
         SupportsDeclarations = true,
         SupportsCover = true,
+        SupportsLocation = true,
         AllowedVideoExtensions = [".mp4", ".mov"],
         MaxVideoBytes = 500L * 1024 * 1024,
         MinVideoDurationSeconds = 0,
@@ -143,6 +144,12 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             var coverIdText = (opts["cover_asset_id"] ?? opts["CoverAssetId"])?.GetValue<string>();
             CheckCover(draft, coverRatio, coverIdText, issues);
         }
+        if (draft.Config["platform_options"] is JsonObject locOptNode)
+        {
+            var loc = (locOptNode["location"] ?? locOptNode["Location"])?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(loc) && (loc.Trim().Length > 50 || loc.IndexOfAny(['\r', '\n']) >= 0))
+                issues.Add(Issue("location_invalid", "地点名称需在 1-50 字以内且不能包含换行", "location"));
+        }
         if (draft.Config["platform_options"] is not JsonObject)
             CheckCover(draft, draft.Config["cover_crop_ratio"]?.GetValue<string>(), draft.Config["cover_asset_id"]?.GetValue<string>(), issues);
         return issues;
@@ -211,6 +218,9 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             data["restore_image_count"] = restoreImages;
             data["assets"] = new JsonArray();
         }
+        var locationText = draft.Config["location"]?.GetValue<string>();
+        if (draft.Config["platform_options"] is JsonObject locOpts) locationText ??= (locOpts["location"] ?? locOpts["Location"])?.GetValue<string>();
+        if (!string.IsNullOrWhiteSpace(locationText)) data["location_name"] = locationText.Trim();
         if (draft.Config["stop_at_review"]?.GetValue<bool>() == true) data["stop_at_review"] = true;
         var coverIndex = long.TryParse(draft.Config["cover_asset_index"]?.ToJsonString(), out var parsedCoverIdx) ? (int)parsedCoverIdx : -1;
         data["cover_asset_index"] = coverIndex;
@@ -348,6 +358,9 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             case "restore_open": return RestoreDraftStep(state, observation);
             case "restore_verify": return RestoreVerifyStep(state, observation);
             case "save_draft_confirm": return SaveDraftConfirmStep(state, observation);
+            case "location": return LocationStep(state, observation);
+            case "location_verify": return LocationVerifyStep(state, observation);
+            case "location_clear": return LocationClearStep(state, observation);
             case "cover": return CoverStep(state, observation);
             case "cover_verify": return CoverVerifyStep(state, observation);
             case "visibility": return VisibilityStep(state, observation);
@@ -835,6 +848,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
         if (EnsureVisibilityAndDeclarationsMatch(state, observation) is { } vdGuard) return vdGuard;
         if (HasCover(state) && !VerifyCoverReadback(state, observation)) return Human(state, "提交前封面回读与目标封面不符");
+        if (HasLocation(state) && !SafeNodes(observation, "xhs.location_chip", false).Any(chip => (chip.Text ?? "").Contains(Text(state, "location_name"), StringComparison.Ordinal)))
+            return Human(state, "提交前地点定位与目标不符");
         var publish = Unique(observation, "xhs.publish", true);
         if (publish is null && Unique(observation, "xhs.publish_host", true) is { } host)
         {
@@ -879,14 +894,18 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     private static string NextOptionsStep(AdapterState state)
     {
         if (HasCover(state)) return "cover";
+        if (HasLocation(state)) return "location";
         if (HasVisibility(state)) return "visibility";
         if (HasDeclarations(state)) return "declarations";
         if (HasSchedule(state) && Mode(state) != "save_only") return "schedule";
         return "review";
     }
 
+    private static bool HasLocation(AdapterState state) => Text(state, "location_name").Length > 0;
+
     private static string AfterCoverStep(AdapterState state)
     {
+        if (HasLocation(state)) return "location";
         if (HasVisibility(state)) return "visibility";
         if (HasDeclarations(state)) return "declarations";
         if (HasSchedule(state) && Mode(state) != "save_only") return "schedule";
@@ -985,6 +1004,91 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         var ratioAttr = current.Attributes.GetValueOrDefault("data-cover-ratio");
         if (ratio.Length > 0 && !string.IsNullOrWhiteSpace(ratioAttr) && ratioAttr != ratio) return false;
         return true;
+    }
+
+    private static string AfterLocationStep(AdapterState state)
+    {
+        if (HasVisibility(state)) return "visibility";
+        if (HasDeclarations(state)) return "declarations";
+        if (HasSchedule(state) && Mode(state) != "save_only") return "schedule";
+        return "review";
+    }
+
+    private static string FirstLineOf(string? text) => (text ?? "").Split('\n')[0].Trim().TrimStart('#').Trim();
+
+    private static AdapterDecision LocationStep(AdapterState state, Observation observation)
+    {
+        var expected = Text(state, "location_name");
+        if (expected.Length == 0) return Act(state, AfterLocationStep(state), Wait(0));
+        var chips = SafeNodes(observation, "xhs.location_chip", false).ToArray();
+        if (chips.Any(chip => (chip.Text ?? "").Contains(expected, StringComparison.Ordinal)))
+            return Act(state, AfterLocationStep(state), Wait(0));
+        if (chips.Length > 0) return Human(state, "页面已挂其他地点，未覆盖，需人工核对");
+
+        var input = Unique(observation, "xhs.location_search_input", true);
+        if (input is null)
+        {
+            var trigger = Unique(observation, "xhs.location_add_trigger", true);
+            if (trigger is null) return Human(state, "未找到添加地点入口按钮");
+            if (Number(state, "attempts") >= 6) return Human(state, "地点搜索面板未能打开");
+            state.Data["attempts"] = Number(state, "attempts") + 1;
+            return Act(state, "location", new BrowserAction { Kind = ActionType.Click, Target = "xhs.location_add_trigger" });
+        }
+
+        var current = input.Value ?? "";
+        if (!string.Equals(current.Trim(), expected, StringComparison.Ordinal))
+        {
+            var inputAttempts = Number(state, "location_input_attempts");
+            if (inputAttempts >= 4) return Human(state, "地点关键词写入后未正确回显");
+            state.Data["location_input_attempts"] = inputAttempts + 1;
+            state.Data["location_empty_wait"] = 0UL;
+            return Act(state, "location", new BrowserAction { Kind = ActionType.PasteText, Target = "xhs.location_search_input", Text = expected });
+        }
+
+        var candidates = SafeNodes(observation, "xhs.location_candidate", true).ToList();
+        var exact = candidates.Where(c => FirstLineOf(c.Text).Equals(expected, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (exact.Count > 1) return Human(state, "地点候选存在多个同名结果，无法唯一确定，已停止选择");
+        if (exact.Count == 1)
+        {
+            var target = IndexedTarget(observation, "xhs.location_candidate", exact[0]);
+            return Act(state, "location_verify", new BrowserAction { Kind = ActionType.Click, Target = target, Committing = false });
+        }
+
+        var emptyWait = Number(state, "location_empty_wait");
+        if (emptyWait >= 15) return Act(state, "location_clear", Wait(0));
+        state.Data["location_empty_wait"] = emptyWait + 1;
+        return Act(state, "location", Wait(300));
+    }
+
+    private static AdapterDecision LocationClearStep(AdapterState state, Observation observation)
+    {
+        var input = Unique(observation, "xhs.location_search_input", true);
+        var value = input?.Value ?? "";
+        if (value.Length == 0)
+        {
+            var bodyNow = Field(observation, "xhs.body")?.Value ?? "";
+            _ = bodyNow;
+            return Human(state, "未找到匹配的地点候选，已安全清空地点搜索词并停止（正文未受影响）");
+        }
+        if (Number(state, "location_clear_attempts") >= 5) return Human(state, "地点搜索词未能安全清空，需人工核对（未点击发布）");
+        state.Data["location_clear_attempts"] = Number(state, "location_clear_attempts") + 1;
+        return Act(state, "location_clear", new BrowserAction { Kind = ActionType.KeyPress, Key = "Backspace", Repeat = value.Length });
+    }
+
+    private static AdapterDecision LocationVerifyStep(AdapterState state, Observation observation)
+    {
+        var expected = Text(state, "location_name");
+        var attached = SafeNodes(observation, "xhs.location_chip", false).Any(chip => (chip.Text ?? "").Contains(expected, StringComparison.Ordinal));
+        if (attached)
+        {
+            if (Unique(observation, "xhs.location_search_input", true) is not null && Number(state, "location_esc_sent") == 0)
+            {
+                state.Data["location_esc_sent"] = 1;
+                return Act(state, "location_verify", new BrowserAction { Kind = ActionType.KeyPress, Key = "Escape" });
+            }
+            return Act(state, AfterLocationStep(state), Wait(0));
+        }
+        return WaitOr(state, "location_verify", 300, 15);
     }
 
     private static string AfterVisibilityStep(AdapterState state)

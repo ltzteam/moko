@@ -103,6 +103,15 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             },
             new PlatformFeatureDefinition
             {
+                Id = "compose.location", DisplayName = "地点 POI 设置", Category = "compose",
+                Description = "搜索地点候选并回读已挂地点标签；候选列表仅在搜索时出现。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor", "compose_video_editor"],
+                RequiredControlSelectorKeys = ["xhs.location_add_trigger"],
+                OptionalControlSelectorKeys = ["xhs.location_search_input", "xhs.location_candidate"],
+                ReadbackSelectorKeys = ["xhs.location_chip"],
+            },
+            new PlatformFeatureDefinition
+            {
                 Id = "compose.cover", DisplayName = "自定义封面与比例", Category = "compose",
                 Description = "打开封面编辑、选择非首图封面与比例并回读；弹窗未打开时候选缩略图数为 0 属正常。",
                 EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor", "compose_video_editor"],

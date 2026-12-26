@@ -143,6 +143,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [ObservableProperty] private string _editorRepostSource = "";
     [ObservableProperty] private CoverAssetChoice? _selectedCoverAsset;
     [ObservableProperty] private string _editorCoverRatio = "";
+    [ObservableProperty] private string _editorLocation = "";
     public ObservableCollection<CoverAssetChoice> CoverAssetChoices { get; } = [];
     private static readonly VisibilityChoice[] VisibilityChoicesList =
         [new("public", "公开（所有人可见）"), new("private", "仅自己可见"), new("friends", "好友可见")];
@@ -178,6 +179,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public bool ShowVisibilityField => CurrentCapability?.SupportsVisibility ?? false;
     public bool ShowDeclarationFields => CurrentCapability?.SupportsDeclarations ?? false;
     public bool ShowCoverField => CurrentCapability?.SupportsCover ?? false;
+    public bool ShowLocationField => CurrentCapability?.SupportsLocation ?? false;
     public bool ShowCoverLabel => !IsTwitterDraft;
     public bool ShowXhsFullPreview => ShowFullPreview && !IsTwitterDraft;
     public bool ShowTwitterPreview => ShowFullPreview && IsTwitterDraft;
@@ -984,6 +986,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(ShowVisibilityField));
         OnPropertyChanged(nameof(ShowDeclarationFields));
         OnPropertyChanged(nameof(ShowCoverField));
+        OnPropertyChanged(nameof(ShowLocationField));
         NotifyValidationProperties();
     }
 
@@ -1045,10 +1048,15 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         ScheduleSave();
         RefreshLiveValidation();
     }
+    partial void OnEditorLocationChanged(string value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
 
     private PlatformDraftOptions? CurrentEditorOptions()
     {
-        if (!ShowScheduleField && !ShowVisibilityField && !ShowDeclarationFields && !ShowCoverField) return _draft?.Content.Options;
+        if (!ShowScheduleField && !ShowVisibilityField && !ShowDeclarationFields && !ShowCoverField && !ShowLocationField) return _draft?.Content.Options;
         DateTimeOffset? when = null;
         if (EditorScheduleEnabled && PlatformScheduleTime.TryParseShanghai(EditorScheduleTimeText, out var parsed)) when = parsed;
         return new PlatformDraftOptions(
@@ -1059,7 +1067,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             AiContentDeclaration: EditorAiContentDeclaration,
             RepostSource: string.IsNullOrWhiteSpace(EditorRepostSource) ? null : EditorRepostSource.Trim(),
             CoverAssetId: SelectedCoverAsset?.AssetId,
-            CoverCropRatio: string.IsNullOrWhiteSpace(EditorCoverRatio) ? null : EditorCoverRatio.Trim());
+            CoverCropRatio: string.IsNullOrWhiteSpace(EditorCoverRatio) ? null : EditorCoverRatio.Trim(),
+            Location: string.IsNullOrWhiteSpace(EditorLocation) ? null : EditorLocation.Trim());
     }
     partial void OnBusyChanged(bool value)
     {
@@ -1249,6 +1258,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             var wantedCover = draft.Content.Options?.CoverAssetId;
             SelectedCoverAsset = wantedCover is { } cid ? CoverAssetChoices.FirstOrDefault(c => c.AssetId == cid) : null;
             EditorCoverRatio = draft.Content.Options?.CoverCropRatio ?? "";
+            EditorLocation = draft.Content.Options?.Location ?? "";
             _loadingEditor = false;
             _editVersion++;
             _savedVersion = _editVersion;
