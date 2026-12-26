@@ -199,7 +199,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
                 ReadbackSelectorKeys = ["xhs.body", "xhs.topic_node"],
             },
         ],
-        ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host", "xhs.save_draft"],
+        ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host", "xhs.save_draft", "xhs.cancel_schedule_button", "xhs.confirm_dialog_button"],
         ProtectedCommitSelectors = [],
         AccountStorageKeys = ["USER_INFO_FOR_BIZ", "USER_INFO", "snsWebPublishCurrentUser"],
     };

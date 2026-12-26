@@ -123,7 +123,7 @@ public sealed class PublishTaskRunner(
                             PublishedUrl = match.Url,
                             ExternalContentId = match.NoteId,
                             PlatformStatus = match.StatusCode == "unknown" ? null : match.StatusCode,
-                            Message = (result.Message ?? "已确认提交") + $"（平台笔记状态：{match.StatusLabel}）",
+                            Message = (result.Message ?? "已确认提交") + $"（平台笔记状态：{match.StatusLabel}" + (string.IsNullOrWhiteSpace(match.RejectReason) ? "）" : $"，原因：{PlatformSensingService.Truncate(match.RejectReason, 160)}）"),
                         };
                     }
                 }

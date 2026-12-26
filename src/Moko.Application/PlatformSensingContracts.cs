@@ -9,8 +9,38 @@ public interface IPlatformSensingService
     Task<PlatformInspectionResult> InspectPlatformAsync(InspectPlatformRequest request, CancellationToken cancellationToken = default);
     Task<SelectorHealthReport> VerifySelectorsAsync(VerifySelectorsRequest request, CancellationToken cancellationToken = default);
     Task<DiagnosticActionResult> RunDiagnosticActionAsync(DiagnosticActionRequest request, CancellationToken cancellationToken = default);
+    Task<ManagedNotesResult> ReadManagedNotesAsync(ManagedNotesRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ManagedNotesResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现笔记管理只读列表读取" } });
     Task<TopicInsightsResult> ReadTopicInsightsAsync(TopicInsightsRequest request, CancellationToken cancellationToken = default) =>
         Task.FromResult(new TopicInsightsResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现话题/灵感只读读取" } });
+}
+
+public sealed record ManagedNotesRequest
+{
+    public string Platform { get; init; } = "xiaohongshu";
+    public ulong? TabId { get; init; }
+    public string StatusFilter { get; init; } = "all";
+}
+
+public sealed record ManagedNoteItem
+{
+    public string? NoteId { get; init; }
+    public string? Url { get; init; }
+    public string Title { get; init; } = "";
+    public string StatusCode { get; init; } = "";
+    public string StatusLabel { get; init; } = "";
+    public string? RejectReason { get; init; }
+    public string? ScheduleTime { get; init; }
+}
+
+public sealed record ManagedNotesResult
+{
+    public bool Ok { get; init; } = true;
+    public string PlatformId { get; init; } = "";
+    public ulong? TabId { get; init; }
+    public string PageStateId { get; init; } = "";
+    public IReadOnlyList<ManagedNoteItem> Items { get; init; } = [];
+    public SensingErrorInfo? Error { get; init; }
 }
 
 public sealed record TopicInsightsRequest

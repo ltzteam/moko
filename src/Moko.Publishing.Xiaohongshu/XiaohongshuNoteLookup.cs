@@ -3,7 +3,7 @@ using Moko.Publishing;
 
 namespace Moko.Publishing.Xiaohongshu;
 
-public sealed record XiaohongshuNoteMatch(string NoteId, string Url, string AuditStatus, string AuditStatusLabel);
+public sealed record XiaohongshuNoteMatch(string NoteId, string Url, string AuditStatus, string AuditStatusLabel, string? RejectReason = null);
 
 /// <summary>小红书笔记管理列表的只读解析与回填匹配：只接受账号一致且唯一确定（按 note_id 去重）的候选。</summary>
 public static partial class XiaohongshuNoteLookup
@@ -50,14 +50,15 @@ public static partial class XiaohongshuNoteLookup
             var audit = ReadAuditStatus(text);
             var url = $"https://www.xiaohongshu.com/explore/{noteId}";
             if (!matches.TryGetValue(noteId, out var list)) matches[noteId] = list = [];
-            list.Add(new XiaohongshuNoteMatch(noteId, url, audit.Status, audit.Label));
+            list.Add(new XiaohongshuNoteMatch(noteId, url, audit.Status, audit.Label, audit.Status == "rejected" ? NoteManagementParser.ExtractRejectReason(text) : null));
         }
 
         if (matches.Count != 1) return null;
         var candidates = matches.Values.Single();
         // 同一篇笔记多处 DOM 副本时取最明确（非 unknown 优先）的状态。
         var best = candidates.OrderByDescending(c => c.AuditStatus != "unknown").ThenByDescending(c => AuditPriority(c.AuditStatus)).First();
-        return best with { AuditStatusLabel = AuditLabel(best.AuditStatus) };
+        var reason = candidates.Select(c => c.RejectReason).FirstOrDefault(r => !string.IsNullOrWhiteSpace(r));
+        return best with { AuditStatusLabel = AuditLabel(best.AuditStatus), RejectReason = reason };
     }
 
     public static string AuditLabel(string status) => status switch
@@ -110,6 +111,6 @@ public sealed partial class XiaohongshuAdapter : IPlatformPostPublishReader
 
     PostPublishNoteMatch? IPlatformPostPublishReader.FindUniqueNoteMatch(Observation observation, string? expectedAccountId, string title, string body) =>
         XiaohongshuNoteLookup.FindUniqueNoteMatch(observation, expectedAccountId, title, body) is { } match
-            ? new PostPublishNoteMatch(match.NoteId, match.Url, match.AuditStatus, match.AuditStatusLabel)
+            ? new PostPublishNoteMatch(match.NoteId, match.Url, match.AuditStatus, match.AuditStatusLabel, match.RejectReason)
             : null;
 }

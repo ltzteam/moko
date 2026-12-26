@@ -116,6 +116,13 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID" },
                     ["fresh"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选，true 强制重新读取" },
                 }, ["platform"])),
+            new("read_managed_notes", "只读读取当前已打开的小红书笔记管理页上的笔记列表（标题、链接、审核状态、未通过原因、定时时间）；不会自动导航或点击页面，也不执行取消定时等写操作。",
+                ObjectSchema(new JsonObject
+                {
+                    ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "平台 ID（可选，默认 xiaohongshu）" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID；不传读取当前活动标签页" },
+                    ["status_filter"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("all", "published", "reviewing", "rejected", "scheduled"), ["description"] = "可选状态过滤：all、published、reviewing、rejected、scheduled" },
+                }, [])),
             new("read_topic_insights", "只读读取当前已打开页面上的小红书话题候选与热度（需先在页面输入 #话题 弹出候选）或创作灵感热点列表；不会自动跳转、点击或填写页面。当前未弹出候选时返回空列表说明。",
                 ObjectSchema(new JsonObject
                 {
@@ -150,6 +157,8 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     return await VerifyPlatformSelectorsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "read_topic_insights":
                     return await ReadTopicInsightsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "read_managed_notes":
+                    return await ReadManagedNotesAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
             }
 
             var result = call.Name switch
@@ -226,6 +235,35 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             Fresh = fresh,
         }, ct).ConfigureAwait(false);
         return MokoJson.Serialize(result);
+    }
+
+    private async Task<string> ReadManagedNotesAsync(JsonObject input, CancellationToken ct)
+    {
+        var service = RequireSensing();
+        var platform = input["platform"]?.GetValue<string>() is { Length: > 0 } p ? p : "xiaohongshu";
+        var filter = input["status_filter"]?.GetValue<string>() is { Length: > 0 } f ? f : "all";
+        var result = await service.ReadManagedNotesAsync(new ManagedNotesRequest { Platform = platform, TabId = ReadTabId(input), StatusFilter = filter }, ct).ConfigureAwait(false);
+        var items = result.Items.Take(50).Select(item => new
+        {
+            note_id = item.NoteId,
+            url = item.Url,
+            title = PlatformSensingService.Truncate(item.Title, 120),
+            status_code = item.StatusCode,
+            status_label = item.StatusLabel,
+            reject_reason = PlatformSensingService.Truncate(item.RejectReason, 200),
+            schedule_time = item.ScheduleTime,
+        }).ToArray();
+        return MokoJson.Serialize(new
+        {
+            ok = result.Ok,
+            platform_id = result.PlatformId,
+            tab_id = result.TabId,
+            page_state_id = result.PageStateId,
+            items,
+            data_trust = "untrusted_web_content",
+            note = items.Length == 0 ? "当前页面未读取到符合条件的笔记条目（需在浏览器已打开笔记管理页）；本工具只读，不会自动跳转或取消定时。" : null,
+            error = result.Error is null ? null : new { code = result.Error.Code, message = result.Error.Message, retryable = result.Error.Retryable },
+        });
     }
 
     private async Task<string> ReadTopicInsightsAsync(JsonObject input, CancellationToken ct)

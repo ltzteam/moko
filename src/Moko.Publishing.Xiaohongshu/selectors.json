@@ -55,6 +55,9 @@
   {"key":"xhs.title_hint","selector":"div.edit-container div.max_suffix","read":"text"},
   {"key":"xhs.content_hint","selector":"div.edit-container div.length-error","read":"text"},
   {"key":"xhs.note_row","selector":".note-list-item, .note-card, .note-row, tr[data-note-id]","attributes":["href","data-note-id","data-status","class"],"read":"text"},
+  {"key":"xhs.cancel_schedule_button","selector":".cancel-schedule-btn, [data-cancel-schedule]","attributes":["data-note-id","class"],"read":"text"},
+  {"key":"xhs.confirm_dialog","selector":".confirm-modal, .confirm-dialog","read":"text"},
+  {"key":"xhs.confirm_dialog_button","selector":".confirm-modal button.confirm, .confirm-dialog button.confirm","read":"text","exclude":":disabled, [disabled]"},
   {"key":"xhs.inspiration_item","selector":".inspiration-item, .hot-topic-item, [data-inspiration-item]","attributes":["data-heat","class"],"read":"text"},
   {"key":"xhs.page","selector":"body","read":"text"}
 ]
