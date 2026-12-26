@@ -103,6 +103,15 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             },
             new PlatformFeatureDefinition
             {
+                Id = "compose.cover", DisplayName = "自定义封面与比例", Category = "compose",
+                Description = "打开封面编辑、选择非首图封面与比例并回读；弹窗未打开时候选缩略图数为 0 属正常。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor", "compose_video_editor"],
+                RequiredControlSelectorKeys = ["xhs.cover_edit_trigger"],
+                OptionalControlSelectorKeys = ["xhs.cover_item", "xhs.cover_ratio_option", "xhs.cover_confirm"],
+                ReadbackSelectorKeys = ["xhs.cover_current"],
+            },
+            new PlatformFeatureDefinition
+            {
                 Id = "compose.save_draft", DisplayName = "保存草稿到平台草稿箱", Category = "compose",
                 Description = "暂存草稿按钮独立于发布按钮，受保护目标策略拦截实验室误点。",
                 EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],

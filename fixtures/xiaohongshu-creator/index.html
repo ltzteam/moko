@@ -225,7 +225,7 @@
                   <div class="setting-row"><span class="setting-name">关联活动</span><span class="setting-more">更多 ⌄</span></div>
                 </div>
                 <div class="setting-row post-time-switch" id="scheduleSetting"><span class="setting-name">定时发布</span><span id="scheduleTimeLabel" class="setting-desc">定时时间</span><button id="scheduleSwitch" class="d-switch" role="switch" type="button" aria-checked="false"></button><div class="post-time-picker"><input id="scheduleTimeInput" class="schedule-time-input" type="text" placeholder="日期时间" style="margin-left:10px;padding:4px 8px;width:170px;border:1px solid #dcdce0;border-radius:4px" hidden /></div></div>
-                <div class="publish-page-content"><xhs-publish-btn id="publishButton" is-publish="true" is-save-draft="true" submit-text="发布" save-text="暂存离开" submit-disabled="false" submit-loading="false" save-disabled="false"><template shadowrootmode="closed"><style>:host{display:block;position:sticky;bottom:0;z-index:101;width:100%;flex-shrink:0}.publish-page-publish-btn{display:flex;justify-content:center;align-items:center;gap:24px;width:100%;height:90px;background:#f8f8f8}.ce-btn{display:inline-flex;align-items:center;justify-content:center;width:120px;height:40px;padding:6px 20px;border:0;border-radius:20px;cursor:pointer;font:500 14px/1 "PingFang SC",sans-serif}.ce-btn.white{color:#333;background:#fff}.ce-btn.bg-red{color:#fff;background:#ff2442}.ce-btn:disabled{opacity:.4;cursor:not-allowed}</style><div data-v-app=""><div class="publish-page-publish-btn"><button type="button" class="ce-btn white">暂存离开</button><button type="button" class="ce-btn bg-red" aria-busy="false" aria-disabled="false">发布</button></div></div></template></xhs-publish-btn></div>
+                <div class="publish-page-content"><button type="button" class="cover-edit-trigger" id="coverEditBtn" style="margin-right:12px">编辑封面</button><span class="cover-current-badge" id="coverBadge" data-is-cover="true" hidden></span><xhs-publish-btn id="publishButton" is-publish="true" is-save-draft="true" submit-text="发布" save-text="暂存离开" submit-disabled="false" submit-loading="false" save-disabled="false"><template shadowrootmode="closed"><style>:host{display:block;position:sticky;bottom:0;z-index:101;width:100%;flex-shrink:0}.publish-page-publish-btn{display:flex;justify-content:center;align-items:center;gap:24px;width:100%;height:90px;background:#f8f8f8}.ce-btn{display:inline-flex;align-items:center;justify-content:center;width:120px;height:40px;padding:6px 20px;border:0;border-radius:20px;cursor:pointer;font:500 14px/1 "PingFang SC",sans-serif}.ce-btn.white{color:#333;background:#fff}.ce-btn.bg-red{color:#fff;background:#ff2442}.ce-btn:disabled{opacity:.4;cursor:not-allowed}</style><div data-v-app=""><div class="publish-page-publish-btn"><button type="button" class="ce-btn white">暂存离开</button><button type="button" class="ce-btn bg-red" aria-busy="false" aria-disabled="false">发布</button></div></div></template></xhs-publish-btn></div>
               </div>
             </div>
           </section>
@@ -244,6 +244,7 @@
   <input id="fileInput" class="upload-input" type="file" multiple accept=".jpg,.jpeg,.png,.webp" hidden />
   <template id="guideTemplate"><div id="guide" class="image-editor-ai-guide" role="dialog"><div class="guide-card"><h2>图片可以编辑啦</h2><p>拖动图片可以调整顺序，首图会作为封面。<br/>这是一个只用于本地自动化验收的提示。</p><button id="guideButton" class="feature-guide__btn" type="button">我知道了</button></div></div></template>
   <template id="captchaTemplate"><div id="captcha" class="verify-container" role="dialog"><div class="verify-card"><h2>安全验证</h2><p>请完成验证码后继续。Mock 不会自动处理验证。</p></div></div></template>
+  <div id="coverModal" class="cover-modal" role="dialog" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:60;display:grid;place-items:center"><div style="width:520px;background:#fff;border-radius:10px;padding:20px"><h3>选择封面</h3><div class="cover-select-list" id="coverList" style="display:flex;gap:10px;margin:12px 0"></div><div style="display:flex;gap:8px;margin-bottom:16px"><button type="button" class="cover-ratio-option" data-cover-ratio="3:4">3:4</button><button type="button" class="cover-ratio-option" data-cover-ratio="1:1">1:1</button></div><button type="button" class="cover-confirm" id="coverConfirmBtn" style="background:#ff2442;color:#fff;border:0;border-radius:16px;padding:8px 22px">确认</button></div></div>
   <div id="draftBoxModal" class="draft-box-modal" role="dialog" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:50;display:grid;place-items:center"><div class="draft-list" style="width:420px;background:#fff;border-radius:10px;padding:20px"><h3>草稿箱</h3><div class="draft-item" data-draft-id="local-draft-1" style="padding:10px;border:1px solid #eee;border-radius:6px;cursor:pointer">本地示例草稿标题</div></div></div>
   <template id="errorTemplate"><div id="errorDialog" class="error-dialog" role="dialog"><div class="error-card">系统繁忙，请稍后核对实际提交状态。</div></div></template>
 
@@ -303,6 +304,43 @@
       visibilityOptionButtons.forEach(btn => btn.addEventListener('click', () => {
         visibility = btn.getAttribute('data-visibility');
         syncVisibilityUi();
+
+      let coverRatio = '';
+      $('coverEditBtn').addEventListener('click', () => {
+        const list = $('coverList');
+        list.innerHTML = '';
+        state.files.forEach((f, i) => {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'cover-item';
+          item.setAttribute('data-cover-index', String(i));
+          item.textContent = '图 ' + (i + 1);
+          item.addEventListener('click', () => {
+            list.querySelectorAll('.cover-item').forEach(b => { b.classList.remove('selected'); b.setAttribute('aria-checked', 'false'); });
+            item.classList.add('selected');
+            item.setAttribute('aria-checked', 'true');
+          });
+          list.append(item);
+        });
+        $('coverModal').hidden = false;
+      });
+      document.querySelectorAll('.cover-ratio-option').forEach(btn => btn.addEventListener('click', () => {
+        document.querySelectorAll('.cover-ratio-option').forEach(b => { b.classList.remove('selected'); b.setAttribute('aria-checked', 'false'); });
+        btn.classList.add('selected');
+        btn.setAttribute('aria-checked', 'true');
+        coverRatio = btn.getAttribute('data-cover-ratio');
+      }));
+      $('coverConfirmBtn').addEventListener('click', () => {
+        const selected = document.querySelector('#coverList .cover-item.selected');
+        $('coverModal').hidden = true;
+        if (selected) {
+          const badge = $('coverBadge');
+          badge.hidden = false;
+          badge.setAttribute('data-cover-index', selected.getAttribute('data-cover-index'));
+          badge.setAttribute('data-cover-ratio', coverRatio);
+          badge.textContent = '封面已设置：第 ' + (Number(selected.getAttribute('data-cover-index')) + 1) + ' 张';
+        }
+      });
       }));
       originalSwitch.addEventListener('click', () => {
         originalOn = !originalOn;
@@ -315,6 +353,43 @@
         aiDeclOption.setAttribute('aria-checked', aiOn ? 'true' : 'false');
       });
       syncVisibilityUi();
+
+      let coverRatio = '';
+      $('coverEditBtn').addEventListener('click', () => {
+        const list = $('coverList');
+        list.innerHTML = '';
+        state.files.forEach((f, i) => {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'cover-item';
+          item.setAttribute('data-cover-index', String(i));
+          item.textContent = '图 ' + (i + 1);
+          item.addEventListener('click', () => {
+            list.querySelectorAll('.cover-item').forEach(b => { b.classList.remove('selected'); b.setAttribute('aria-checked', 'false'); });
+            item.classList.add('selected');
+            item.setAttribute('aria-checked', 'true');
+          });
+          list.append(item);
+        });
+        $('coverModal').hidden = false;
+      });
+      document.querySelectorAll('.cover-ratio-option').forEach(btn => btn.addEventListener('click', () => {
+        document.querySelectorAll('.cover-ratio-option').forEach(b => { b.classList.remove('selected'); b.setAttribute('aria-checked', 'false'); });
+        btn.classList.add('selected');
+        btn.setAttribute('aria-checked', 'true');
+        coverRatio = btn.getAttribute('data-cover-ratio');
+      }));
+      $('coverConfirmBtn').addEventListener('click', () => {
+        const selected = document.querySelector('#coverList .cover-item.selected');
+        $('coverModal').hidden = true;
+        if (selected) {
+          const badge = $('coverBadge');
+          badge.hidden = false;
+          badge.setAttribute('data-cover-index', selected.getAttribute('data-cover-index'));
+          badge.setAttribute('data-cover-ratio', coverRatio);
+          badge.textContent = '封面已设置：第 ' + (Number(selected.getAttribute('data-cover-index')) + 1) + ' 张';
+        }
+      });
       const topicContainer = $('creator-editor-topic-container');
       const topicHost = topicContainer.parentElement;
       const appendSurface = $('appendSurface');

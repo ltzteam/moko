@@ -156,7 +156,9 @@ public sealed record PlatformDraftOptions(
     string? Visibility = null,
     bool OriginalDeclaration = false,
     bool AiContentDeclaration = false,
-    string? RepostSource = null);
+    string? RepostSource = null,
+    Guid? CoverAssetId = null,
+    string? CoverCropRatio = null);
 
 public sealed record DraftContent(
     string Title,
@@ -177,6 +179,7 @@ public sealed record DraftContent(
             NoteKind = string.IsNullOrWhiteSpace(Options.NoteKind) ? "image_text" : Options.NoteKind,
             Visibility = string.IsNullOrWhiteSpace(Options.Visibility) ? null : Options.Visibility.Trim().ToLowerInvariant(),
             RepostSource = string.IsNullOrWhiteSpace(Options.RepostSource) ? null : Options.RepostSource.Trim(),
+            CoverCropRatio = string.IsNullOrWhiteSpace(Options.CoverCropRatio) ? null : Options.CoverCropRatio.Trim(),
         });
 }
 

@@ -41,6 +41,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         SupportsSchedule = true,
         SupportsVisibility = true,
         SupportsDeclarations = true,
+        SupportsCover = true,
         AllowedVideoExtensions = [".mp4", ".mov"],
         MaxVideoBytes = 500L * 1024 * 1024,
         MinVideoDurationSeconds = 0,
@@ -138,8 +139,27 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                 issues.Add(Issue("declaration_conflict", "原创声明与转载来源声明不能同时设置，请确认内容来源", "declarations"));
             if (repost.Length > 100)
                 issues.Add(Issue("declaration_invalid", "转载来源说明不能超过 100 字", "declarations"));
+            var coverRatio = (opts["cover_crop_ratio"] ?? opts["CoverCropRatio"])?.GetValue<string>()?.Trim();
+            var coverIdText = (opts["cover_asset_id"] ?? opts["CoverAssetId"])?.GetValue<string>();
+            CheckCover(draft, coverRatio, coverIdText, issues);
         }
+        if (draft.Config["platform_options"] is not JsonObject)
+            CheckCover(draft, draft.Config["cover_crop_ratio"]?.GetValue<string>(), draft.Config["cover_asset_id"]?.GetValue<string>(), issues);
         return issues;
+    }
+
+    private static void CheckCover(PublishDraft draft, string? ratio, string? coverIdText, List<ValidationIssue> issues)
+    {
+        if (!string.IsNullOrWhiteSpace(ratio) && ratio is not ("3:4" or "1:1" or "4:3"))
+            issues.Add(Issue("cover_ratio_invalid", "封面比例仅支持 3:4、1:1 或 4:3", "cover"));
+        var coverPath = draft.Config["cover_asset_path"]?.GetValue<string>() ?? "";
+        var coverIndex = long.TryParse(draft.Config["cover_asset_index"]?.ToJsonString(), out var ci) ? ci : -1L;
+        var wantsCover = !string.IsNullOrWhiteSpace(coverIdText) || coverIndex >= 0 || coverPath.Length > 0;
+        if (!wantsCover) return;
+        var indexInRange = coverIndex >= 0 && coverIndex < draft.AssetIds.Count;
+        var pathReadable = coverPath.Length > 0 && Path.IsPathFullyQualified(coverPath) && File.Exists(coverPath);
+        if (!indexInRange && !pathReadable)
+            issues.Add(Issue("cover_invalid", "封面图片需为当前配图素材之一，或提供可读的本地封面图片", "cover"));
     }
 
     private static string ResolveNoteKind(JsonObject config, IReadOnlyList<string> assetIds)
@@ -192,6 +212,17 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             data["assets"] = new JsonArray();
         }
         if (draft.Config["stop_at_review"]?.GetValue<bool>() == true) data["stop_at_review"] = true;
+        var coverIndex = long.TryParse(draft.Config["cover_asset_index"]?.ToJsonString(), out var parsedCoverIdx) ? (int)parsedCoverIdx : -1;
+        data["cover_asset_index"] = coverIndex;
+        var coverPathValue = draft.Config["cover_asset_path"]?.GetValue<string>() ?? "";
+        if (coverPathValue.Length > 0) data["cover_asset_path"] = coverPathValue;
+        var coverRatioText = draft.Config["cover_crop_ratio"]?.GetValue<string>();
+        if (draft.Config["platform_options"] is JsonObject coverOpts)
+        {
+            coverRatioText ??= (coverOpts["cover_crop_ratio"] ?? coverOpts["CoverCropRatio"])?.GetValue<string>();
+        }
+        if (!string.IsNullOrWhiteSpace(coverRatioText)) data["cover_crop_ratio"] = coverRatioText.Trim();
+        data["cover_required"] = coverIndex >= 0 || coverPathValue.Length > 0;
         var scheduleSetting = ReadScheduleSetting(draft.Config);
         if (scheduleSetting is { Enabled: true })
         {
@@ -317,6 +348,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             case "restore_open": return RestoreDraftStep(state, observation);
             case "restore_verify": return RestoreVerifyStep(state, observation);
             case "save_draft_confirm": return SaveDraftConfirmStep(state, observation);
+            case "cover": return CoverStep(state, observation);
+            case "cover_verify": return CoverVerifyStep(state, observation);
             case "visibility": return VisibilityStep(state, observation);
             case "declarations": return DeclarationsStep(state, observation);
             case "schedule": return ScheduleSetup(state, observation);
@@ -406,9 +439,9 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
     private static AdapterDecision? ResumeCompletedTopics(AdapterState state, Observation observation, JsonObject? resume, string existingBody)
     {
-        if (resume is null || Text(state, "resume_step") is not ("topic_start" or "topic_input" or "review" or "visibility" or "declarations" or "schedule")) return null;
+        if (resume is null || Text(state, "resume_step") is not ("topic_start" or "topic_input" or "review" or "visibility" or "declarations" or "schedule" or "cover" or "cover_verify")) return null;
         var tagIndex = NodeNumber(resume, "tag_index");
-        if (tagIndex == 0 && Text(state, "resume_step") is not ("review" or "visibility" or "declarations" or "schedule")) return null;
+        if (tagIndex == 0 && Text(state, "resume_step") is not ("review" or "visibility" or "declarations" or "schedule" or "cover")) return null;
         var filledBody = resume["filled_body"]?.GetValue<string>() ?? "";
         if (!NormalizePrefix(filledBody).StartsWith(NormalizePrefix(Text(state, "body")), StringComparison.Ordinal) ||
             Normalize(existingBody) != Normalize(filledBody))
@@ -801,6 +834,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         else if (EnsureUnscheduledMode(state, observation) is { } scheduleGuard) return scheduleGuard;
 
         if (EnsureVisibilityAndDeclarationsMatch(state, observation) is { } vdGuard) return vdGuard;
+        if (HasCover(state) && !VerifyCoverReadback(state, observation)) return Human(state, "提交前封面回读与目标封面不符");
         var publish = Unique(observation, "xhs.publish", true);
         if (publish is null && Unique(observation, "xhs.publish_host", true) is { } host)
         {
@@ -838,12 +872,119 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
     private static string Mode(AdapterState state) => Text(state, "draft_mode") is { Length: > 0 } m ? m : "publish";
 
+    private static bool HasCover(AdapterState state) => BoolData(state, "cover_required") || IntData(state, "cover_asset_index") >= 0 || Text(state, "cover_asset_path").Length > 0;
+
+    private static int IntData(AdapterState state, string key) => long.TryParse(state.Data[key]?.ToJsonString(), out var l) ? (int)l : -1;
+
     private static string NextOptionsStep(AdapterState state)
+    {
+        if (HasCover(state)) return "cover";
+        if (HasVisibility(state)) return "visibility";
+        if (HasDeclarations(state)) return "declarations";
+        if (HasSchedule(state) && Mode(state) != "save_only") return "schedule";
+        return "review";
+    }
+
+    private static string AfterCoverStep(AdapterState state)
     {
         if (HasVisibility(state)) return "visibility";
         if (HasDeclarations(state)) return "declarations";
         if (HasSchedule(state) && Mode(state) != "save_only") return "schedule";
         return "review";
+    }
+
+    private static AdapterDecision CoverStep(AdapterState state, Observation observation)
+    {
+        if (!HasCover(state) || BoolData(state, "cover_done")) return Act(state, AfterCoverStep(state), Wait(0));
+        var confirmAll = Unique(observation, "xhs.cover_confirm", false);
+        if (confirmAll is null)
+        {
+            var trigger = Unique(observation, "xhs.cover_edit_trigger", true);
+            if (trigger is null) return WaitOr(state, "cover", 300, 10);
+            if (Number(state, "attempts") >= 6) return Human(state, "封面编辑弹窗未能打开，已停止");
+            state.Data["attempts"] = Number(state, "attempts") + 1;
+            return Act(state, "cover", new BrowserAction { Kind = ActionType.Click, Target = "xhs.cover_edit_trigger" });
+        }
+
+        state.Data["attempts"] = 0;
+        var coverIndex = IntData(state, "cover_asset_index");
+        if (coverIndex >= 0)
+        {
+            var items = SafeNodes(observation, "xhs.cover_item", true).ToList();
+            var byAttr = items.Where(item => item.Attributes.GetValueOrDefault("data-cover-index") == coverIndex.ToString()).ToList();
+            var candidate = byAttr.Count == 1 ? byAttr[0] : byAttr.Count == 0 ? items.ElementAtOrDefault(coverIndex) : null;
+            if (candidate is null) return Human(state, "封面候选缩略图数量不足或不唯一，无法定位目标图片");
+            if (!IsOptionSelected(candidate))
+            {
+                var pickAttempts = Number(state, "cover_pick_attempts");
+                if (pickAttempts >= 3) return Human(state, "点击封面候选后未进入选中状态");
+                state.Data["cover_pick_attempts"] = pickAttempts + 1;
+                return Act(state, "cover", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.cover_item", candidate) });
+            }
+        }
+        else
+        {
+            var coverPath = Text(state, "cover_asset_path");
+            if (coverPath.Length == 0 || !File.Exists(coverPath)) return Human(state, "缺少可读的视频封面图片路径");
+            if (Number(state, "cover_upload_attempts") >= 2) return Human(state, "封面上传后未确认就绪");
+            var uploadInput = observation.Elements.FirstOrDefault(e => e.Key == "xhs.cover_upload_input" && e.Safe && e.Enabled);
+            if (uploadInput is not null && Number(state, "cover_uploaded_once") == 0)
+            {
+                state.Data["cover_upload_attempts"] = Number(state, "cover_upload_attempts") + 1;
+                state.Data["cover_uploaded_once"] = 1;
+                var uploadTarget = uploadInput.Visible ? "xhs.cover_upload_input" : null;
+                if (uploadTarget is null) return Human(state, "封面上传控件不可见，需人工上传封面");
+                return Act(state, "cover", new BrowserAction { Kind = ActionType.UploadFiles, Target = uploadTarget, Paths = [coverPath], TimeoutMs = 120_000 });
+            }
+        }
+
+        var ratio = Text(state, "cover_crop_ratio");
+        if (ratio.Length > 0)
+        {
+            var ratioNodes = SafeNodes(observation, "xhs.cover_ratio_option", true)
+                .Where(node => (node.Attributes.GetValueOrDefault("data-cover-ratio") ?? node.Text?.Trim()) == ratio).ToArray();
+            if (ratioNodes.Length > 1) return Human(state, "封面比例选项不唯一");
+            if (ratioNodes.Length == 0) return WaitOr(state, "cover", 250, 10);
+            if (!IsOptionSelected(ratioNodes[0]))
+            {
+                var ratioAttempts = Number(state, "cover_ratio_attempts");
+                if (ratioAttempts >= 3) return Human(state, "封面比例选择后未生效");
+                state.Data["cover_ratio_attempts"] = ratioAttempts + 1;
+                return Act(state, "cover", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.cover_ratio_option", ratioNodes[0]) });
+            }
+        }
+
+        var confirm = Unique(observation, "xhs.cover_confirm", true);
+        if (confirm is null) return Human(state, "封面确认按钮当前不可用，已停止");
+        return Act(state, "cover_verify", new BrowserAction { Kind = ActionType.Click, Target = "xhs.cover_confirm", Committing = false });
+    }
+
+    private static AdapterDecision CoverVerifyStep(AdapterState state, Observation observation)
+    {
+        if (Unique(observation, "xhs.cover_confirm", false) is not null)
+        {
+            if (Number(state, "attempts") >= 3) return Human(state, "封面确认弹窗未关闭，无法确认封面设置结果");
+            state.Data["attempts"] = Number(state, "attempts") + 1;
+            var confirm = Unique(observation, "xhs.cover_confirm", true);
+            return confirm is null ? WaitOr(state, "cover_verify", 250, 10) : Act(state, "cover_verify", new BrowserAction { Kind = ActionType.Click, Target = "xhs.cover_confirm" });
+        }
+        if (!VerifyCoverReadback(state, observation)) return WaitOr(state, "cover_verify", 300, 15);
+        state.Data["cover_done"] = true;
+        state.Data["attempts"] = 0;
+        return Act(state, AfterCoverStep(state), Wait(0));
+    }
+
+    private static bool VerifyCoverReadback(AdapterState state, Observation observation)
+    {
+        var current = observation.Elements.FirstOrDefault(e => e.Key == "xhs.cover_current" && e.Safe);
+        if (current is null) return false;
+        var coverIndex = IntData(state, "cover_asset_index");
+        var indexAttr = current.Attributes.GetValueOrDefault("data-cover-index");
+        if (coverIndex >= 0 && !string.IsNullOrWhiteSpace(indexAttr) && indexAttr != coverIndex.ToString()) return false;
+        var ratio = Text(state, "cover_crop_ratio");
+        var ratioAttr = current.Attributes.GetValueOrDefault("data-cover-ratio");
+        if (ratio.Length > 0 && !string.IsNullOrWhiteSpace(ratioAttr) && ratioAttr != ratio) return false;
+        return true;
     }
 
     private static string AfterVisibilityStep(AdapterState state)

@@ -13,6 +13,7 @@ using Moko.Publishing;
 namespace Moko.Desktop.ViewModels;
 
 public sealed record VisibilityChoice(string Value, string Label);
+public sealed record CoverAssetChoice(Guid AssetId, string Label);
 
 public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposable
 {
@@ -140,6 +141,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [ObservableProperty] private bool _editorOriginalDeclaration;
     [ObservableProperty] private bool _editorAiContentDeclaration;
     [ObservableProperty] private string _editorRepostSource = "";
+    [ObservableProperty] private CoverAssetChoice? _selectedCoverAsset;
+    [ObservableProperty] private string _editorCoverRatio = "";
+    public ObservableCollection<CoverAssetChoice> CoverAssetChoices { get; } = [];
     private static readonly VisibilityChoice[] VisibilityChoicesList =
         [new("public", "公开（所有人可见）"), new("private", "仅自己可见"), new("friends", "好友可见")];
     public IReadOnlyList<VisibilityChoice> VisibilityChoices => VisibilityChoicesList;
@@ -173,6 +177,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public bool ShowScheduleField => CurrentCapability?.SupportsSchedule ?? false;
     public bool ShowVisibilityField => CurrentCapability?.SupportsVisibility ?? false;
     public bool ShowDeclarationFields => CurrentCapability?.SupportsDeclarations ?? false;
+    public bool ShowCoverField => CurrentCapability?.SupportsCover ?? false;
     public bool ShowCoverLabel => !IsTwitterDraft;
     public bool ShowXhsFullPreview => ShowFullPreview && !IsTwitterDraft;
     public bool ShowTwitterPreview => ShowFullPreview && IsTwitterDraft;
@@ -978,6 +983,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(ShowSaveToPlatformDraftButton));
         OnPropertyChanged(nameof(ShowVisibilityField));
         OnPropertyChanged(nameof(ShowDeclarationFields));
+        OnPropertyChanged(nameof(ShowCoverField));
         NotifyValidationProperties();
     }
 
@@ -1029,9 +1035,20 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         RefreshLiveValidation();
     }
 
+    partial void OnSelectedCoverAssetChanged(CoverAssetChoice? value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorCoverRatioChanged(string value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+
     private PlatformDraftOptions? CurrentEditorOptions()
     {
-        if (!ShowScheduleField && !ShowVisibilityField && !ShowDeclarationFields) return _draft?.Content.Options;
+        if (!ShowScheduleField && !ShowVisibilityField && !ShowDeclarationFields && !ShowCoverField) return _draft?.Content.Options;
         DateTimeOffset? when = null;
         if (EditorScheduleEnabled && PlatformScheduleTime.TryParseShanghai(EditorScheduleTimeText, out var parsed)) when = parsed;
         return new PlatformDraftOptions(
@@ -1040,7 +1057,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             Visibility: SelectedVisibility.Value,
             OriginalDeclaration: EditorOriginalDeclaration,
             AiContentDeclaration: EditorAiContentDeclaration,
-            RepostSource: string.IsNullOrWhiteSpace(EditorRepostSource) ? null : EditorRepostSource.Trim());
+            RepostSource: string.IsNullOrWhiteSpace(EditorRepostSource) ? null : EditorRepostSource.Trim(),
+            CoverAssetId: SelectedCoverAsset?.AssetId,
+            CoverCropRatio: string.IsNullOrWhiteSpace(EditorCoverRatio) ? null : EditorCoverRatio.Trim());
     }
     partial void OnBusyChanged(bool value)
     {
@@ -1224,6 +1243,12 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             EditorOriginalDeclaration = draft.Content.Options?.OriginalDeclaration ?? false;
             EditorAiContentDeclaration = draft.Content.Options?.AiContentDeclaration ?? false;
             EditorRepostSource = draft.Content.Options?.RepostSource ?? "";
+            CoverAssetChoices.Clear();
+            foreach (var asset in _store.GetAssets(draft.Content.AssetIds))
+                CoverAssetChoices.Add(new CoverAssetChoice(asset.Id, $"{Path.GetFileName(asset.OriginalName)}"));
+            var wantedCover = draft.Content.Options?.CoverAssetId;
+            SelectedCoverAsset = wantedCover is { } cid ? CoverAssetChoices.FirstOrDefault(c => c.AssetId == cid) : null;
+            EditorCoverRatio = draft.Content.Options?.CoverCropRatio ?? "";
             _loadingEditor = false;
             _editVersion++;
             _savedVersion = _editVersion;

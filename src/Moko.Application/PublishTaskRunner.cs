@@ -11,6 +11,16 @@ public sealed class PublishTaskRunner(
     IEffectExecutor executor,
     IReadOnlyDictionary<string, IPlatformAdapter> adapters) : IPublishTaskRunner
 {
+    private static void ApplyCoverConfig(JsonObject config, Moko.Domain.PlatformDraftOptions options, IReadOnlyList<Guid> assetIds, string? resolvedPath)
+    {
+        if (options.CoverAssetId is not { } coverId) return;
+        var assetArray = assetIds.ToArray();
+        var idx = Array.IndexOf(assetArray, coverId);
+        config["cover_asset_id"] = coverId.ToString();
+        if (idx >= 0) config["cover_asset_index"] = idx;
+        if (resolvedPath is not null) config["cover_asset_path"] = resolvedPath;
+    }
+
     public async Task<PublishTaskResult> SaveDraftToPlatformAsync(Guid draftId, long expectedRevision, CancellationToken cancellationToken)
     {
         var draft = store.GetDraft(draftId) ?? throw new InvalidOperationException("创作不存在");
@@ -18,7 +28,11 @@ public sealed class PublishTaskRunner(
         if (!adapters.TryGetValue(draft.PlatformId, out var adapter)) throw new InvalidOperationException($"不支持的平台：{draft.PlatformId}");
         var assets = store.GetAssets(draft.Content.AssetIds);
         var config = new JsonObject { ["platform_draft_mode"] = "save_only" };
-        if (draft.Content.Options is { } options) config["platform_options"] = JsonSerializer.SerializeToNode(options, MokoJson.Options);
+        if (draft.Content.Options is { } options)
+        {
+            config["platform_options"] = JsonSerializer.SerializeToNode(options, MokoJson.Options);
+            ApplyCoverConfig(config, options, draft.Content.AssetIds, store.GetAssets(options.CoverAssetId is { } cid ? [cid] : []).FirstOrDefault()?.Path);
+        }
         var publishDraft = new PublishDraft(
             draft.Id.ToString(), draft.PlatformId, draft.CreationRevision, draft.Revision,
             draft.Content.Title, draft.Content.Body, assets.Select(a => a.Path).ToArray(), draft.Content.Topics, config);
@@ -52,6 +66,7 @@ public sealed class PublishTaskRunner(
         if (confirmation.Snapshot.Options is { } snapshotOptions)
         {
             config["platform_options"] = JsonSerializer.SerializeToNode(snapshotOptions, MokoJson.Options);
+            ApplyCoverConfig(config, snapshotOptions, confirmation.Snapshot.AssetIds, store.GetAssets(snapshotOptions.CoverAssetId is { } cid ? [cid] : []).FirstOrDefault()?.Path);
         }
         var publishDraft = new PublishDraft(
             draft.Id.ToString(), draft.PlatformId, draft.CreationRevision, confirmation.DraftRevision,
