@@ -94,6 +94,18 @@
           <TextBlock Text="{Binding TopicsCountHint}" Classes="secondary" IsVisible="{Binding ShowTopicsCountHint}" />
           <TextBlock Text="{Binding TopicsHintText}" Classes="secondary" TextWrapping="Wrap" />
         </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowVisibilityField}">
+          <TextBlock Text="可见范围" Classes="h3" />
+          <ComboBox ItemsSource="{Binding VisibilityChoices}" SelectedItem="{Binding SelectedVisibility}" IsEnabled="{Binding IsEditorEditable}" HorizontalAlignment="Left" MinWidth="200">
+            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowDeclarationFields}">
+          <TextBlock Text="内容声明" Classes="h3" />
+          <CheckBox Content="原创声明" IsChecked="{Binding EditorOriginalDeclaration}" IsEnabled="{Binding IsEditorEditable}" />
+          <CheckBox Content="AI 生成内容声明" IsChecked="{Binding EditorAiContentDeclaration}" IsEnabled="{Binding IsEditorEditable}" />
+          <TextBox Text="{Binding EditorRepostSource}" Watermark="转载来源（选填；与原创声明互斥）" IsReadOnly="{Binding !IsEditorEditable}" />
+        </StackPanel>
         <StackPanel Spacing="8" IsVisible="{Binding ShowScheduleField}">
           <CheckBox Content="定时发布（平台侧定时）" IsChecked="{Binding EditorScheduleEnabled}" IsEnabled="{Binding IsEditorEditable}" />
           <TextBox x:Name="ScheduleTimeEditor" Text="{Binding EditorScheduleTimeText}" Watermark="yyyy-MM-dd HH:mm" IsReadOnly="{Binding !IsEditorEditable}" IsEnabled="{Binding EditorScheduleEnabled}" />

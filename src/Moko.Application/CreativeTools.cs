@@ -19,6 +19,10 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             ["topics"] = ArraySchema("结构化话题/标签，不带 #"),
             ["asset_ids"] = ArraySchema("用户已提供且允许用于作品的图片 ID"),
             ["schedule_time"] = StringSchema("定时发布时间（仅小红书支持，可选；北京时间 yyyy-MM-dd HH:mm，传空字符串取消定时）"),
+            ["visibility"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("public", "private", "friends"), ["description"] = "小红书可见范围（可选）：public 公开、private 仅自己可见、friends 好友可见" },
+            ["original_declaration"] = new JsonObject { ["type"] = "boolean", ["description"] = "小红书原创声明（可选）" },
+            ["ai_declaration"] = new JsonObject { ["type"] = "boolean", ["description"] = "小红书 AI 生成内容声明（可选）" },
+            ["repost_source"] = StringSchema("小红书转载来源说明（可选，与原创声明互斥；传空字符串清除）"),
         }, ["title", "body"])),
         new("upsert_platform_variant", "在当前作品中为指定目标平台生成或改写适配一个平台版本（如长文浓缩为 ≤280 加权字符推文、提炼 ≤20 字小红书标题）。省略的字段按源版本基础整理填入，绝不截断正文；若目标版本已存在则整体更新该版本且支持撤销，已发布/锁定版本拒绝修改。", ObjectSchema(new JsonObject
         {
@@ -43,6 +47,10 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             ["topics"] = ArraySchema("修改后的完整话题列表"),
             ["asset_ids"] = ArraySchema("修改后的完整图片 ID 顺序"),
             ["schedule_time"] = StringSchema("定时发布时间（仅小红书支持，可选；北京时间 yyyy-MM-dd HH:mm，传空字符串取消定时）"),
+            ["visibility"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("public", "private", "friends"), ["description"] = "小红书可见范围（可选）：public 公开、private 仅自己可见、friends 好友可见" },
+            ["original_declaration"] = new JsonObject { ["type"] = "boolean", ["description"] = "小红书原创声明（可选）" },
+            ["ai_declaration"] = new JsonObject { ["type"] = "boolean", ["description"] = "小红书 AI 生成内容声明（可选）" },
+            ["repost_source"] = StringSchema("小红书转载来源说明（可选，与原创声明互斥；传空字符串清除）"),
             ["change_summary"] = StringSchema("本次修改摘要"),
         }, ["expected_revision", "title", "body", "topics", "asset_ids"])),
         new("set_draft_assets", "调整指定平台版本的已授权图片及顺序，首图为封面。", ObjectSchema(new JsonObject
@@ -245,7 +253,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         var baseContent = new DraftContent(
             RequiredString(input, "title"), RequiredString(input, "body"),
             Strings(input, "topics"), Assets(input, allowedAssetIds),
-            ResolveScheduleOptions(input, null, platformSupportsSchedule: true)).Normalize();
+            ResolvePlatformOptions(input, null, supportsOptions: true)).Normalize();
         if (string.IsNullOrWhiteSpace(baseContent.Title) && string.IsNullOrWhiteSpace(baseContent.Body))
             throw new InvalidOperationException("标题和正文不能同时为空");
 
@@ -385,15 +393,40 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
     private bool SupportsSchedule(string platformId) =>
         platforms?.GetCapability(platformId).SupportsSchedule ?? platformId == PlatformIds.Xiaohongshu;
 
-    private static PlatformDraftOptions? ResolveScheduleOptions(JsonObject input, PlatformDraftOptions? existing, bool platformSupportsSchedule)
+    private bool SupportsPlatformOptions(string platformId) => SupportsSchedule(platformId);
+
+    private static PlatformDraftOptions? ResolvePlatformOptions(JsonObject input, PlatformDraftOptions? existing, bool supportsOptions)
     {
-        if (!platformSupportsSchedule) return existing;
-        if (!input.TryGetPropertyValue("schedule_time", out var node) || node is null) return existing;
-        var raw = node.GetValue<string>().Trim();
-        if (raw.Length == 0) return existing is null ? null : existing with { ScheduleEnabled = false, ScheduleTime = null };
-        if (!PlatformScheduleTime.TryParseShanghai(raw, out var when))
-            throw new InvalidOperationException("schedule_time 格式应为北京时间 yyyy-MM-dd HH:mm（如 2026-12-27 20:00）");
-        return new PlatformDraftOptions(ScheduleEnabled: true, ScheduleTime: when, NoteKind: existing?.NoteKind ?? "image_text");
+        if (!supportsOptions) return existing;
+        var result = existing ?? new PlatformDraftOptions();
+        if (input.TryGetPropertyValue("schedule_time", out var scheduleNode) && scheduleNode is not null)
+        {
+            var raw = scheduleNode.GetValue<string>().Trim();
+            if (raw.Length == 0) result = result with { ScheduleEnabled = false, ScheduleTime = null };
+            else
+            {
+                if (!PlatformScheduleTime.TryParseShanghai(raw, out var when))
+                    throw new InvalidOperationException("schedule_time 格式应为北京时间 yyyy-MM-dd HH:mm（如 2026-12-27 20:00）");
+                result = result with { ScheduleEnabled = true, ScheduleTime = when };
+            }
+        }
+        if (input.TryGetPropertyValue("visibility", out var visNode) && visNode is not null)
+        {
+            var vis = visNode.GetValue<string>().Trim().ToLowerInvariant();
+            if (vis.Length > 0 && vis is not ("public" or "private" or "friends"))
+                throw new InvalidOperationException("visibility 仅支持 public（公开）、private（仅自己可见）或 friends（好友可见）");
+            result = result with { Visibility = vis.Length == 0 ? null : vis };
+        }
+        if (input.TryGetPropertyValue("original_declaration", out var origNode) && origNode is not null)
+            result = result with { OriginalDeclaration = origNode.GetValue<bool>() };
+        if (input.TryGetPropertyValue("ai_declaration", out var aiNode) && aiNode is not null)
+            result = result with { AiContentDeclaration = aiNode.GetValue<bool>() };
+        if (input.TryGetPropertyValue("repost_source", out var repostNode) && repostNode is not null)
+        {
+            var repost = repostNode.GetValue<string>().Trim();
+            result = result with { RepostSource = repost.Length == 0 ? null : repost };
+        }
+        return result;
     }
 
     private static bool SameContent(DraftContent a, DraftContent b) =>
@@ -441,7 +474,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         var content = new DraftContent(
             RequiredString(input, "title"), RequiredString(input, "body"),
             Strings(input, "topics"), Assets(input, allowedAssetIds.Concat(target.Content.AssetIds).ToHashSet()),
-            ResolveScheduleOptions(input, target.Content.Options, SupportsSchedule(target.PlatformId)));
+            ResolvePlatformOptions(input, target.Content.Options, SupportsPlatformOptions(target.PlatformId)));
         var summary = input["change_summary"]?.GetValue<string>() ?? "AI 修改创作";
         var draft = creations.UpdateByAi(target.Id, Revision(input), content, summary);
         return JsonSerializer.Serialize(new

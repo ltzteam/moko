@@ -36,7 +36,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         MaxMediaBytes: 10L * 1024 * 1024,
         [".jpg", ".jpeg", ".png", ".webp"],
         MeasureXiaohongshuBodyLength)
-    { SupportsSchedule = true };
+    { SupportsSchedule = true, SupportsVisibility = true, SupportsDeclarations = true };
 
     private static int MeasureXiaohongshuBodyLength(string body, IReadOnlyList<string> tags)
     {
@@ -90,6 +90,18 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                     issues.Add(Issue("schedule_time_invalid", "定时发布时间需晚于当前时间至少 30 分钟，且不超过 7 天（北京时间）", "schedule_time"));
             }
         }
+        if (draft.Config["platform_options"] is JsonObject opts)
+        {
+            var visibility = (opts["visibility"] ?? opts["Visibility"])?.GetValue<string>()?.Trim().ToLowerInvariant();
+            if (!string.IsNullOrEmpty(visibility) && visibility is not ("public" or "private" or "friends"))
+                issues.Add(Issue("visibility_invalid", "可见范围仅支持 public（公开）、private（仅自己可见）或 friends（好友可见）", "visibility"));
+            var original = (opts["original_declaration"] ?? opts["OriginalDeclaration"])?.GetValue<bool>() == true;
+            var repost = (opts["repost_source"] ?? opts["RepostSource"])?.GetValue<string>()?.Trim() ?? "";
+            if (original && repost.Length > 0)
+                issues.Add(Issue("declaration_conflict", "原创声明与转载来源声明不能同时设置，请确认内容来源", "declarations"));
+            if (repost.Length > 100)
+                issues.Add(Issue("declaration_invalid", "转载来源说明不能超过 100 字", "declarations"));
+        }
         return issues;
     }
 
@@ -126,6 +138,16 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         {
             data["schedule_enabled"] = true;
             if (scheduleSetting.Value.Time is { } scheduledAt) data["schedule_display"] = PlatformScheduleTime.FormatShanghai(scheduledAt);
+        }
+        if (draft.Config["platform_options"] is JsonObject platformOptions)
+        {
+            var visibility = (platformOptions["visibility"] ?? platformOptions["Visibility"])?.GetValue<string>()?.Trim().ToLowerInvariant();
+            if (!string.IsNullOrWhiteSpace(visibility)) data["visibility"] = visibility;
+            if ((platformOptions["original_declaration"] ?? platformOptions["OriginalDeclaration"])?.GetValue<bool>() == true) data["original_declaration"] = true;
+            if ((platformOptions["ai_declaration"] ?? platformOptions["AIContentDeclaration"])?.GetValue<bool>() == true ||
+                (platformOptions["ai_content_declaration"] ?? platformOptions["AiContentDeclaration"])?.GetValue<bool>() == true) data["ai_declaration"] = true;
+            var repost = (platformOptions["repost_source"] ?? platformOptions["RepostSource"])?.GetValue<string>()?.Trim();
+            if (!string.IsNullOrWhiteSpace(repost)) data["repost_source"] = repost;
         }
         if (draft.Config["account_id"]?.GetValue<string>() is { } accountId)
         {
@@ -229,6 +251,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                     : Human(state, "话题候选已变化，停止选择");
             case "topic_verify": return TopicVerify(state, observation);
             case "topic_plain_verify": return TopicPlainVerify(state, observation);
+            case "visibility": return VisibilityStep(state, observation);
+            case "declarations": return DeclarationsStep(state, observation);
             case "schedule": return ScheduleSetup(state, observation);
             case "review": return Review(state, observation);
             case "confirm":
@@ -316,9 +340,9 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
     private static AdapterDecision? ResumeCompletedTopics(AdapterState state, Observation observation, JsonObject? resume, string existingBody)
     {
-        if (resume is null || Text(state, "resume_step") is not ("topic_start" or "topic_input" or "review")) return null;
+        if (resume is null || Text(state, "resume_step") is not ("topic_start" or "topic_input" or "review" or "visibility" or "declarations" or "schedule")) return null;
         var tagIndex = NodeNumber(resume, "tag_index");
-        if (tagIndex == 0 && Text(state, "resume_step") != "review") return null;
+        if (tagIndex == 0 && Text(state, "resume_step") is not ("review" or "visibility" or "declarations" or "schedule")) return null;
         var filledBody = resume["filled_body"]?.GetValue<string>() ?? "";
         if (!NormalizePrefix(filledBody).StartsWith(NormalizePrefix(Text(state, "body")), StringComparison.Ordinal) ||
             Normalize(existingBody) != Normalize(filledBody))
@@ -343,7 +367,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         state.Data["caret_scroll_count"] = 0;
         state.Data["end_click_count"] = 0;
         state.Data["end_key_count"] = 0;
-        return tagIndex >= (ulong)tags.Count ? Act(state, HasSchedule(state) ? "schedule" : "review", Wait(0)) : Act(state, "topic_start", Wait(0));
+        return tagIndex >= (ulong)tags.Count ? Act(state, NextOptionsStep(state), Wait(0)) : Act(state, "topic_start", Wait(0));
     }
 
     private static string? TopicNodeName(ElementSnapshot node)
@@ -451,7 +475,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     {
         if (Field(observation, "xhs.body") is { } field) state.Data["filled_body"] = field.Value ?? "";
         state.Data["topic_count"] = TopicNodes(observation).Count;
-        if (Number(state, "tag_index") >= (ulong)Strings(state, "tags").Count) return Act(state, HasSchedule(state) ? "schedule" : "review", Wait(0));
+        if (Number(state, "tag_index") >= (ulong)Strings(state, "tags").Count) return Act(state, NextOptionsStep(state), Wait(0));
         state.Data["enter_count"] = 0;
         state.Data["end_scroll_count"] = 0;
         state.Data["caret_scroll_count"] = 0;
@@ -615,7 +639,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         state.Data["attempts"] = 0;
         state.Data["filled_body"] = field.Value ?? "";
         return Number(state, "tag_index") >= (ulong)Strings(state, "tags").Count
-            ? Act(state, HasSchedule(state) ? "schedule" : "review", Wait(0))
+            ? Act(state, NextOptionsStep(state), Wait(0))
             : Act(state, "topic_start", Wait(0));
     }
 
@@ -636,6 +660,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         }
         else if (EnsureUnscheduledMode(state, observation) is { } scheduleGuard) return scheduleGuard;
 
+        if (EnsureVisibilityAndDeclarationsMatch(state, observation) is { } vdGuard) return vdGuard;
         var publish = Unique(observation, "xhs.publish", true);
         if (publish is null && Unique(observation, "xhs.publish_host", true) is { } host)
         {
@@ -669,6 +694,156 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         }
         if (publishText is not ("发布" or "立即发布")) return Human(state, "发布按钮身份不明确，停止提交");
         return CommitAfterOrderCheck(state, observation, "xhs.publish");
+    }
+
+    private static string NextOptionsStep(AdapterState state)
+    {
+        if (HasVisibility(state)) return "visibility";
+        if (HasDeclarations(state)) return "declarations";
+        if (HasSchedule(state)) return "schedule";
+        return "review";
+    }
+
+    private static string AfterVisibilityStep(AdapterState state)
+    {
+        if (HasDeclarations(state)) return "declarations";
+        return HasSchedule(state) ? "schedule" : "review";
+    }
+
+    private static bool HasVisibility(AdapterState state) => Text(state, "visibility").Length > 0;
+
+    private static bool HasDeclarations(AdapterState state) =>
+        BoolData(state, "original_declaration") || BoolData(state, "ai_declaration") || Text(state, "repost_source").Length > 0;
+
+    private static bool BoolData(AdapterState state, string key) => state.Data[key]?.GetValue<bool>() == true;
+
+    private static AdapterDecision VisibilityStep(AdapterState state, Observation observation)
+    {
+        var expected = Text(state, "visibility");
+        if (expected.Length == 0) return Act(state, AfterVisibilityStep(state), Wait(0));
+        var visibleOptions = SafeNodes(observation, "xhs.visibility_option", true).Where(node => MatchesVisibilityLabel(node.Text, expected)).ToArray();
+        var trigger = Unique(observation, "xhs.visibility_trigger", true);
+
+        if (visibleOptions.Length > 1) return Human(state, "目标可见范围选项不唯一");
+        if (visibleOptions.Length == 1)
+        {
+            if (IsOptionSelected(visibleOptions[0])) return Act(state, AfterVisibilityStep(state), Wait(0));
+            if (Number(state, "attempts") >= 8) return Human(state, "可见范围选择后回读仍不一致");
+            state.Data["attempts"] = Number(state, "attempts") + 1;
+            return Act(state, "visibility", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.visibility_option", visibleOptions[0]) });
+        }
+
+        // 弹层未展开或已收起：先看触发器摘要是否已符合预期
+        if (trigger is not null && MatchesVisibilityLabel(trigger.Text, expected))
+            return Act(state, AfterVisibilityStep(state), Wait(0));
+        if (trigger is not null)
+        {
+            if (Number(state, "attempts") >= 8) return Human(state, "无法打开或确认可见范围选择弹层");
+            state.Data["attempts"] = Number(state, "attempts") + 1;
+            return Act(state, "visibility", new BrowserAction { Kind = ActionType.Click, Target = "xhs.visibility_trigger" });
+        }
+        return Human(state, "页面未找到可见范围设置控件，已停止提交");
+    }
+
+    private static AdapterDecision DeclarationsStep(AdapterState state, Observation observation)
+    {
+        var nextStep = HasSchedule(state) ? "schedule" : "review";
+        if (BoolData(state, "original_declaration"))
+        {
+            var switches = SafeNodes(observation, "xhs.original_switch", true).ToArray();
+            var allSwitches = observation.Elements.Count(e => e.Key == "xhs.original_switch");
+            if (allSwitches != 1 || switches.Length != 1) return Human(state, "原创声明开关不可用或不唯一");
+            var isOn = ReadSwitchOn(switches[0]);
+            if (isOn is null) return Human(state, "原创声明开关状态无法确认");
+            if (!isOn.Value)
+            {
+                if (Number(state, "attempts") >= 5) return Human(state, "原创声明勾选后状态未生效");
+                state.Data["attempts"] = Number(state, "attempts") + 1;
+                return Act(state, "declarations", new BrowserAction { Kind = ActionType.Click, Target = "xhs.original_switch" });
+            }
+        }
+
+        if (BoolData(state, "ai_declaration"))
+        {
+            var candidates = SafeNodes(observation, "xhs.ai_declaration_option", true)
+                .Where(node => (node.Text ?? "").Contains("AI", StringComparison.OrdinalIgnoreCase) || (node.Text ?? "").Contains("人工智能", StringComparison.Ordinal)).ToArray();
+            if (candidates.Length > 1) return Human(state, "AI 生成内容声明选项不唯一");
+            if (candidates.Length == 0)
+            {
+                if (Number(state, "attempts") >= 6) return Human(state, "未找到 AI 生成内容声明选项");
+                state.Data["attempts"] = Number(state, "attempts") + 1;
+                var trigger = Unique(observation, "xhs.declaration_add_trigger", true);
+                if (trigger is not null) return Act(state, "declarations", new BrowserAction { Kind = ActionType.Click, Target = "xhs.declaration_add_trigger" });
+                return Act(state, "declarations", Wait(300));
+            }
+            var option = candidates[0];
+            if (!IsOptionSelected(option))
+            {
+                if (Number(state, "attempts") >= 6) return Human(state, "AI 生成内容声明勾选后未生效");
+                state.Data["attempts"] = Number(state, "attempts") + 1;
+                return Act(state, "declarations", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.ai_declaration_option", option) });
+            }
+        }
+
+        var repost = Text(state, "repost_source");
+        if (repost.Length > 0)
+        {
+            var input = Unique(observation, "xhs.repost_input", true);
+            if (input is null) return WaitOr(state, "declarations", 300, 10);
+            if (input.Value == repost) return Act(state, nextStep, Wait(0));
+            if (Number(state, "attempts") >= 5) return Human(state, "转载来源写入后回读不符");
+            state.Data["attempts"] = Number(state, "attempts") + 1;
+            return Act(state, "declarations", new BrowserAction { Kind = ActionType.PasteText, Target = "xhs.repost_input", Text = repost });
+        }
+
+        return Act(state, nextStep, Wait(0));
+    }
+
+    private static AdapterDecision? EnsureVisibilityAndDeclarationsMatch(AdapterState state, Observation observation)
+    {
+        if (HasVisibility(state))
+        {
+            var expected = Text(state, "visibility");
+            var matching = observation.Elements.Where(e => e.Key == "xhs.visibility_option" && e.Safe && MatchesVisibilityLabel(e.Text, expected)).ToArray();
+            var trigger = Unique(observation, "xhs.visibility_trigger", true);
+            var selectedMatch = matching.Length == 1 && IsOptionSelected(matching[0]);
+            var triggerMatch = trigger is not null && MatchesVisibilityLabel(trigger.Text, expected);
+            if (!selectedMatch && !triggerMatch) return Human(state, "提交前可见范围与目标不符");
+        }
+        if (BoolData(state, "original_declaration"))
+        {
+            var switches = observation.Elements.Where(e => e.Key == "xhs.original_switch").ToArray();
+            if (switches.Length != 1 || ReadSwitchOn(switches[0]) != true) return Human(state, "提交前原创声明未生效");
+        }
+        if (BoolData(state, "ai_declaration"))
+        {
+            var selectedCount = SafeNodes(observation, "xhs.ai_declaration_option", false)
+                .Count(node => ((node.Text ?? "").Contains("AI", StringComparison.OrdinalIgnoreCase) || (node.Text ?? "").Contains("人工智能", StringComparison.Ordinal)) && IsOptionSelected(node));
+            if (selectedCount != 1) return Human(state, "提交前 AI 生成内容声明未生效");
+        }
+        var repost = Text(state, "repost_source");
+        if (repost.Length > 0 && Unique(observation, "xhs.repost_input", false)?.Value != repost)
+            return Human(state, "提交前转载来源与目标不符");
+        return null;
+    }
+
+    private static bool IsOptionSelected(ElementSnapshot node)
+    {
+        if (node.Attributes.GetValueOrDefault("aria-checked") == "true") return true;
+        var cls = node.Attributes.GetValueOrDefault("class") ?? "";
+        return cls.Contains("selected", StringComparison.OrdinalIgnoreCase) || cls.Contains("checked", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool MatchesVisibilityLabel(string? text, string visibility)
+    {
+        var value = text ?? "";
+        return visibility switch
+        {
+            "public" => value.Contains("公开", StringComparison.Ordinal) && !value.Contains("不公开", StringComparison.Ordinal),
+            "private" => value.Contains("仅自己", StringComparison.Ordinal),
+            "friends" => value.Contains("好友可见", StringComparison.Ordinal),
+            _ => false,
+        };
     }
 
     private static bool HasSchedule(AdapterState state) => Text(state, "schedule_display").Length > 0;

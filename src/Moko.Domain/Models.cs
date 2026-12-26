@@ -152,7 +152,11 @@ public sealed record ChatMessage(
 public sealed record PlatformDraftOptions(
     bool ScheduleEnabled = false,
     DateTimeOffset? ScheduleTime = null,
-    string NoteKind = "image_text");
+    string NoteKind = "image_text",
+    string? Visibility = null,
+    bool OriginalDeclaration = false,
+    bool AiContentDeclaration = false,
+    string? RepostSource = null);
 
 public sealed record DraftContent(
     string Title,
@@ -167,7 +171,13 @@ public sealed record DraftContent(
         Title.Trim(),
         Body.Replace("\r\n", "\n", StringComparison.Ordinal).Trim(),
         Topics.Select(topic => topic.Trim().TrimStart('#')).Where(topic => topic.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-        AssetIds.Distinct().ToArray(), Options is null ? null : Options with { ScheduleTime = Options.ScheduleEnabled ? Options.ScheduleTime : null, NoteKind = string.IsNullOrWhiteSpace(Options.NoteKind) ? "image_text" : Options.NoteKind });
+        AssetIds.Distinct().ToArray(), Options is null ? null : Options with
+        {
+            ScheduleTime = Options.ScheduleEnabled ? Options.ScheduleTime : null,
+            NoteKind = string.IsNullOrWhiteSpace(Options.NoteKind) ? "image_text" : Options.NoteKind,
+            Visibility = string.IsNullOrWhiteSpace(Options.Visibility) ? null : Options.Visibility.Trim().ToLowerInvariant(),
+            RepostSource = string.IsNullOrWhiteSpace(Options.RepostSource) ? null : Options.RepostSource.Trim(),
+        });
 }
 
 public sealed record CreationDraft(

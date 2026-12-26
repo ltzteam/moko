@@ -75,6 +75,24 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             },
             new PlatformFeatureDefinition
             {
+                Id = "compose.visibility", DisplayName = "可见范围设置", Category = "compose",
+                Description = "设置并回读公开、仅自己可见或好友可见；未展开选项时可选控件数为 0 属正常。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
+                RequiredControlSelectorKeys = ["xhs.visibility_trigger"],
+                OptionalControlSelectorKeys = ["xhs.visibility_option"],
+                ReadbackSelectorKeys = ["xhs.visibility_trigger"],
+            },
+            new PlatformFeatureDefinition
+            {
+                Id = "compose.declaration", DisplayName = "内容声明（原创/AI/转载）", Category = "compose",
+                Description = "设置并回读原创声明、AI 生成内容声明与转载来源；弹层内控件未展开时不误报失效。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
+                RequiredControlSelectorKeys = ["xhs.original_switch"],
+                OptionalControlSelectorKeys = ["xhs.ai_declaration_option", "xhs.declaration_add_trigger", "xhs.repost_input"],
+                ReadbackSelectorKeys = ["xhs.original_switch"],
+            },
+            new PlatformFeatureDefinition
+            {
                 Id = "compose.schedule", DisplayName = "定时发布设置", Category = "compose",
                 Description = "读取定时开关与时间输入框；未开启定时时时间输入框未展开属于正常状态。",
                 EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],

@@ -12,6 +12,8 @@ using Moko.Publishing;
 
 namespace Moko.Desktop.ViewModels;
 
+public sealed record VisibilityChoice(string Value, string Label);
+
 public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposable
 {
     private readonly IMokoStore _store;
@@ -134,6 +136,13 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [ObservableProperty] private string _editorTopics = "";
     [ObservableProperty] private bool _editorScheduleEnabled;
     [ObservableProperty] private string _editorScheduleTimeText = "";
+    [ObservableProperty] private VisibilityChoice _selectedVisibility = VisibilityChoicesList[0];
+    [ObservableProperty] private bool _editorOriginalDeclaration;
+    [ObservableProperty] private bool _editorAiContentDeclaration;
+    [ObservableProperty] private string _editorRepostSource = "";
+    private static readonly VisibilityChoice[] VisibilityChoicesList =
+        [new("public", "公开（所有人可见）"), new("private", "仅自己可见"), new("friends", "好友可见")];
+    public IReadOnlyList<VisibilityChoice> VisibilityChoices => VisibilityChoicesList;
     [ObservableProperty] private string _pendingAttachmentText = "";
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private bool _readOnly;
@@ -162,6 +171,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public PlatformCapability? CurrentCapability => _draft is not null && _platforms.TryGet(_draft.PlatformId, out var adapter) ? adapter.Capability : null;
     public bool ShowTitleField => CurrentCapability?.SupportsTitle ?? true;
     public bool ShowScheduleField => CurrentCapability?.SupportsSchedule ?? false;
+    public bool ShowVisibilityField => CurrentCapability?.SupportsVisibility ?? false;
+    public bool ShowDeclarationFields => CurrentCapability?.SupportsDeclarations ?? false;
     public bool ShowCoverLabel => !IsTwitterDraft;
     public bool ShowXhsFullPreview => ShowFullPreview && !IsTwitterDraft;
     public bool ShowTwitterPreview => ShowFullPreview && IsTwitterDraft;
@@ -944,6 +955,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(AssetCoverHint));
         OnPropertyChanged(nameof(TopicsHintText));
         OnPropertyChanged(nameof(ShowScheduleField));
+        OnPropertyChanged(nameof(ShowVisibilityField));
+        OnPropertyChanged(nameof(ShowDeclarationFields));
         NotifyValidationProperties();
     }
 
@@ -974,14 +987,39 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         RefreshLiveValidation();
     }
 
+    partial void OnSelectedVisibilityChanged(VisibilityChoice value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorOriginalDeclarationChanged(bool value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorAiContentDeclarationChanged(bool value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorRepostSourceChanged(string value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+
     private PlatformDraftOptions? CurrentEditorOptions()
     {
-        if (EditorScheduleEnabled)
-        {
-            var when = PlatformScheduleTime.TryParseShanghai(EditorScheduleTimeText, out var parsed) ? parsed : (DateTimeOffset?)null;
-            return new PlatformDraftOptions(ScheduleEnabled: true, ScheduleTime: when);
-        }
-        return null;
+        if (!ShowScheduleField && !ShowVisibilityField && !ShowDeclarationFields) return _draft?.Content.Options;
+        DateTimeOffset? when = null;
+        if (EditorScheduleEnabled && PlatformScheduleTime.TryParseShanghai(EditorScheduleTimeText, out var parsed)) when = parsed;
+        return new PlatformDraftOptions(
+            ScheduleEnabled: EditorScheduleEnabled,
+            ScheduleTime: when,
+            Visibility: SelectedVisibility.Value,
+            OriginalDeclaration: EditorOriginalDeclaration,
+            AiContentDeclaration: EditorAiContentDeclaration,
+            RepostSource: string.IsNullOrWhiteSpace(EditorRepostSource) ? null : EditorRepostSource.Trim());
     }
     partial void OnBusyChanged(bool value)
     {
@@ -1160,6 +1198,10 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             EditorTopics = string.Join("，", draft.Content.Topics);
             EditorScheduleEnabled = draft.Content.Options?.ScheduleEnabled ?? false;
             EditorScheduleTimeText = draft.Content.Options?.ScheduleTime is { } scheduleAt ? PlatformScheduleTime.FormatShanghai(scheduleAt) : "";
+            SelectedVisibility = VisibilityChoicesList.FirstOrDefault(c => c.Value == (draft.Content.Options?.Visibility ?? "public")) ?? VisibilityChoicesList[0];
+            EditorOriginalDeclaration = draft.Content.Options?.OriginalDeclaration ?? false;
+            EditorAiContentDeclaration = draft.Content.Options?.AiContentDeclaration ?? false;
+            EditorRepostSource = draft.Content.Options?.RepostSource ?? "";
             _loadingEditor = false;
             _editVersion++;
             _savedVersion = _editVersion;

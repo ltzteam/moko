@@ -208,7 +208,11 @@
                 <div class="content-settings" aria-hidden="true">
                   <div class="settings-header"><span>内容设置</span><span class="settings-collapse">收起 ⌃</span></div>
                   <div class="setting-row"><span class="setting-name">加入合集</span><span class="setting-desc">汇集系列视频，有利于连续性观看</span><span class="setting-action">选择合集</span></div>
-                  <div class="setting-row"><span class="setting-name">原创声明</span><span class="setting-toggle"></span></div>
+                  <div class="setting-row original-declaration" id="originalSetting"><span class="setting-name">原创声明</span><button id="originalSwitch" class="d-switch" role="switch" type="button" aria-checked="false"></button></div>
+                  <div class="setting-row visibility-row"><span class="setting-name">可见范围</span><button type="button" id="visibilityTrigger" class="visibility-trigger" style="margin-left:auto;background:none;border:1px solid #ddd;border-radius:4px;padding:3px 8px">公开</button></div>
+                  <div id="visibilityOptions" class="visibility-options" style="padding:4px 0 8px;display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="visibility-option" data-visibility="public">公开 · 所有人可见</button><button type="button" class="visibility-option" data-visibility="private">仅自己可见</button><button type="button" class="visibility-option" data-visibility="friends">好友可见</button></div>
+                  <div class="setting-row"><button type="button" id="aiDeclOption" class="ai-declaration-option" role="checkbox" aria-checked="false" style="background:none;border:1px solid #ddd;border-radius:4px;padding:3px 8px">AI 生成内容声明</button><button type="button" class="declaration-add-trigger" style="margin-left:8px;background:none;border:0;color:#888">添加内容类型声明</button></div>
+                  <div class="setting-row"><span class="setting-name">转载来源</span><div class="repost-source-input" style="margin-left:auto"><input type="text" placeholder="转载时填写来源" style="padding:4px 8px;border:1px solid #ddd;border-radius:4px" /></div></div>
                   <div class="setting-row"><span class="setting-name">添加内容类型声明</span><span class="setting-plus">＋</span></div>
                   <div class="setting-row"><span class="setting-name">添加组件</span><span class="setting-plus">＋</span></div>
                   <div class="setting-row"><span class="setting-name">添加地点</span></div>
@@ -277,6 +281,39 @@
         applyScheduleState(!scheduleOn);
       });
       applyScheduleState(scheduleOn);
+
+      let visibility = 'public';
+      let originalOn = false;
+      let aiOn = false;
+      const visibilityLabels = { public: '公开', private: '仅自己可见', friends: '好友可见' };
+      const originalSwitch = $('originalSwitch');
+      const aiDeclOption = $('aiDeclOption');
+      const visibilityTrigger = $('visibilityTrigger');
+      const visibilityOptionButtons = Array.from(document.querySelectorAll('.visibility-option'));
+
+      function syncVisibilityUi() {
+        visibilityTrigger.textContent = visibilityLabels[visibility];
+        visibilityOptionButtons.forEach(btn => {
+          const selected = btn.getAttribute('data-visibility') === visibility;
+          btn.setAttribute('aria-checked', selected ? 'true' : 'false');
+          btn.className = selected ? 'visibility-option selected' : 'visibility-option';
+        });
+      }
+      visibilityOptionButtons.forEach(btn => btn.addEventListener('click', () => {
+        visibility = btn.getAttribute('data-visibility');
+        syncVisibilityUi();
+      }));
+      originalSwitch.addEventListener('click', () => {
+        originalOn = !originalOn;
+        originalSwitch.className = originalOn ? 'd-switch checked' : 'd-switch';
+        originalSwitch.setAttribute('aria-checked', originalOn ? 'true' : 'false');
+      });
+      aiDeclOption.addEventListener('click', () => {
+        aiOn = !aiOn;
+        aiDeclOption.className = aiOn ? 'ai-declaration-option checked' : 'ai-declaration-option';
+        aiDeclOption.setAttribute('aria-checked', aiOn ? 'true' : 'false');
+      });
+      syncVisibilityUi();
       const topicContainer = $('creator-editor-topic-container');
       const topicHost = topicContainer.parentElement;
       const appendSurface = $('appendSurface');

@@ -20,6 +20,8 @@ public sealed record PlatformCapability(
     Func<string, IReadOnlyList<string>, int> MeasureBodyLength)
 {
     public bool SupportsSchedule { get; init; }
+    public bool SupportsVisibility { get; init; }
+    public bool SupportsDeclarations { get; init; }
 
     public static PlatformCapability DefaultFor(PlatformDescriptor descriptor) => new(
         descriptor.Id,
