@@ -9,7 +9,7 @@ NATIVE_HOST_PROJECT := apps/native-host/Moko.NativeHost.csproj
 EXTENSION_DIR := apps/extension
 FIXTURE_PORT ?= 8765
 
-.PHONY: help setup dev run doctor native-host test extension-test check fmt fmt-check build release fixture clean
+.PHONY: help setup dev run doctor native-host test extension-test verify-extension check fmt fmt-check build release fixture clean
 
 help: ## Show available commands
 	@printf '%s\n' \
@@ -43,7 +43,10 @@ test: ## Run all automated tests
 extension-test: ## Verify extension read-only constraints
 	$(NPM) test --prefix $(EXTENSION_DIR)
 
-check: fmt-check build test ## Run the complete verification suite
+verify-extension: ## Verify MV3 background imports and packaged script files
+	node scripts/verify-extension-package.mjs
+
+check: fmt-check build verify-extension test ## Run the complete verification suite
 
 fmt: ## Format .NET sources
 	$(DOTNET) format $(SOLUTION)

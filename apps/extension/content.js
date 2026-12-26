@@ -92,7 +92,7 @@ function composedClosest(element, selector) {
   return null;
 }
 
-function snapshot(element, index, query) {
+function snapshot(element, index, query, includeHit = false) {
   const bounds = element.getBoundingClientRect();
   const style = window.getComputedStyle(element);
   const role = roleOf(element);
@@ -131,6 +131,7 @@ function snapshot(element, index, query) {
     multiple: element.matches('input[type="file"]') ? element.multiple : null,
     safe: element.isConnected && (!query?.exclude || !composedClosest(element, query.exclude)),
     attributes,
+    ...(includeHit ? { hit: readOnlyCenterHit(element, bounds) } : {}),
   };
 }
 
@@ -152,9 +153,18 @@ function rawQueryElements(selectors) {
   });
 }
 
-function queryElements(selectors) {
+function queryElements(selectors, includeHit = false) {
   return rawQueryElements(selectors)
-    .map(({ element, query }, index) => snapshot(element, index, query));
+    .map(({ element, query }, index) => snapshot(element, index, query, includeHit));
+}
+
+// 只读命中判定：不移动鼠标、不修改 DOM，仅检查候选中心点的 elementFromPoint 包含关系。
+function readOnlyCenterHit(element, bounds) {
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  if (bounds.width <= 0 || bounds.height <= 0) return false;
+  const hit = deepElementFromPoint(x, y);
+  return hit ? composedContains(element, hit) : false;
 }
 
 function composedContains(parent, child) {
@@ -216,7 +226,7 @@ function isVisibleDialog(element) {
 function observe(requestId, query) {
   const effectiveQuery = query || { selectors: [], storage_keys: [] };
   const elements = effectiveQuery.selectors?.length
-    ? queryElements(effectiveQuery.selectors)
+    ? queryElements(effectiveQuery.selectors, effectiveQuery.include_hit === true)
     : Array.from(document.querySelectorAll(OBSERVED_ELEMENTS)).map((element, index) => snapshot(element, index));
   const isComposerDialog = (dialog) =>
     typeof dialog.querySelector === 'function' &&

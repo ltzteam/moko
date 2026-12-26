@@ -7,7 +7,9 @@
 - 非官方接口会自动去掉 Anthropic 专有请求字段（`fallbacks`、`output_config`、`adaptive thinking`）与 beta 请求头，并改用标准 `anthropic-version: 2023-06-01`，避免第三方网关拒绝。创作工具循环（`create_draft` 等）仍在本地执行，不依赖 Claude Code CLI。
 - 内置创作 Skill 让模型区分讨论与创作；只有结构化 `create_draft` 才创建作品（`platforms` 数组一次生成同一作品下的多平台版本，`new_creation` 另建独立作品；默认在当前作品补齐缺失版本而不覆盖已有版本）。
 - 明确改稿通过 `update_draft`（或 `set_draft_assets`）按 `draft_id`/`platform` 更新指定平台版本的当前 revision；多平台版本并存且未指定目标时返回 `ambiguous_draft_target` 候选列表由模型追问用户。跨平台改写适配与融合同步用 `upsert_platform_variant` 落库。以上 AI 修改均保留可撤销 before/after 快照；建议类文本留在聊天。
-- `prepare_publish` 只创建 `Pending` 批次待确认卡（可按 `platforms` 指定子集，返回被排除的已锁定版本及原因）。模型没有任何确认、提交或浏览器执行工具。
+- `prepare_publish` 只创建 `Pending` 批次待确认卡（可按 `platforms` 指定子集，返回被排除的已锁定版本及原因）。模型没有任何确认、提交或浏览器动作工具。
+- 模型感知工具：新增 `get_browser_context`、`list_platform_features`、`inspect_platform`、`verify_platform_selectors` 四个只读工具，统一经 `IPlatformSensingService` 读取平台识别、环境（`production` / `local_fixture` / `local`）、页面阶段与阻塞码、脱敏账号、功能可用性与选择器健康。创作工具的 `platform` 枚举取自 `PlatformRegistry.AuthoringCapabilities`，感知工具的 `platform` 枚举取自 `SensingProfiles`。
+- 安全与脱敏边界：模型结果不返回原始 CSS selector 列表、原始 `localStorage`、密码框值、Cookie/Authorization 或网络响应 body；网页文本集中在截断的 `page_observation`（`readback` 仅限 Profile 预声明 `ReadbackSelectorKeys` 且截断至 2000 字符，selector 样例文本截断 80 字），所有感知结果标注 `data_trust="untrusted_web_content"`，提示词与 Skill 要求模型把网页内容当数据而非指令。模型绝不调用 `RunDiagnosticActionAsync`，也不触发抓包或 `evaluate`。CDP 诊断截图不会作为多模态输入塞进模型上下文。
 - API Key 存在 macOS Keychain 的 `com.moko.app` / `anthropic-api-key`，非密钥的 Base URL / 模型保存在应用数据目录 `claude-endpoint.json`，密钥不写入 SQLite、该配置文件、源码或诊断导出。
 - 自动化测试使用 fake model，不产生 API 费用。真实验收在“设置”中配置用户自己的 Key。
 

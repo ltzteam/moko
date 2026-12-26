@@ -1,0 +1,88 @@
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Moko.Publishing.Xiaohongshu;
+
+public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlatformSelectorSource
+{
+    private static readonly Lazy<string> ManifestFixtureStatus = new(() =>
+    {
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Moko.Publishing.Xiaohongshu.manifest.json");
+        if (stream is null) return "synthetic_live_capture_pending";
+        var node = JsonNode.Parse(stream);
+        return node?["fixture_status"]?.GetValue<string>() ?? "synthetic_live_capture_pending";
+    });
+
+    public IReadOnlyList<SelectorQuery> Selectors => SelectorSet.Value;
+
+    public PlatformSensingProfile SensingProfile { get; } = new()
+    {
+        PlatformId = "xiaohongshu",
+        DisplayName = "小红书图文",
+        IsAuthoring = true,
+        IsFixturePlatform = false,
+        EntryUrl = EditorUrl,
+        FixtureStatus = ManifestFixtureStatus.Value,
+        Hostnames = ["creator.xiaohongshu.com", "www.xiaohongshu.com"],
+        PathPatterns = [],
+        FixtureRoutes =
+        [
+            new FixtureRouteRule { Hostnames = ["localhost", "127.0.0.1"], PathPrefix = "/fixtures/xiaohongshu-creator" },
+        ],
+        BlockRules =
+        [
+            new BlockRule { Code = "login_required", Message = "当前页面需要登录后才能继续，请先登录小红书创作平台。", UrlIncludes = ["/login"] },
+            new BlockRule { Code = "risk_redirect", Message = "页面疑似跳转至风控/异常页，请人工检查页面状态。", UrlIncludes = ["/404", "risk_redirect", "err_code"] },
+            new BlockRule { Code = "captcha_or_challenge", Message = "页面出现验证码或安全验证，需要人工完成验证。", CheckObservationChallenge = true },
+        ],
+        PageStates =
+        [
+            new PageStateRule { Id = "published", Label = "发布成功", Priority = 90, RequiredSelectorKeys = ["xhs.success"] },
+            new PageStateRule { Id = "published", Label = "发布成功", Priority = 89, PageStateFlag = "published" },
+            new PageStateRule { Id = "published", Label = "发布成功", Priority = 88, PageStateFlag = "submission_succeeded" },
+            new PageStateRule { Id = "compose_editor", Label = "图文发布编辑器", Priority = 50, UrlIncludes = "/publish" },
+            new PageStateRule { Id = "compose_editor", Label = "图文发布编辑器", Priority = 45, RequiredSelectorKeys = ["xhs.title", "xhs.body"] },
+        ],
+        EditorReadySelectorKeys = ["xhs.title", "xhs.body"],
+        Features =
+        [
+            new PlatformFeatureDefinition
+            {
+                Id = "account.read", DisplayName = "账号身份读取", Category = "account",
+                Description = "读取当前页面可识别的登录账号标识与名称。",
+            },
+            new PlatformFeatureDefinition
+            {
+                Id = "compose.post", DisplayName = "图文编辑与发布", Category = "compose",
+                Description = "在图文编辑器填写标题与正文并准备发布；最终发布仍需人工确认。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
+                RequiredControlSelectorKeys = ["xhs.title", "xhs.body"],
+                OptionalControlSelectorKeys = ["xhs.creator_tab"],
+                ReadbackSelectorKeys = ["xhs.title", "xhs.body"],
+                FinalSubmitSelectorKeys = ["xhs.publish", "xhs.publish_host"],
+            },
+            new PlatformFeatureDefinition
+            {
+                Id = "media.upload", DisplayName = "图片上传与预览", Category = "media",
+                Description = "上传图片并回读预览数量与上传状态。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
+                RequiredControlSelectorKeys = ["xhs.file"],
+                OptionalControlSelectorKeys = ["xhs.upload_surface", "xhs.append_upload"],
+                ReadbackSelectorKeys = ["xhs.preview", "xhs.upload_loading", "xhs.upload_error"],
+            },
+            new PlatformFeatureDefinition
+            {
+                Id = "topics.suggest", DisplayName = "话题候选与回读", Category = "topics",
+                Description = "在正文中输入话题触发候选；候选弹窗仅在输入话题时出现，当前候选数为 0 不代表功能失效。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
+                RequiredControlSelectorKeys = ["xhs.body"],
+                OptionalControlSelectorKeys = ["xhs.topic_candidate"],
+                ReadbackSelectorKeys = ["xhs.body", "xhs.topic_node"],
+            },
+        ],
+        ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host"],
+        ProtectedCommitSelectors = [],
+        AccountStorageKeys = ["USER_INFO_FOR_BIZ", "USER_INFO", "snsWebPublishCurrentUser"],
+    };
+}

@@ -8,16 +8,17 @@
 - 一份 Creation（作品）对应 1..N 个 PlatformDraft 平台版本（同一作品每平台一个版本，如小红书与 Twitter）；一个 CreativeSession 可围绕作品继续对话、补齐平台版本或另建新作品（Creation），补齐版本不会另建独立会话。
 - 本地 SQLite、素材、版本和审计证据；无云账号和旧数据迁移。
 - 一个 Chrome 默认 Profile 和各平台当前登录的一个账号，即时多平台批次发布：批次内子任务逻辑批量、物理严格串行；发布任务共享同一浏览器互斥门。
-- 浏览器扩展只读，Native Messaging 传输观察，macOS 执行输入；禁止 CDP、DOM 写入、验证码绕过和提交后盲重试。
+- 正式发布路径固定只读扩展 + Native Messaging + macOS 可信输入（`standard`），禁止 CDP、DOM 写入、验证码绕过和提交后盲重试。诊断模式仅在用户显式开启会话级 CDP 开关（默认关闭、不持久化）后对指定 `tab_id` 临时使用 `chrome.debugger`；新增 `debugger` 权限但不加 `scripting` 或 `<all_urls>`。
 
 ## 已实现模块
 
 1. **创作与持久化**：CreativeSession、Creation、PlatformDraft、DraftRevision、Asset、PublishConfirmation、PublishTask；自动保存、revision 冲突、AI 撤销和快照复制。
-2. **Claude Agent**：流式 Messages API、内置创作 Skill、`create_draft` / `get_current_draft` / `update_draft` / `set_draft_assets` / `prepare_publish`。模型没有提交工具。
+2. **Claude Agent**：流式 Messages API、内置创作 Skill、`create_draft` / `get_current_draft` / `update_draft` / `set_draft_assets` / `prepare_publish`，以及 4 个只读平台感知工具。模型没有提交工具或浏览器动作工具。
 3. **Avalonia 工作台**：历史、普通聊天、原地双栏、编辑/预览、封面效果、图片排序、设置、发布记录和诊断。
 4. **统一 PublishNode**：对话内联与手动核对层共用同一个批次状态；一个批次对应同一作品下选中的 1..N 个平台版本确认单（单平台发布也走 N=1 批次）。确认前需通过平台内容校验（发布默认使用当前 Chrome 已登录账号，不再强制前置单独核对账号步骤），一次确认后原子锁定确认快照并按 `batch_ordinal` 顺序串行执行，支持运行中取消剩余任务、部分失败隔离与失败项汇总重试；提交结果不确定（CommitAttempted）的版本重试前必须经用户显式确认已在平台核对。
 5. **发布运行时**：纯适配器、全局串行 Runner、fresh observation、hit-test、Native Messaging、macOS 输入、小红书完整状态机和 Twitter（X）图文/纯文字状态机。
-6. **自动化测试**：Agent、SQLite、发布确认、Runner、小红书离线观察、Native frames、Avalonia ViewModel 与 Headless UI。
+6. **平台感知与诊断底座**：L0 通用浏览器原语信封与命名原语（`IBrowserPrimitiveTransport`）、L1 `IPlatformSensingProvider` / `IPlatformSelectorSource` / `IPlatformSensingService`（唯一判定接缝，`PlatformRegistry` 启动校验 selector 键单一来源），L2 模型 4 个只读工具与诊断页「平台感知与扩展体检」「原子原语实验室」。诊断动作在服务端强制 CDP 开关、真实 URL 确认与保护提交目标拦截；`evaluate` 另需「允许开发者 JS」与单次确认 token。
+7. **自动化测试**：Agent、SQLite、发布确认、Runner、小红书离线观察、Native frames、Avalonia ViewModel 与 Headless UI。
 
 ## Architectural invariants
 

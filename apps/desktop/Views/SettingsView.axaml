@@ -76,7 +76,7 @@
                 </StackPanel>
               </StackPanel>
             </StackPanel>
-            <TextBlock Text="复用当前 Chrome 默认 Profile。扩展只读观察页面，应用通过 macOS 输入执行发布；不使用 CDP 或 DOM 写入。" Classes="secondary" TextWrapping="Wrap" />
+            <TextBlock Text="复用当前 Chrome 默认 Profile。正式发布只读观察并使用 macOS 可信输入；可选 CDP 诊断需用户在诊断页显式开启。" Classes="secondary" TextWrapping="Wrap" />
             <WrapPanel>
               <Button Content="一键安装 / 修复浏览器组件" Classes="primary" Command="{Binding SetupBrowserCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,8" />
               <Button Content="重新检查连接" Command="{Binding RefreshCommand}" Margin="0,0,0,8" />
@@ -85,6 +85,13 @@
               <TextBlock Text="{Binding BrowserFeedback}" Classes="status-text" FontSize="12" TextWrapping="Wrap" />
             </Border>
             <TextBlock Text="{Binding BrowserStatus}" Classes="secondary" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ExtensionInfoText}" Classes="caption" TextWrapping="Wrap" />
+            <Border Classes="status" Padding="10,8" IsVisible="{Binding IsCdpSessionEnabled}">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding CdpSessionBanner}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Button Content="断开全部调试器" Classes="small" HorizontalAlignment="Left" Command="{Binding DisconnectAllDebuggersCommand}" />
+              </StackPanel>
+            </Border>
             <TextBlock Text="安装或修复前会明确询问，并正常重启 Chrome；现有标签页和登录状态会继续保留。" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
         </Border>

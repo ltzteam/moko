@@ -3,8 +3,12 @@
   "name": "Moko Observer",
   "version": "0.1.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs0//+0IHneiLvUe6BVVaxa/sKsudOkdAxEOfDFOESVnrM8a14JBomQ/ZmHY6bcuGQrwT2N4tubO0FQTad3Rx3JPh5/WkAlDI8vTmJHcXfapezb2T96xhN+adspXOXX4EOa450+5uivfA9wcAAQSWsX+42DBheCxLuFeC7Rs8V/TKZe/EN/V3rTujoVX07DV9F1pPx6HtvHReSXDmf/4efDBLZGx0OEyaZ9kQYsOHl14dPbVV6L1G5IVSTYo8Y3l8NWBNZUUGYeXmoja7p37OHURoPDQ89XSMhIsoByWEwMNsdvbpwrJDmNZfj4icQo2icUqYLItZetukv/azgLrh/QIDAQAB",
-  "description": "Strictly read-only page observation for Moko desktop automation.",
-  "permissions": ["nativeMessaging", "tabs"],
+  "description": "Read-only page observation for publishing; optional user-enabled CDP diagnostics on selected tabs.",
+  "permissions": [
+    "nativeMessaging",
+    "tabs",
+    "debugger"
+  ],
   "background": {
     "service_worker": "background.js"
   },
@@ -18,7 +22,9 @@
         "https://x.com/*",
         "https://twitter.com/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ]

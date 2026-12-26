@@ -21,7 +21,15 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
     private readonly SerialRunner _runner;
     private readonly IEffectExecutor _executor;
     private readonly IUserInteractions _interactions;
+    private readonly Moko.Application.IPlatformSensingService? _sensing;
+    private readonly Moko.Publishing.IBrowserPrimitiveTransport? _primitives;
+    private readonly Moko.Application.DiagnosticEvidenceStore _evidenceStore;
+    private readonly System.Threading.SemaphoreSlim? _browserGate;
+    private readonly PlatformRegistry? _platforms;
+    private readonly Action<string>? _revealInFolder;
     private CancellationTokenSource? _cancellation;
+    private CancellationTokenSource? _senseCts;
+    private readonly DiagnosticSessionState _cdpSession;
 
     private static readonly IReadOnlyList<DiagnosticScenario> XhsScenarios =
     [
@@ -53,14 +61,34 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
         new("length-error", "内容超长错误", "页面出现超长错误提示时禁止提交"),
     ];
 
-    public DiagnosticsViewModel(SerialRunner runner, IEffectExecutor executor, IUserInteractions interactions)
+    public DiagnosticsViewModel(
+        SerialRunner runner,
+        IEffectExecutor executor,
+        IUserInteractions interactions,
+        Moko.Application.IPlatformSensingService? sensing = null,
+        Moko.Publishing.IBrowserPrimitiveTransport? primitives = null,
+        Moko.Application.DiagnosticEvidenceStore? evidenceStore = null,
+        System.Threading.SemaphoreSlim? browserGate = null,
+        PlatformRegistry? platforms = null,
+        Action<string>? revealInFolder = null,
+        DiagnosticSessionState? cdpSession = null)
     {
         _runner = runner;
         _executor = executor;
         _interactions = interactions;
+        _sensing = sensing;
+        _primitives = primitives;
+        _evidenceStore = evidenceStore ?? new Moko.Application.DiagnosticEvidenceStore();
+        _browserGate = browserGate;
+        _platforms = platforms;
+        _revealInFolder = revealInFolder;
+        _cdpSession = cdpSession ?? new DiagnosticSessionState();
         _selectedFlow = Flows[0];
         _scenarios = XhsScenarios;
         _selectedScenario = XhsScenarios[0];
+        _selectedExpectedPlatform = ExpectedPlatformOptions[0];
+        _selectedSelectorFilter = SelectorFilterOptions[0];
+        InitializeLabState();
     }
 
     public IReadOnlyList<DiagnosticFlow> Flows { get; } =
@@ -202,7 +230,11 @@ public sealed partial class DiagnosticsViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void Cancel() => _cancellation?.Cancel();
+    private void Cancel()
+    {
+        _cancellation?.Cancel();
+        _senseCts?.Cancel();
+    }
 
     private void BeginRun(string message)
     {

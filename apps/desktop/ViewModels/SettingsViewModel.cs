@@ -17,6 +17,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private readonly IObservationTransport _transport;
     private readonly IUserInteractions _interactions;
     private readonly IBrowserSetupRunner _browserSetup;
+    private readonly DiagnosticSessionState? _cdpSession;
     private static readonly SolidColorBrush SuccessBrush = new(Color.Parse("#2E7D4F"));
     private static readonly SolidColorBrush WarningBrush = new(Color.Parse("#C4841D"));
     private static readonly SolidColorBrush ErrorBrush = new(Color.Parse("#C0392B"));
@@ -38,7 +39,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     public SettingsViewModel(IApiKeyStore secrets, IObservationTransport transport, IUserInteractions interactions,
         IBrowserSetupRunner? browserSetup = null, string appearanceMode = "System", Action<string>? applyAppearance = null,
-        IClaudeEndpointStore? endpointStore = null, Func<string, string?>? environment = null)
+        IClaudeEndpointStore? endpointStore = null, Func<string, string?>? environment = null,
+        DiagnosticSessionState? cdpSession = null)
     {
         _secrets = secrets;
         _endpointStore = endpointStore ?? new InMemoryEndpointStore();
@@ -46,6 +48,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _transport = transport;
         _interactions = interactions;
         _browserSetup = browserSetup ?? new BrowserSetupRunner();
+        _cdpSession = cdpSession;
+        _isCdpSessionEnabled = _cdpSession?.IsCdpEnabled ?? false;
+        _cdpSessionBanner = _isCdpSessionEnabled ? "CDP 诊断已开启 · 断开全部调试器" : "";
+        if (_cdpSession is not null) _cdpSession.CdpEnabledChanged += OnCdpSessionChanged;
         _applyAppearance = applyAppearance;
         _selectedAppearance = AppearanceOptions.FirstOrDefault(o => o.Key == appearanceMode) ?? AppearanceOptions[0];
         var resolved = ClaudeEndpointOptions.Resolve(_endpointStore.Load(), _environment);
@@ -85,6 +91,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _model = ClaudeEndpointOptions.DefaultModel;
     [ObservableProperty] private string _modelStatus = "正在检查 Claude 配置…";
     [ObservableProperty] private string _browserStatus = "正在检查浏览器组件…";
+    [ObservableProperty] private string _extensionInfoText = "";
+    [ObservableProperty] private bool _isCdpSessionEnabled;
+    [ObservableProperty] private string _cdpSessionBanner = "";
     [ObservableProperty] private bool _busy;
 
     [ObservableProperty] private string _modelStatusKind = "neutral";
@@ -212,6 +221,16 @@ public sealed partial class SettingsViewModel : ViewModelBase
                     _ => "warning",
                 };
             BrowserStatusKind = kind;
+            IsCdpSessionEnabled = _cdpSession?.IsCdpEnabled ?? false;
+            CdpSessionBanner = IsCdpSessionEnabled ? "CDP 诊断已开启 · 断开全部调试器" : "";
+            if (connected && _transport is IBrowserPrimitiveTransport)
+            {
+                _ = RefreshExtensionInfoAsync();
+            }
+            else
+            {
+                ExtensionInfoText = "";
+            }
             BrowserStatus = connected
                 ? "浏览器扩展已连接。发布会复用当前 Chrome Profile。"
                 : diagnostics switch
@@ -227,6 +246,64 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             BrowserStatus = "检查浏览器组件失败：" + error.Message;
             BrowserStatusKind = "error";
+        }
+    }
+
+    private void OnCdpSessionChanged(bool enabled)
+    {
+        IsCdpSessionEnabled = enabled;
+        CdpSessionBanner = enabled ? "CDP 诊断已开启 · 断开全部调试器" : "";
+    }
+
+    [RelayCommand]
+    private async Task DisconnectAllDebuggersAsync()
+    {
+        _cdpSession?.SetCdpEnabled(false);
+        IsCdpSessionEnabled = false;
+        CdpSessionBanner = "";
+        try
+        {
+            if (_transport is IDiagnosticSessionTransport sessionTransport)
+            {
+                await sessionTransport.CloseDiagnosticSessionAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            BrowserFeedbackKind = "success";
+            BrowserFeedback = "已关闭 CDP 诊断并发送断开全部调试器命令。";
+        }
+        catch (Exception error)
+        {
+            BrowserFeedbackKind = "error";
+            BrowserFeedback = "断开调试器失败：" + error.Message;
+        }
+    }
+
+    public async Task RefreshExtensionInfoAsync()
+    {
+        if (_transport is not IBrowserPrimitiveTransport primitiveTransport || !_transport.IsConnected)
+        {
+            ExtensionInfoText = "";
+            return;
+        }
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var info = await primitiveTransport.GetExtensionInfoAsync(cts.Token);
+            if (info is null)
+            {
+                ExtensionInfoText = "未获取到扩展版本信息。";
+                return;
+            }
+            var primitives = string.Join("、", info.SupportedPrimitives);
+            ExtensionInfoText = $"扩展版本 {info.ExtensionVersion}（协议 v{info.ProtocolVersion}）· 支持原语：{primitives}" +
+                (info.CdpAvailable ? " · 支持 CDP 诊断" : " · 当前未启用 CDP 诊断（若刚更新扩展，请到 chrome://extensions 重载）");
+        }
+        catch (BrowserPrimitiveException error) when (error.Code == "extension_outdated")
+        {
+            ExtensionInfoText = "扩展版本过旧，不支持新的原语协议。请到 chrome://extensions 重载 Moko Observer 扩展。";
+        }
+        catch (Exception)
+        {
+            ExtensionInfoText = "扩展已连接，但未返回版本详情；若刚更新扩展请到 chrome://extensions 重载。";
         }
     }
 
@@ -341,7 +418,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             BrowserStatus = "组件已配置，Chrome 正在启动，等待扩展连接…";
             BrowserStatusKind = "warning";
             BrowserFeedbackKind = "success";
-            BrowserFeedback = BrowserStatus;
+            BrowserFeedback = BrowserStatus + " 若刚更新扩展版本（新增 debugger 权限或 cdp-tools.js / cdp-network.js 模块），请到 chrome://extensions 对「Moko Observer」点击重载（或重新加载更新后的解压目录），否则扩展仍按旧权限运行。";
         }
         catch (Exception error)
         {

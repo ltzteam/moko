@@ -42,9 +42,8 @@ public partial class App : Avalonia.Application
             var endpointStore = new ClaudeEndpointStore();
             var model = new KeychainClaudeChatModel(secrets, new HttpClient(), endpointStore);
             var platforms = PlatformCatalog.Shared;
-            var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load(), platforms);
 
-            IObservationTransport transport;
+            IBrowserPrimitiveTransport transport;
             try
             {
                 _bridge = NativeBridge.Listen(Environment.GetEnvironmentVariable("MOKO_NATIVE_SOCKET"));
@@ -56,7 +55,13 @@ public partial class App : Avalonia.Application
             }
             var input = new MacInputController();
             var executor = new BrowserExecutor(transport, input);
-            var runner = new SerialRunner();
+            var sharedBrowserGate = new SemaphoreSlim(1, 1);
+            var cdpSession = new DiagnosticSessionState();
+            var evidenceStore = new DiagnosticEvidenceStore();
+            var primitiveCoordinator = new BrowserPrimitiveCoordinator(transport, executor, cdpSession);
+            var sensingService = new PlatformSensingService(platforms, primitiveCoordinator, sharedBrowserGate, cdpSession, evidenceStore: evidenceStore);
+            var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load(), platforms, sensingService);
+            var runner = new SerialRunner(gate: sharedBrowserGate);
             var taskRunner = new PublishTaskRunner(store, runner, executor, platforms.Adapters);
             _publish = new PublishService(store, taskRunner);
 
@@ -69,8 +74,8 @@ public partial class App : Avalonia.Application
                 {
                     UiPreferences.SaveThemeMode(mode);
                     RequestedThemeVariant = UiPreferences.ResolveVariant(mode);
-                }, endpointStore: endpointStore, environment: Environment.GetEnvironmentVariable),
-                new DiagnosticsViewModel(runner, executor, interactions));
+                }, endpointStore: endpointStore, environment: Environment.GetEnvironmentVariable, cdpSession: cdpSession),
+                new DiagnosticsViewModel(runner, executor, interactions, sensingService, primitiveCoordinator, evidenceStore, sharedBrowserGate, platforms, revealInFolder: null, cdpSession: cdpSession));
             window.DataContext = _main;
             desktop.MainWindow = window;
             window.Closing += async (_, args) =>
@@ -87,7 +92,17 @@ public partial class App : Avalonia.Application
                     window.Close();
                 }
             };
-            desktop.Exit += (_, _) => Shutdown();
+            desktop.Exit += (_, _) =>
+            {
+                try
+                {
+                    cdpSession.SetCdpEnabled(false);
+                    var closeTask = (primitiveCoordinator as IDiagnosticSessionTransport)?.CloseDiagnosticSessionAsync(new CancellationTokenSource(TimeSpan.FromSeconds(3)).Token);
+                    closeTask?.GetAwaiter().GetResult();
+                }
+                catch { }
+                Shutdown();
+            };
         }
         base.OnFrameworkInitializationCompleted();
     }
@@ -101,9 +116,13 @@ public partial class App : Avalonia.Application
     }
 }
 
-internal sealed class DisconnectedTransport : IObservationTransport
+internal sealed class DisconnectedTransport : IBrowserPrimitiveTransport
 {
     public bool IsConnected => false;
     public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken) => throw new ExecutorException("浏览器扩展未连接");
     public Task<bool> VerifyTargetAsync(ObservationQuery query, string target, double x, double y, CancellationToken cancellationToken) => throw new ExecutorException("浏览器扩展未连接");
+    public Task<BrowserPrimitiveResult> InvokePrimitiveAsync(BrowserPrimitiveCommand command, CancellationToken cancellationToken = default) =>
+        Task.FromResult(BrowserPrimitiveResult.Failure(command.Primitive, "extension_disconnected", "浏览器扩展未连接", command.TabId));
+    public Task<ExtensionInfo?> GetExtensionInfoAsync(CancellationToken cancellationToken) =>
+        throw new BrowserPrimitiveException(new BrowserPrimitiveError { Code = "extension_disconnected", Message = "浏览器扩展未连接" });
 }

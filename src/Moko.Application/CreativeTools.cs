@@ -5,13 +5,13 @@ using Moko.Publishing;
 
 namespace Moko.Application;
 
-public sealed class CreativeTools(IMokoStore store, CreationService creations, Guid sessionId, IReadOnlySet<Guid> allowedAssetIds, PlatformRegistry? platforms = null)
+public sealed class CreativeTools(IMokoStore store, CreationService creations, Guid sessionId, IReadOnlySet<Guid> allowedAssetIds, PlatformRegistry? platforms = null, IPlatformSensingService? sensing = null)
 {
-    public static IReadOnlyList<ModelToolDefinition> Definitions { get; } =
+    private static List<ModelToolDefinition> BuildAuthoringDefinitions(PlatformRegistry? registry) =>
     [
         new("create_draft", "当用户明确要求形成可编辑的小红书或 Twitter 创作时创建作品或平台版本。普通讨论不要调用。用户要求多平台或两个平台版本时用 platforms 一次创建多个版本；默认在当前作品补齐缺失平台版本而不覆盖已有版本；用户明确要求另写一篇作品时传 new_creation=true。", ObjectSchema(new JsonObject
         {
-            ["platform"] = PlatformSchema("单平台目标，默认 xiaohongshu；与 platforms 二选一"),
+            ["platform"] = PlatformSchema("单平台目标，默认 xiaohongshu；与 platforms 二选一", registry),
             ["platforms"] = PlatformArraySchema("一次创建/补齐多个平台版本，如 [\"xiaohongshu\",\"twitter\"]"),
             ["new_creation"] = new JsonObject { ["type"] = "boolean", ["description"] = "true 时新建独立作品（新 Creation），不复用会话当前作品；默认 false" },
             ["title"] = StringSchema("笔记标题；Twitter 帖子可留空"),
@@ -21,7 +21,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         }, ["title", "body"])),
         new("upsert_platform_variant", "在当前作品中为指定目标平台生成或改写适配一个平台版本（如长文浓缩为 ≤280 加权字符推文、提炼 ≤20 字小红书标题）。省略的字段按源版本基础整理填入，绝不截断正文；若目标版本已存在则整体更新该版本且支持撤销，已发布/锁定版本拒绝修改。", ObjectSchema(new JsonObject
         {
-            ["target_platform"] = PlatformSchema("要生成或改写适配的目标平台版本"),
+            ["target_platform"] = PlatformSchema("要生成或改写适配的目标平台版本", registry),
             ["source_draft_id"] = StringSchema("作为参考源的平台版本 draft_id（可选，默认当前作品主稿）"),
             ["title"] = StringSchema("改写后的完整标题（可选，省略则沿用基础整理标题）"),
             ["body"] = StringSchema("改写后的完整正文（可选，省略则沿用源正文不截断）"),
@@ -35,7 +35,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         new("update_draft", "按用户明确修改要求直接更新指定平台版本。当前作品有多个平台版本时必须传 draft_id 或 platform 指明修改对象；必须携带最新 revision。", ObjectSchema(new JsonObject
         {
             ["draft_id"] = StringSchema("目标版本草稿 ID（与 platform 二选一）"),
-            ["platform"] = PlatformSchema("目标版本所属平台（与 draft_id 二选一）"),
+            ["platform"] = PlatformSchema("目标版本所属平台（与 draft_id 二选一）", registry),
             ["expected_revision"] = new JsonObject { ["type"] = "integer" },
             ["title"] = StringSchema("修改后的完整标题"),
             ["body"] = StringSchema("修改后的完整正文"),
@@ -46,27 +46,80 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         new("set_draft_assets", "调整指定平台版本的已授权图片及顺序，首图为封面。", ObjectSchema(new JsonObject
         {
             ["draft_id"] = StringSchema("目标版本草稿 ID（可选）"),
-            ["platform"] = PlatformSchema("目标版本平台（可选）"),
+            ["platform"] = PlatformSchema("目标版本平台（可选）", registry),
             ["expected_revision"] = new JsonObject { ["type"] = "integer" },
             ["asset_ids"] = ArraySchema("完整图片 ID 顺序"),
         }, ["expected_revision", "asset_ids"])),
         new("prepare_publish", "用户明确要求发布时创建多平台批次发布核对卡（也可只针对指定平台子集）。此工具只准备确认，不会也不能提交发布。", ObjectSchema(new JsonObject
         {
-            ["platforms"] = PlatformArraySchema("要纳入核对卡的平台版本列表（可选，缺省为当前作品全部平台版本）"),
+            ["platforms"] = PlatformArraySchema("要纳入核对卡的平台版本列表（可选，缺省为当前作品全部平台版本）", registry),
             ["draft_id"] = StringSchema("仅准备某一个平台版本时传草稿 ID（可选）"),
-            ["platform"] = PlatformSchema("仅准备某一个平台版本时传平台（可选）"),
+            ["platform"] = PlatformSchema("仅准备某一个平台版本时传平台（可选）", registry),
             ["expected_revision"] = new JsonObject { ["type"] = "integer", ["description"] = "单稿准备时的预期 revision（批次准备时可带主稿 revision）" },
         }, [])),
     ];
 
-    private static JsonObject PlatformSchema(string description) => new() { ["type"] = "string", ["enum"] = new JsonArray("xiaohongshu", "twitter"), ["description"] = description };
-    private static JsonObject PlatformArraySchema(string description) => new() { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("xiaohongshu", "twitter") }, ["description"] = description };
 
-    public Task<string> ExecuteAsync(ModelToolCall call, CancellationToken cancellationToken)
+    public static IReadOnlyList<ModelToolDefinition> Definitions { get; } = BuildAuthoringDefinitions(null);
+
+    private IReadOnlyList<ModelToolDefinition>? _toolDefinitions;
+    public IReadOnlyList<ModelToolDefinition> ToolDefinitions => _toolDefinitions ??= BuildAuthoringDefinitions(platforms)
+        .Concat(BuildSensingDefinitions(platforms))
+        .ToArray();
+
+    private static List<ModelToolDefinition> BuildSensingDefinitions(PlatformRegistry? registry)
+    {
+        var sensingPlatforms = (registry?.SensingProfiles.Select(p => p.PlatformId) ?? ["xiaohongshu", "twitter"]).ToArray();
+        var platformEnum = new JsonArray(sensingPlatforms.Select(id => (JsonNode)id).ToArray());
+        return
+        [
+            new("get_browser_context", "只读查看当前 Chrome 标签页的真实平台、环境（线上/本地 fixture）、页面阶段、登录账号与功能可用性摘要。绝不改变页面。",
+                ObjectSchema(new JsonObject { ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID；不传则读取当前活动标签页" } }, [])),
+            new("list_platform_features", "只读列出平台声明支持的功能、内容约束与适用场景（本地声明数据，不读取浏览器）。platform 可选，不传返回全部已感知描述平台。",
+                ObjectSchema(new JsonObject { ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "平台 ID（可选）：" + string.Join("、", sensingPlatforms) } }, [])),
+            new("inspect_platform", "只读探测指定平台功能当前是否可用、受阻原因与控件就绪状态。不会点击、填写、跳转或绕过 prepare_publish 人工确认。",
+                ObjectSchema(new JsonObject
+                {
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID" },
+                    ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "期望平台（可选，用于核对不一致）" },
+                    ["feature_ids"] = ArraySchema("可选：限定探测的功能 ID 列表，不传探测该平台全部声明功能"),
+                    ["fresh"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选，true 强制重新读取而不使用 1.5s 微缓存" },
+                }, [])),
+            new("verify_platform_selectors", "只读对指定平台运行一次批量选择器体检，区分选择器失效、当前路由不适用与环境阻塞。",
+                ObjectSchema(new JsonObject
+                {
+                    ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "要体检的平台 ID（必填）" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID" },
+                    ["fresh"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选，true 强制重新读取" },
+                }, ["platform"])),
+        ];
+    }
+
+    private static JsonObject PlatformSchema(string description, PlatformRegistry? registry = null) =>
+        new() { ["type"] = "string", ["enum"] = new JsonArray(AuthoringPlatformIds(registry).Select(id => (JsonNode)id).ToArray()), ["description"] = description };
+    private static JsonObject PlatformArraySchema(string description, PlatformRegistry? registry = null) =>
+        new() { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(AuthoringPlatformIds(registry).Select(id => (JsonNode)id).ToArray()) }, ["description"] = description };
+
+    private static string[] AuthoringPlatformIds(PlatformRegistry? registry) =>
+        registry?.AuthoringCapabilities.Select(c => c.Id).ToArray() ?? ["xiaohongshu", "twitter"];
+
+    public async Task<string> ExecuteAsync(ModelToolCall call, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
+            switch (call.Name)
+            {
+                case "get_browser_context":
+                    return await GetBrowserContextAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "list_platform_features":
+                    return await ListPlatformFeaturesAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "inspect_platform":
+                    return await InspectPlatformAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "verify_platform_selectors":
+                    return await VerifyPlatformSelectorsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+            }
+
             var result = call.Name switch
             {
                 "create_draft" => Create(call.Arguments),
@@ -77,21 +130,96 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                 "prepare_publish" => Prepare(call.Arguments),
                 _ => Error("unknown_tool", "工具不存在"),
             };
-            return Task.FromResult(result);
+            return result;
         }
         catch (DraftLockedException)
         {
-            return Task.FromResult(Error("draft_locked", "目标平台版本正在发布、需要核对或已经提交，不能直接覆盖。"));
+            return Error("draft_locked", "目标平台版本正在发布、需要核对或已经提交，不能直接覆盖。");
         }
         catch (RevisionConflictException error)
         {
-            return Task.FromResult(Error("revision_conflict", $"草稿已更新到 revision {error.ActualRevision}，请调用 get_current_draft 后重试"));
+            return Error("revision_conflict", $"草稿已更新到 revision {error.ActualRevision}，请调用 get_current_draft 后重试");
+        }
+        catch (BrowserPrimitiveException error)
+        {
+            return SensingErrorJson(error.Code, error.Message, true);
+        }
+        catch (TimeoutException error)
+        {
+            return SensingErrorJson("observation_timeout", error.Message, true);
+        }
+        catch (ExecutorException error)
+        {
+            return SensingErrorJson("extension_disconnected", error.Message, true);
         }
         catch (Exception error) when (error is InvalidOperationException or JsonException or FormatException)
         {
-            return Task.FromResult(Error("tool_rejected", error.Message));
+            return Error("tool_rejected", error.Message);
         }
     }
+
+    private async Task<string> GetBrowserContextAsync(JsonObject input, CancellationToken ct)
+    {
+        var service = RequireSensing();
+        var result = await service.GetContextAsync(new BrowserContextRequest { TabId = ReadTabId(input) }, ct).ConfigureAwait(false);
+        return MokoJson.Serialize(result);
+    }
+
+    private async Task<string> ListPlatformFeaturesAsync(JsonObject input, CancellationToken ct)
+    {
+        var service = RequireSensing();
+        var platform = input["platform"]?.GetValue<string>();
+        if (platform is { Length: > 0 } && platforms is not null && platforms.TryGetSensingProfile(platform) is null)
+            throw new InvalidOperationException($"未注册的感知平台：{platform}");
+        var result = await service.ListPlatformFeaturesAsync(new PlatformFeaturesRequest { PlatformId = platform }, ct).ConfigureAwait(false);
+        return MokoJson.Serialize(result);
+    }
+
+    private async Task<string> InspectPlatformAsync(JsonObject input, CancellationToken ct)
+    {
+        var service = RequireSensing();
+        var expected = input["platform"]?.GetValue<string>();
+        if (expected is { Length: > 0 } && platforms is not null && platforms.TryGetSensingProfile(expected) is null)
+            throw new InvalidOperationException($"未注册的感知平台：{expected}");
+        var featureIds = input["feature_ids"] is JsonArray arr
+            ? arr.Select(n => n?.GetValue<string>()).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).ToArray()
+            : null;
+        var fresh = input["fresh"]?.GetValue<bool>() ?? false;
+        var result = await service.InspectPlatformAsync(new InspectPlatformRequest
+        {
+            TabId = ReadTabId(input),
+            ExpectedPlatformId = expected,
+            FeatureIds = featureIds,
+            CheckSelectors = true,
+            Fresh = fresh,
+        }, ct).ConfigureAwait(false);
+        return MokoJson.Serialize(result);
+    }
+
+    private async Task<string> VerifyPlatformSelectorsAsync(JsonObject input, CancellationToken ct)
+    {
+        var service = RequireSensing();
+        var platform = input["platform"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(platform)) throw new InvalidOperationException("verify_platform_selectors 必须提供 platform");
+        if (platforms is not null && platforms.TryGetSensingProfile(platform) is null)
+            throw new InvalidOperationException($"未注册的感知平台：{platform}");
+        var fresh = input["fresh"]?.GetValue<bool>() ?? false;
+        var result = await service.VerifySelectorsAsync(new VerifySelectorsRequest { TabId = ReadTabId(input), PlatformId = platform, Fresh = fresh }, ct).ConfigureAwait(false);
+        return MokoJson.Serialize(result);
+    }
+
+    private IPlatformSensingService RequireSensing() => sensing ?? throw new BrowserPrimitiveException(new BrowserPrimitiveError { Code = "extension_disconnected", Message = "平台感知服务未连接或浏览器扩展未连接" });
+
+    private static ulong? ReadTabId(JsonObject input)
+    {
+        if (input["tab_id"] is not { } node) return null;
+        if (node is JsonValue v && v.TryGetValue<ulong>(out var id)) return id;
+        if (ulong.TryParse(node.ToJsonString().Trim('"'), out var parsed)) return parsed;
+        throw new InvalidOperationException("tab_id 必须是非负整数");
+    }
+
+    private static string SensingErrorJson(string code, string message, bool retryable) =>
+        MokoJson.Serialize(new { ok = false, error = new { code, message, retryable } });
 
     private string Create(JsonObject input)
     {
