@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Moko.Application;
+using Moko.Application.DevProbe;
 using Moko.Desktop.Services;
 using Moko.Desktop.ViewModels;
 using Moko.Domain;
@@ -18,6 +19,9 @@ public partial class App : Avalonia.Application
     private PublishService? _publish;
     private CreativeWorkspaceViewModel? _workspace;
     private MainViewModel? _main;
+#if DEBUG
+    private DevProbeServer? _devProbeServer;
+#endif
     private bool _allowClose;
     private bool _checkingClose;
 
@@ -64,6 +68,14 @@ public partial class App : Avalonia.Application
             var runner = new SerialRunner(gate: sharedBrowserGate);
             var taskRunner = new PublishTaskRunner(store, runner, executor, platforms.Adapters);
             _publish = new PublishService(store, taskRunner);
+#if DEBUG
+            if (!string.Equals(Environment.GetEnvironmentVariable("MOKO_DEV_PROBE"), "0", StringComparison.Ordinal))
+            {
+                var probeService = new DevProbeService(platforms, primitiveCoordinator, sharedBrowserGate, cdpSession, sensingService);
+                _devProbeServer = new DevProbeServer(DevProbeProtocol.DefaultSocketPath(), probeService.HandleAsync);
+                _ = _devProbeServer.StartAsync();
+            }
+#endif
 
             var interactions = new AvaloniaUserInteractions(window);
             _workspace = new CreativeWorkspaceViewModel(store, creations, assets, agent, _publish, interactions, platforms: platforms, initialSidebarWidth: UiPreferences.LoadSidebarWidth(), saveSidebarWidth: w => UiPreferences.SaveSidebarWidth(w));
@@ -109,6 +121,10 @@ public partial class App : Avalonia.Application
 
     private void Shutdown()
     {
+#if DEBUG
+        try { _devProbeServer?.DisposeAsync().AsTask().GetAwaiter().GetResult(); } catch { }
+        _devProbeServer = null;
+#endif
         _main?.Dispose();
         _workspace?.Dispose();
         _publish?.CancelActiveRuns();

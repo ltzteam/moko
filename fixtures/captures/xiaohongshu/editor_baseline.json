@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "platform": "xiaohongshu",
+  "scenario": "editor_baseline",
+  "note": "由现有 synthetic-editor.json 整理的基础编辑器态回放样本，用于离线回归平台识别/页面阶段/功能可用性/Adapter 冒烟。",
+  "expected": {
+    "platform_id": "xiaohongshu",
+    "page_state": "compose_editor",
+    "features": {
+      "account.read": "ready",
+      "compose.post": "ready",
+      "media.upload": "ready",
+      "topics.suggest": "ready"
+    },
+    "adapter_smoke": true
+  },
+  "observation": {
+    "url": "https://creator.xiaohongshu.com/publish/publish?source=official&target=image",
+    "title": "小红书创作服务平台",
+    "captured_at": "2026-12-19T00:00:00Z",
+    "tab_id": 7,
+    "elements": [
+      {
+        "key": "xhs.title",
+        "role": "textbox",
+        "text": "标题",
+        "value": "",
+        "bounds": {
+          "x": 100.0,
+          "y": 100.0,
+          "width": 400.0,
+          "height": 40.0
+        },
+        "visible": true,
+        "enabled": true
+      },
+      {
+        "key": "xhs.body",
+        "role": "textbox",
+        "text": "正文",
+        "value": "",
+        "bounds": {
+          "x": 100.0,
+          "y": 180.0,
+          "width": 400.0,
+          "height": 160.0
+        },
+        "visible": true,
+        "enabled": true
+      },
+      {
+        "key": "xhs.file",
+        "role": "file",
+        "text": "上传图片",
+        "value": "",
+        "attributes": {
+          "accept": "image/*",
+          "multiple": "true"
+        },
+        "multiple": true,
+        "bounds": {
+          "x": 100.0,
+          "y": 380.0,
+          "width": 100.0,
+          "height": 100.0
+        },
+        "visible": true,
+        "enabled": true
+      },
+      {
+        "key": "xhs.publish",
+        "role": "button",
+        "text": "发布",
+        "value": "",
+        "attributes": {
+          "type": "button",
+          "class": "ce-btn bg-red",
+          "aria-busy": "false",
+          "aria-disabled": "false"
+        },
+        "bounds": {
+          "x": 100.0,
+          "y": 520.0,
+          "width": 100.0,
+          "height": 40.0
+        },
+        "visible": true,
+        "enabled": true
+      }
+    ],
+    "storage": {
+      "USER_INFO_FOR_BIZ": "{\"userId\":\"user-1\",\"redId\":\"red-1\"}",
+      "USER_INFO": "",
+      "snsWebPublishCurrentUser": ""
+    },
+    "page_state": {},
+    "viewport": {
+      "width": 800.0,
+      "height": 600.0
+    },
+    "window": {
+      "screen_x": 0.0,
+      "screen_y": 0.0,
+      "outer_width": 800.0,
+      "outer_height": 600.0,
+      "inner_width": 800.0,
+      "inner_height": 500.0,
+      "device_pixel_ratio": 2.0
+    }
+  }
+}

@@ -9,7 +9,7 @@ NATIVE_HOST_PROJECT := apps/native-host/Moko.NativeHost.csproj
 EXTENSION_DIR := apps/extension
 FIXTURE_PORT ?= 8765
 
-.PHONY: help setup dev run doctor native-host test extension-test verify-extension check fmt fmt-check build release fixture clean
+.PHONY: help setup dev run doctor native-host test extension-test verify-extension check fmt fmt-check build release fixture probe clean
 
 help: ## Show available commands
 	@printf '%s\n' \
@@ -20,6 +20,7 @@ help: ## Show available commands
 		'make build       Build the complete solution' \
 		'make release     Build an unsigned macOS .app bundle' \
 		'make fixture     Serve the local Chrome fixture on port 8765' \
+		'make probe       Run dev-time platform probe CLI with ARGS="..."' \
 		'make clean       Remove .NET and packaging outputs'
 
 setup: native-host ## Restore dependencies and prepare development
@@ -63,6 +64,9 @@ release: ## Package Moko.app with native host and extension
 fixture: ## Serve the local browser fixture; set FIXTURE_PORT to override
 	@printf '%s\n' "Open http://localhost:$(FIXTURE_PORT)/fixtures/local-editor.html"
 	$(PYTHON) -m http.server $(FIXTURE_PORT) --directory $(CURDIR)
+
+probe: ## Run the dev-time platform probe CLI (e.g. make probe ARGS="tabs" or ARGS="replay fixtures/captures")
+	$(DOTNET) run --project tools/Moko.Probe/Moko.Probe.csproj -- $(ARGS)
 
 clean: ## Remove generated build outputs only
 	$(DOTNET) clean $(SOLUTION)
