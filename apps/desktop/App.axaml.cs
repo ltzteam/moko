@@ -42,9 +42,8 @@ public partial class App : Avalonia.Application
             var endpointStore = new ClaudeEndpointStore();
             var model = new KeychainClaudeChatModel(secrets, new HttpClient(), endpointStore);
             var platforms = PlatformCatalog.Shared;
-            var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load(), platforms);
 
-            IObservationTransport transport;
+            IBrowserPrimitiveTransport transport;
             try
             {
                 _bridge = NativeBridge.Listen(Environment.GetEnvironmentVariable("MOKO_NATIVE_SOCKET"));
@@ -56,7 +55,12 @@ public partial class App : Avalonia.Application
             }
             var input = new MacInputController();
             var executor = new BrowserExecutor(transport, input);
-            var runner = new SerialRunner();
+            var sharedBrowserGate = new SemaphoreSlim(1, 1);
+            var cdpSession = new DiagnosticSessionState();
+            var primitiveCoordinator = new BrowserPrimitiveCoordinator(transport, executor, cdpSession);
+            var sensingService = new PlatformSensingService(platforms, primitiveCoordinator, sharedBrowserGate, cdpSession);
+            var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load(), platforms, sensingService);
+            var runner = new SerialRunner(gate: sharedBrowserGate);
             var taskRunner = new PublishTaskRunner(store, runner, executor, platforms.Adapters);
             _publish = new PublishService(store, taskRunner);
 
@@ -101,9 +105,13 @@ public partial class App : Avalonia.Application
     }
 }
 
-internal sealed class DisconnectedTransport : IObservationTransport
+internal sealed class DisconnectedTransport : IBrowserPrimitiveTransport
 {
     public bool IsConnected => false;
     public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken) => throw new ExecutorException("浏览器扩展未连接");
     public Task<bool> VerifyTargetAsync(ObservationQuery query, string target, double x, double y, CancellationToken cancellationToken) => throw new ExecutorException("浏览器扩展未连接");
+    public Task<BrowserPrimitiveResult> InvokePrimitiveAsync(BrowserPrimitiveCommand command, CancellationToken cancellationToken = default) =>
+        Task.FromResult(BrowserPrimitiveResult.Failure(command.Primitive, "extension_disconnected", "浏览器扩展未连接", command.TabId));
+    public Task<ExtensionInfo?> GetExtensionInfoAsync(CancellationToken cancellationToken) =>
+        throw new BrowserPrimitiveException(new BrowserPrimitiveError { Code = "extension_disconnected", Message = "浏览器扩展未连接" });
 }

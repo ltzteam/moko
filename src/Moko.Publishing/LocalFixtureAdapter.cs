@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Moko.Publishing;
 
-public sealed class LocalFixtureAdapter : IPlatformAdapter
+public sealed partial class LocalFixtureAdapter : IPlatformAdapter
 {
     public PlatformDescriptor Descriptor { get; } = new("local-fixture", "Local fixture", "1.0.0-dotnet", NativeFrames.ProtocolVersion, ["image_text", "fixture"]);
 

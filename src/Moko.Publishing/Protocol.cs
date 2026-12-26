@@ -64,6 +64,7 @@ public sealed record ObservationQuery
     public ulong? TabId { get; init; }
     public IReadOnlyList<SelectorQuery> Selectors { get; init; } = [];
     public IReadOnlyList<string> StorageKeys { get; init; } = [];
+    public int? MaxAttempts { get; init; }
 }
 
 public sealed record ElementSnapshot
