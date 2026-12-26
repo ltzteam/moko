@@ -4,7 +4,7 @@ const OBSERVER_BUILD_ID = 'observer-cdp-primitives-1';
 
 if (typeof createCdpTools !== 'function' && typeof importScripts === 'function') {
   try {
-    importScripts('cdp-tools.js');
+    importScripts('cdp-tools.js', 'cdp-network.js');
   } catch (error) {
     console.warn('Moko CDP diagnostic module failed to load', error);
   }
@@ -156,7 +156,7 @@ function extensionInfoResult() {
   const manifest = chrome.runtime.getManifest?.() || {};
   const cdpReady = getCdpTools() !== null;
   const standardList = ['extension_info', 'list_tabs', 'snapshot', 'wait_for', 'screenshot'];
-  const cdpList = ['snapshot', 'navigate', 'click', 'fill', 'upload', 'key_press', 'scroll', 'screenshot', 'wait_for'];
+  const cdpList = ['snapshot', 'navigate', 'click', 'fill', 'upload', 'key_press', 'scroll', 'screenshot', 'wait_for', 'network', 'evaluate'];
   const combined = Array.from(new Set(cdpReady ? [...standardList, ...cdpList] : standardList));
   return {
     extension_version: manifest.version || '0.1.0',
@@ -519,6 +519,12 @@ async function handleBrowserPrimitive(message) {
     }
     if (primitive === 'list_tabs') {
       return primitiveSuccess(requestId, primitive, await listTabsResult());
+    }
+    if (primitive === 'network' && mode !== 'diagnostic_cdp') {
+      return primitiveFailure(requestId, primitive, 'unsupported_mode', 'network 原语仅在 diagnostic_cdp 模式可用', tabId);
+    }
+    if (primitive === 'evaluate' && mode !== 'diagnostic_cdp') {
+      return primitiveFailure(requestId, primitive, 'unsupported_mode', 'evaluate 原语仅在 diagnostic_cdp 模式可用', tabId);
     }
     if (mode === 'diagnostic_cdp' && ['snapshot', 'navigate', 'click', 'fill', 'upload', 'key_press', 'scroll', 'screenshot', 'network', 'evaluate'].includes(primitive)) {
       if (primitive === 'snapshot' && params.snapshot_kind === 'selectors') {

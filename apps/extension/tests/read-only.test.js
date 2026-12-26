@@ -27,7 +27,7 @@ test('content.js stays strictly read-only with no DOM writes or CDP', async () =
 
 test('background router and CDP module contain no platform business brands or generic cdp passthrough', async () => {
   const background = await sourceOf('background.js');
-  const cdp = await sourceOf('cdp-tools.js');
+  const cdp = await sourceOf('cdp-tools.js') + await sourceOf('cdp-network.js');
 
   for (const brand of [/xiaohongshu/i, /twitter/i, /(^|[^a-z])x\.com/i]) {
     assert.doesNotMatch(background, brand, 'background router must not contain platform brand branches');
@@ -61,8 +61,9 @@ test('manifest grants debugger but never scripting or broad host permissions, an
     assert.match(bg, /import\s+.*from\s+['"]\.\//);
     assert.doesNotMatch(bg, /importScripts\s*\(/);
   } else {
-    assert.match(bg, /importScripts\s*\(\s*['"]cdp-tools\.js['"]/);
+    assert.match(bg, /importScripts\s*\(\s*['"]cdp-tools\.js['"],\s*['"]cdp-network\.js['"]\s*\)/);
   }
   await access(new URL('cdp-tools.js', sourceUrl));
+  await access(new URL('cdp-network.js', sourceUrl));
   await access(new URL(worker, sourceUrl));
 });

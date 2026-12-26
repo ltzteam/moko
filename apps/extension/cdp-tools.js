@@ -271,6 +271,11 @@ function createCdpTools(chrome, deps = {}) {
       attachedByExtension.delete(tid);
       summary.detached_tabs.push(tid);
     }
+    if (ownerToken === null && networkStateHandler && typeof networkStateHandler.activeTabs === 'function') {
+      for (const tid of networkStateHandler.activeTabs()) {
+        try { await networkStateHandler.stopForTab(tid); } catch { }
+      }
+    }
     if (ownerToken === null) {
       refBuckets.clear();
       currentOwnerToken = null;
@@ -774,6 +779,40 @@ function createCdpTools(chrome, deps = {}) {
     }
   }
 
+  async function evaluatePrimitive(tabId, params, ctx) {
+    const expression = typeof params.expression === 'string' ? params.expression : (typeof params.script === 'string' ? params.script : '');
+    if (!expression.trim()) throw codedError('invalid_script', 'evaluate 需要非空 expression 字符串');
+    if (expression.length > 65536) throw codedError('invalid_script', 'expression 长度超过 64 KiB 上限');
+    await ensureAttached(tabId, ctx.ownerToken, ctx.cmdTimeout);
+    const budget = Math.min(10000, Math.max(100, Number(ctx.timeoutMs) || 10000)); // 超时上限 10s
+    const resp = await sendCdp(tabId, 'Runtime.evaluate', {
+      expression, returnByValue: true, awaitPromise: true,
+    }, budget);
+    if (resp && resp.exceptionDetails) {
+      const detail = resp.exceptionDetails;
+      const exDesc = detail.exception ? (detail.exception.description || detail.exception.value || '') : '';
+      throw codedError('js_exception', (String(detail.text || 'JavaScript 异常') + (exDesc ? ': ' + String(exDesc) : '')).slice(0, 500));
+    }
+    const value = resp?.result ? resp.result.value : null;
+    let serialized = '';
+    try { serialized = JSON.stringify(value === undefined ? null : value); } catch { serialized = String(value); }
+    const maxChars = 256 * 1024;
+    const truncated = serialized.length > maxChars;
+    return {
+      value: truncated ? serialized.slice(0, maxChars) : value,
+      truncated,
+      serialized_length: serialized.length,
+    };
+  }
+
+  if (!networkStateHandler && typeof createNetworkObserver === 'function') {
+    networkStateHandler = createNetworkObserver(chrome, {
+      ensureAttached,
+      sendCdp,
+      sendRaw: (tid, m, p) => sendCommandRaw(tid, m, p).catch(() => {}),
+    });
+  }
+
   async function invoke(primitive, tabId, params = {}, options = {}) {
     const timeoutMs = Math.min(60000, Math.max(100, Number(options.timeoutMs || params.timeout_ms || 30000)));
     const cmdTimeout = Math.min(60000, Math.max(50, timeoutMs));
@@ -813,6 +852,14 @@ function createCdpTools(chrome, deps = {}) {
         }
         case 'screenshot':
           return { ok: true, result: await cdpScreenshot(tabId, params, ctx) };
+        case 'network': {
+          if (!networkStateHandler || typeof networkStateHandler.handle !== 'function') {
+            return { ok: false, error: { code: 'unsupported_primitive', message: '网络观察模块未加载' } };
+          }
+          return { ok: true, result: await networkStateHandler.handle(tabId, params, ctx) };
+        }
+        case 'evaluate':
+          return { ok: true, result: await evaluatePrimitive(tabId, params, ctx) };
         default:
           return { ok: false, error: { code: 'unsupported_primitive', message: `CDP 模块不支持原语 ${primitive}` } };
       }
@@ -844,6 +891,7 @@ function createCdpTools(chrome, deps = {}) {
       };
     },
     setNetworkHandler(handler) { networkStateHandler = handler; },
+    activeNetworkTabs() { return networkStateHandler && typeof networkStateHandler.activeTabs === 'function' ? networkStateHandler.activeTabs() : []; },
     async probeSelector(tabId, selector, timeoutMs = 8000) {
       await ensureAttached(tabId, 'default', timeoutMs);
       const ids = await querySelectorAllPierce(tabId, selector, timeoutMs);

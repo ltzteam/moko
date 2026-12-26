@@ -16,7 +16,10 @@ public sealed record DiagnosticAuditRecord(
     bool Protected,
     long DurationMs,
     bool Ok,
-    string? ErrorCode);
+    string? ErrorCode,
+    string? Operation = null,
+    string? ScriptHash = null,
+    int? ScriptLength = null);
 
 public sealed partial class PlatformSensingService
 {
@@ -146,6 +149,13 @@ public sealed partial class PlatformSensingService
             RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, stopwatch.ElapsedMilliseconds, false, disabled.Error?.Code);
             return disabled;
         }
+        if (primitive == BrowserPrimitiveNames.Network && mode != BrowserPrimitiveModes.DiagnosticCdp)
+        {
+            var badMode = FailAction(request, primitive, mode, "unsupported_mode", "network 原语仅在 diagnostic_cdp 模式可用", tabId: request.TabId);
+            RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, stopwatch.ElapsedMilliseconds, false, "unsupported_mode");
+            return badMode;
+        }
+
         if (isRestricted)
         {
             var restricted = FailAction(request, primitive, mode, "restricted_tab", "目标标签页是浏览器内部页等受限页面", tabId: request.TabId);
@@ -177,12 +187,22 @@ public sealed partial class PlatformSensingService
             return confirmNeeded;
         }
 
-        // evaluate 在本切片尚未开放（Slice 5 加入单次 token 与 AllowDeveloperScript 完整校验）。
-        if (primitive == BrowserPrimitiveNames.Evaluate)
+        if (primitive == BrowserPrimitiveNames.Evaluate && !request.AllowDeveloperScript)
         {
-            var unsupported = FailAction(request, primitive, mode, "unsupported_primitive", "开发者 evaluate 原语在当前切片尚未开放", tabId: request.TabId);
-            RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, stopwatch.ElapsedMilliseconds, false, "unsupported_primitive");
-            return unsupported;
+            var noFlag = FailAction(request, primitive, mode, "developer_script_not_allowed", "开发者脚本未获允许：必须勾选「允许开发者 JS」并在诊断页确认。", tabId: request.TabId);
+            RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, stopwatch.ElapsedMilliseconds, false, "developer_script_not_allowed");
+            return noFlag;
+        }
+
+        if (primitive == BrowserPrimitiveNames.Network)
+        {
+            var cmd = parameters["cmd"]?.GetValue<string>() ?? parameters["action"]?.GetValue<string>() ?? "";
+            if (cmd is not ("start" or "stop" or "list" or "detail"))
+            {
+                var badCmd = FailAction(request, primitive, mode, "invalid_network_cmd", $"network cmd 仅支持 start/stop/list/detail，不支持：{cmd}", tabId: request.TabId);
+                RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, stopwatch.ElapsedMilliseconds, false, "invalid_network_cmd");
+                return badCmd;
+            }
         }
 
         // 4. 真实域名保护提交/删除目标硬拦截（即使 Confirmed=true 也拒绝）。
@@ -202,6 +222,17 @@ public sealed partial class PlatformSensingService
                     "无法在真实页面上完成保护目标只读预检，为安全起见未执行动作。", tabId: request.TabId);
                 RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, true, stopwatch.ElapsedMilliseconds, false, "protected_check_unavailable");
                 return failClosed;
+            }
+        }
+
+        if (primitive == BrowserPrimitiveNames.Evaluate)
+        {
+            var script = parameters["expression"]?.GetValue<string>() ?? parameters["script"]?.GetValue<string>() ?? "";
+            if (!_confirmationTokens.Consume(request.ConfirmationToken, request.TabId, script))
+            {
+                var badToken = FailAction(request, primitive, mode, "invalid_confirmation_token", "开发者脚本确认令牌无效、已消费、已过期或与目标 tab/脚本不匹配。", tabId: request.TabId);
+                RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, stopwatch.ElapsedMilliseconds, false, "invalid_confirmation_token");
+                return badToken;
             }
         }
 
@@ -241,7 +272,29 @@ public sealed partial class PlatformSensingService
         }
 
         outcome = outcome with { DurationMs = stopwatch.ElapsedMilliseconds };
-        RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, outcome.DurationMs, outcome.Ok, outcome.Error?.Code);
+        if (primitive == BrowserPrimitiveNames.Network && request.TabId is { } netTab)
+        {
+            var cmd = parameters["cmd"]?.GetValue<string>() ?? "";
+            if (outcome.Ok && cmd == "start") _activeNetworkCaptures[netTab] = true;
+            if (outcome.Ok && cmd == "stop") _activeNetworkCaptures.TryRemove(netTab, out _);
+        }
+        if (primitive == BrowserPrimitiveNames.Evaluate)
+        {
+            var scriptText = parameters["expression"]?.GetValue<string>() ?? "";
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(scriptText)));
+            outcome = outcome with
+            {
+                ScriptExecutedOnLiveOrigin = !isLocal && outcome.Ok,
+                Result = MergeScriptFlag(outcome.Result, !isLocal),
+            };
+            RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, outcome.DurationMs, outcome.Ok, outcome.Error?.Code,
+                operation: "evaluate", scriptHash: hash, scriptLength: scriptText.Length);
+        }
+        else
+        {
+            var op = primitive == BrowserPrimitiveNames.Network ? "network:" + (parameters["cmd"]?.GetValue<string>() ?? "") : null;
+            RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, outcome.DurationMs, outcome.Ok, outcome.Error?.Code, operation: op);
+        }
         return outcome;
     }
 
@@ -523,11 +576,22 @@ public sealed partial class PlatformSensingService
             Result = details,
         };
 
-    private void RecordAudit(DiagnosticActionRequest request, string primitive, string mode, ulong? tabId, string originPath, bool confirmed, bool protectedHit, long durationMs, bool ok, string? errorCode)
+    public IReadOnlyList<ulong> GetActiveNetworkCaptureTabIds() => _activeNetworkCaptures.Keys.ToArray();
+
+    public void NotifyDiagnosticSessionClosed() => _activeNetworkCaptures.Clear();
+
+    private static JsonObject MergeScriptFlag(JsonObject? existing, bool flag)
+    {
+        var clone = existing?.DeepClone() as JsonObject ?? new JsonObject();
+        clone["script_executed_on_live_origin"] = flag;
+        return clone;
+    }
+
+    private void RecordAudit(DiagnosticActionRequest request, string primitive, string mode, ulong? tabId, string originPath, bool confirmed, bool protectedHit, long durationMs, bool ok, string? errorCode, string? operation = null, string? scriptHash = null, int? scriptLength = null)
     {
         lock (_auditSync)
         {
-            _auditLog.Add(new DiagnosticAuditRecord(_timeProvider.GetUtcNow(), primitive, mode, tabId, originPath, confirmed, protectedHit, durationMs, ok, errorCode));
+            _auditLog.Add(new DiagnosticAuditRecord(_timeProvider.GetUtcNow(), primitive, mode, tabId, originPath, confirmed, protectedHit, durationMs, ok, errorCode, operation, scriptHash, scriptLength));
             if (_auditLog.Count > 1000) _auditLog.RemoveAt(0);
         }
     }

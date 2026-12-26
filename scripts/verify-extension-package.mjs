@@ -31,7 +31,7 @@ for (const match of callMatches) {
   }
 }
 
-if (!existsSync(join(dir, 'cdp-tools.js'))) {
-  throw new Error(`Missing cdp-tools.js in ${dir}`);
+for (const f of ['cdp-tools.js', 'cdp-network.js']) {
+  if (!existsSync(join(dir, f))) throw new Error(`Missing ${f} in ${dir}`);
 }
 console.log(`Extension package check OK: ${dir}`);

@@ -49,6 +49,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     private void Navigate(AppPage page)
     {
         if (Creative.ManualPublishOpen && page != AppPage.Creative) return;
+        _ = Diagnostics.HandleLeftDiagnosticsPageAsync();
         CurrentPage = page;
         IsCreative = page == AppPage.Creative;
         IsPublish = page == AppPage.Publish;
@@ -66,6 +67,7 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ShowPublishRecords()
     {
+        _ = Diagnostics.HandleLeftDiagnosticsPageAsync();
         CurrentPublishSection = PublishSection.Records;
         IsPublishRecords = true;
         IsPublishDiagnostics = false;
@@ -86,5 +88,9 @@ public sealed partial class MainViewModel : ViewModelBase, IDisposable
         Navigate(AppPage.Creative);
     };
 
-    public void Dispose() => History.Dispose();
+    public void Dispose()
+    {
+        _ = Diagnostics.HandleLeftDiagnosticsPageAsync();
+        History.Dispose();
+    }
 }

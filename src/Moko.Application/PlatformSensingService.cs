@@ -18,7 +18,9 @@ public sealed partial class PlatformSensingService : IPlatformSensingService
     private readonly DiagnosticSessionState _cdpSession;
     private readonly TimeProvider _timeProvider;
     private readonly DiagnosticEvidenceStore? _evidenceStore;
+    private readonly DiagnosticConfirmationTokenStore _confirmationTokens;
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, Observation Observation)> _microCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<ulong, bool> _activeNetworkCaptures = new();
 
     public PlatformSensingService(
         PlatformRegistry registry,
@@ -26,7 +28,8 @@ public sealed partial class PlatformSensingService : IPlatformSensingService
         SemaphoreSlim browserGate,
         DiagnosticSessionState? cdpSession = null,
         TimeProvider? timeProvider = null,
-        DiagnosticEvidenceStore? evidenceStore = null)
+        DiagnosticEvidenceStore? evidenceStore = null,
+        DiagnosticConfirmationTokenStore? confirmationTokens = null)
     {
         _registry = registry;
         _transport = transport;
@@ -34,6 +37,7 @@ public sealed partial class PlatformSensingService : IPlatformSensingService
         _cdpSession = cdpSession ?? new DiagnosticSessionState();
         _timeProvider = timeProvider ?? TimeProvider.System;
         _evidenceStore = evidenceStore;
+        _confirmationTokens = confirmationTokens ?? new DiagnosticConfirmationTokenStore(_timeProvider);
     }
 
     public bool IsBrowserGateBusy => !_browserGate.Wait(0) ? true : ReleaseAndReportFalse(_browserGate);
@@ -261,6 +265,54 @@ public sealed partial class PlatformSensingService : IPlatformSensingService
         };
     }
 
+    public string IssueDiagnosticConfirmationToken(ulong tabId, string script)
+    {
+        // 仅供诊断 ViewModel 在用户确认弹窗确认后调用；不挂在 IPlatformSensingService 接口，也不注册为模型工具。
+        return _confirmationTokens.Issue(tabId, script);
+    }
+
+    private async Task<IReadOnlyList<FeatureProbe>> BuildFeatureProbesWithEvidenceAsync(
+        ulong? tabId,
+        PlatformSensingProfile? profile,
+        string url,
+        PageStateInfo pageState,
+        Observation? observation,
+        AccountInfo? account,
+        string? ambientReason,
+        IReadOnlyList<string>? featureIds,
+        CancellationToken cancellationToken)
+    {
+        var baseProbes = BuildFeatureProbes(profile, url, pageState, observation, account, ambientReason, featureIds);
+        if (profile is null || tabId is not { } tid || !_cdpSession.IsCdpEnabled || !_activeNetworkCaptures.ContainsKey(tid))
+            return baseProbes;
+
+        // 只在用户已在诊断实验室启动抓包时读取一次 list 计数交叉摘要；绝不读取 body 或触发 start。
+        try
+        {
+            var result = await _transport.InvokePrimitiveAsync(new BrowserPrimitiveCommand
+            {
+                Primitive = BrowserPrimitiveNames.Network,
+                Mode = BrowserPrimitiveModes.DiagnosticCdp,
+                TabId = tid,
+                TimeoutMs = 4000,
+                Params = new JsonObject { ["cmd"] = "list" },
+            }, cancellationToken).ConfigureAwait(false);
+            if (!result.Ok || result.Result?["entries"] is not JsonArray entries)
+            {
+                _activeNetworkCaptures.TryRemove(tid, out _);
+                return baseProbes;
+            }
+            return baseProbes.Select(p => p.Evidence.NetworkEvidence != "not_captured" ? p : p with
+            {
+                Evidence = p.Evidence with { NetworkEvidence = $"active_capture_entries:{entries.Count}" },
+            }).ToArray();
+        }
+        catch
+        {
+            return baseProbes;
+        }
+    }
+
     private ExtensionContextInfo BuildExtensionInfo()
     {
         var cached = (_transport as NativeBridge)?.CachedExtensionInfo;
@@ -427,7 +479,7 @@ public sealed partial class PlatformSensingService : IPlatformSensingService
 
             var pageState = PageStateEvaluator.Evaluate(targetProfile, effectiveUrl, observation, ambientReason);
             var (account, accountStatus) = ReadAccountSafely(targetProfile, observation);
-            var probes = BuildFeatureProbes(targetProfile, effectiveUrl, pageState, observation, account, ambientReason, featureIds);
+            var probes = await BuildFeatureProbesWithEvidenceAsync(requestedTabId, targetProfile, effectiveUrl, pageState, observation, account, ambientReason, featureIds, cancellationToken).ConfigureAwait(false);
             var tabSummary = BuildTabSummary(requestedTabId, effectiveUrl, tabMeta, environment, observation);
             var pageObservation = BuildPageObservation(targetProfile, observation, probes);
             string? axSummary = null;

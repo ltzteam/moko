@@ -33,6 +33,9 @@ public sealed partial class DiagnosticsViewModel
     [ObservableProperty] private string _labErrorCode = "";
     [ObservableProperty] private long _labElapsedMs;
     [ObservableProperty] private string? _labScreenshotPath;
+    [ObservableProperty] private bool _allowDeveloperScript;
+    [ObservableProperty] private bool _isNetworkCaptureActive;
+    [ObservableProperty] private string _networkBadgeText = "网络抓包未开启";
 
     partial void OnSelectedLabPrimitiveChanged(string value) => LabParamsJson = LabTemplateFor(value);
 
@@ -87,6 +90,7 @@ public sealed partial class DiagnosticsViewModel
     [RelayCommand]
     public async Task DisableCdpDiagnosticsAsync()
     {
+        NotifyNetworkSessionClosed();
         _cdpSession.SetCdpEnabled(false);
         CdpEnabled = false;
         await DisconnectAllDebuggersAsync().ConfigureAwait(false);
@@ -103,6 +107,7 @@ public sealed partial class DiagnosticsViewModel
     [RelayCommand]
     public async Task DisconnectAllDebuggersAsync()
     {
+        NotifyNetworkSessionClosed();
         _cdpSession.SetCdpEnabled(false);
         CdpEnabled = false;
         try
@@ -125,6 +130,13 @@ public sealed partial class DiagnosticsViewModel
     public async Task RunLabPrimitiveAsync()
     {
         if (_sensing is null || Busy) return;
+        if (SelectedLabPrimitive == "evaluate" && !AllowDeveloperScript)
+        {
+            LabErrorCode = "developer_script_not_allowed";
+            LabResultJson = "请先勾选「允许开发者 JS」后再执行 evaluate。";
+            SetResult("开发者脚本未允许", "未勾选「允许开发者 JS」，未发送任何脚本命令。", true, true);
+            return;
+        }
         ulong? tabId = SelectedTab?.TabId;
         if (!string.IsNullOrWhiteSpace(LabTabIdText))
         {
@@ -156,39 +168,53 @@ public sealed partial class DiagnosticsViewModel
                 TabId = tabId,
                 ParamsJson = paramsJson,
                 Confirmed = false,
+                AllowDeveloperScript = AllowDeveloperScript,
             };
             var result = await _sensing.RunDiagnosticActionAsync(request, _labCts.Token).ConfigureAwait(false);
 
-            if (result.Error?.Code == "confirmation_required")
+            var needsModal = result.Error?.Code == "confirmation_required" ||
+                             (result.Primitive == "evaluate" && result.Error?.Code == "invalid_confirmation_token" && AllowDeveloperScript);
+            if (needsModal)
             {
-                var details = result.Error.Details ?? result.Result;
-                var url = details?["url"]?.GetValue<string>() ?? "";
-                var origin = details?["origin"]?.GetValue<string>() ?? "";
-                var path = details?["path"]?.GetValue<string>() ?? "";
+                var details = result.Error?.Details ?? result.Result;
+                var url = details?["url"]?.GetValue<string>() ?? FindTabUrl(result.TabId);
+                var origin = details?["origin"]?.GetValue<string>() ?? TryOrigin(url);
+                var path = details?["path"]?.GetValue<string>() ?? TryPath(url);
                 var target = details?["target"]?.GetValue<string>() ?? "";
                 var summary = details?["params_summary"]?.GetValue<string>() ?? "";
                 var isLocal = origin.StartsWith("http://localhost:", StringComparison.Ordinal) || origin.StartsWith("http://127.0.0.1:", StringComparison.Ordinal);
                 var displayUrl = isLocal ? url : origin + path;
+                var script = result.Primitive == "evaluate" ? ExtractScript(paramsJson) : "";
                 var message = string.Join("\n", new[]
                 {
-                    $"目标标签页：#{result.TabId}",
+                    $"目标标签页：#{result.TabId ?? tabId}",
                     $"当前真实 URL：{displayUrl}",
                     $"原语：{result.Primitive}（{result.Mode}）",
                     target.Length > 0 ? $"目标元素：{target}" : "",
                     summary.Length > 0 ? $"参数摘要：{summary}" : "",
+                    result.Primitive == "evaluate" ? $"JavaScript 代码长度：{script.Length} 字符" : "",
+                    result.Primitive == "evaluate" ? "JavaScript 代码全文（请逐行审阅）：\n" + script : "",
                     "警告：该动作会改变目标页面状态。平台最终发布/删除保护目标即使确认后也会被服务端硬拦截。",
                 }.Where(line => !string.IsNullOrEmpty(line)));
 
                 var confirmed = await _interactions.ConfirmAsync("确认执行实验室诊断动作", message, "确认执行").ConfigureAwait(false);
                 if (!confirmed)
                 {
-                    LabErrorCode = "confirmation_required";
+                    LabErrorCode = result.Error?.Code ?? "confirmation_required";
                     LabElapsedMs = result.DurationMs;
                     LabResultJson = MokoJson.Serialize(new { ok = false, executed = false, confirmed = false, note = "用户取消确认，未向浏览器发送变更命令" });
                     SetResult("实验室动作已取消", "用户未确认，浏览器未收到任何变更命令。", false, true);
                     return;
                 }
-                result = await _sensing.RunDiagnosticActionAsync(request with { Confirmed = true }, _labCts.Token).ConfigureAwait(false);
+                string? token = null;
+                if (result.Primitive == "evaluate" && _sensing is PlatformSensingService concrete && tabId is { } targetTabId)
+                    token = concrete.IssueDiagnosticConfirmationToken(targetTabId, script);
+                result = await _sensing.RunDiagnosticActionAsync(request with
+                {
+                    Confirmed = true,
+                    ConfirmationToken = token,
+                    AllowDeveloperScript = AllowDeveloperScript,
+                }, _labCts.Token).ConfigureAwait(false);
             }
 
             LabElapsedMs = result.DurationMs;
@@ -196,6 +222,7 @@ public sealed partial class DiagnosticsViewModel
             LabResultJson = BuildLabResultDisplay(result);
             if (result.Result?["screenshot_path"]?.GetValue<string>() is { Length: > 0 } shotPath)
                 LabScreenshotPath = shotPath;
+            RefreshNetworkBadge();
 
             if (result.Error?.Code == "protected_commit_target")
             {
@@ -236,6 +263,72 @@ public sealed partial class DiagnosticsViewModel
         if (string.IsNullOrWhiteSpace(LabScreenshotPath) || !_evidenceStore.IsInsideRoot(LabScreenshotPath)) return;
         LastScreenshotPath = LabScreenshotPath;
         await RevealScreenshotAsync().ConfigureAwait(false);
+    }
+
+    private string FindTabUrl(ulong? tabId)
+    {
+        if (tabId is { } id)
+        {
+            var match = TabOptions.FirstOrDefault(t => t.TabId == id);
+            if (match is not null) return match.Origin;
+        }
+        return TabOptions.FirstOrDefault()?.Origin ?? "";
+    }
+
+    private static string TryOrigin(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Authority) : "";
+    private static string TryPath(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.AbsolutePath : "";
+
+    private static string ExtractScript(string paramsJson)
+    {
+        try
+        {
+            var obj = JsonNode.Parse(paramsJson) as JsonObject;
+            return obj?["expression"]?.GetValue<string>() ?? obj?["script"]?.GetValue<string>() ?? "";
+        }
+        catch { return ""; }
+    }
+
+    private void NotifyNetworkSessionClosed()
+    {
+        (_sensing as PlatformSensingService)?.NotifyDiagnosticSessionClosed();
+        IsNetworkCaptureActive = false;
+        NetworkBadgeText = "网络抓包已停止";
+    }
+
+    private void RefreshNetworkBadge()
+    {
+        var active = (_sensing as PlatformSensingService)?.GetActiveNetworkCaptureTabIds() ?? [];
+        IsNetworkCaptureActive = active.Count > 0;
+        NetworkBadgeText = IsNetworkCaptureActive
+            ? $"网络抓包进行中（{string.Join(",", active)} 号标签页）· 可点击停止抓包"
+            : "网络抓包未开启";
+    }
+
+    [RelayCommand]
+    public async Task StopNetworkCaptureAsync()
+    {
+        if (_sensing is null) return;
+        var tabs = (_sensing as PlatformSensingService)?.GetActiveNetworkCaptureTabIds() ?? [];
+        foreach (var tid in tabs)
+        {
+            await _sensing.RunDiagnosticActionAsync(new DiagnosticActionRequest
+            {
+                Primitive = "network",
+                Mode = "diagnostic_cdp",
+                TabId = tid,
+                ParamsJson = "{\"cmd\":\"stop\"}",
+            }, CancellationToken.None).ConfigureAwait(false);
+        }
+        RefreshNetworkBadge();
+        SetResult("网络抓包已停止", "已向仍在抓包的标签页发送停止命令并清理缓冲。", false, false);
+    }
+
+    public async Task HandleLeftDiagnosticsPageAsync()
+    {
+        var active = (_sensing as PlatformSensingService)?.GetActiveNetworkCaptureTabIds() ?? [];
+        if (active.Count == 0 && !IsNetworkCaptureActive) return;
+        await StopNetworkCaptureAsync().ConfigureAwait(false);
+        SetResult("已离开诊断页", "检测到有未关闭的网络抓包，已自动停止并清理。", false, false);
     }
 
     private static string MergeTimeout(string paramsJson, uint timeoutMs)
