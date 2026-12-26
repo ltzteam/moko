@@ -41,6 +41,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 90, RequiredSelectorKeys = ["xhs.success"] },
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 89, PageStateFlag = "published" },
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 88, PageStateFlag = "submission_succeeded" },
+            new PageStateRule { Id = "note_comments", Label = "笔记评论管理", Priority = 74, UrlIncludes = "comment-manage" },
             new PageStateRule { Id = "data_analytics", Label = "数据中心/笔记数据", Priority = 72, UrlIncludes = "data-analysis" },
             new PageStateRule { Id = "data_analytics", Label = "数据中心/笔记数据", Priority = 71, UrlIncludes = "/statistics" },
             new PageStateRule { Id = "topic_inspiration", Label = "创作灵感/热点话题", Priority = 75, UrlIncludes = "inspiration" },
@@ -53,6 +54,15 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
         EditorReadySelectorKeys = ["xhs.title", "xhs.body"],
         Features =
         [
+            new PlatformFeatureDefinition
+            {
+                Id = "comments.read", DisplayName = "评论只读读取", Category = "comments",
+                Description = "在评论管理页只读读取评论列表；无评论时报告未触发而非选择器损坏。",
+                EntryUrl = "https://creator.xiaohongshu.com/comment-manage", ApplicablePageStateIds = ["note_comments"],
+                OptionalControlSelectorKeys = ["xhs.comment_row"],
+                ReadbackSelectorKeys = ["xhs.comment_row"],
+                OnDemandTrigger = true,
+            },
             new PlatformFeatureDefinition
             {
                 Id = "analytics.note", DisplayName = "笔记数据读取", Category = "analytics",
@@ -210,7 +220,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
                 ReadbackSelectorKeys = ["xhs.body", "xhs.topic_node"],
             },
         ],
-        ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host", "xhs.save_draft", "xhs.cancel_schedule_button", "xhs.confirm_dialog_button"],
+        ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host", "xhs.save_draft", "xhs.cancel_schedule_button", "xhs.confirm_dialog_button", "xhs.comment_reply_submit"],
         ProtectedCommitSelectors = [],
         AccountStorageKeys = ["USER_INFO_FOR_BIZ", "USER_INFO", "snsWebPublishCurrentUser"],
     };

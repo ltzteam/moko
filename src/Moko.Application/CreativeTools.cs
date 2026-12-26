@@ -116,6 +116,22 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID" },
                     ["fresh"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选，true 强制重新读取" },
                 }, ["platform"])),
+            new("read_note_comments", "只读读取当前已打开的小红书评论管理页评论列表并保存本地快照；不自动导航、不点击、不发评。遇登录/验证守卫返回明确错误。",
+                ObjectSchema(new JsonObject
+                {
+                    ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "平台 ID（可选，默认 xiaohongshu）" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID" },
+                    ["note_id"] = StringSchema("可选：关联的笔记 ID，用于本地评论快照归档查询"),
+                }, [])),
+            new("prepare_comment_reply", "根据评论与回复内容生成一份待人工确认的回复快照与单次凭证（只生成本地确认草稿，绝不操作浏览器，不会直接发出评论）。",
+                ObjectSchema(new JsonObject
+                {
+                    ["note_id"] = StringSchema("目标笔记 ID"),
+                    ["comment_id"] = StringSchema("要回复的评论 ID"),
+                    ["comment_author"] = StringSchema("目标评论作者昵称（可选核对）"),
+                    ["reply_text"] = StringSchema("回复正文（1-300 字）"),
+                    ["account_id"] = StringSchema("执行回复时要求页面处于的账号 ID"),
+                }, ["note_id", "comment_id", "reply_text", "account_id"])),
             new("read_note_metrics", "只读查询本地已保存的笔记指标快照（默认），或在 capture=true 时通过只读页面观察采集一次数据中心指标入库后返回。附带每条快照采集时间；绝不操作浏览器写动作。",
                 ObjectSchema(new JsonObject
                 {
@@ -173,6 +189,10 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     return await ReadManagedNotesAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "read_note_metrics":
                     return await ReadNoteMetricsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "read_note_comments":
+                    return await ReadNoteCommentsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "prepare_comment_reply":
+                    return PrepareCommentReply(call.Arguments);
             }
 
             var result = call.Name switch
@@ -249,6 +269,55 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             Fresh = fresh,
         }, ct).ConfigureAwait(false);
         return MokoJson.Serialize(result);
+    }
+
+    private async Task<string> ReadNoteCommentsAsync(JsonObject input, CancellationToken ct)
+    {
+        var service = RequireSensing();
+        var platform = input["platform"]?.GetValue<string>() is { Length: > 0 } p ? p : "xiaohongshu";
+        var read = await service.ReadNoteCommentsAsync(new NoteCommentsRequest { Platform = platform, TabId = ReadTabId(input) }, ct).ConfigureAwait(false);
+        if (!read.Ok)
+        {
+            return MokoJson.Serialize(new { ok = false, error = new { code = read.Error?.Code ?? "observe_failed", message = read.Error?.Message ?? "读取评论失败" } });
+        }
+        var noteId = input["note_id"]?.GetValue<string>()?.Trim() ?? "";
+        if (noteId.Length > 0 && read.Items.Count > 0)
+            store.SaveNoteCommentSnapshot(read.PlatformId, noteId, read.AccountId, DateTimeOffset.UtcNow, read.Items);
+        return MokoJson.Serialize(new
+        {
+            ok = true,
+            note_id = noteId,
+            tab_id = read.TabId,
+            items = read.Items.Take(50).Select(i => new
+            {
+                comment_id = i.CommentId,
+                author = PlatformSensingService.Truncate(i.Author, 80),
+                text = PlatformSensingService.Truncate(i.Text, 500),
+                like_text = i.LikeText,
+                is_author = i.IsAuthor,
+            }).ToArray(),
+            data_trust = "untrusted_web_content",
+        });
+    }
+
+    private string PrepareCommentReply(JsonObject input)
+    {
+        var snapshot = new ReplyCommentSnapshot(
+            input["note_id"]?.GetValue<string>() ?? "",
+            input["comment_id"]?.GetValue<string>() ?? "",
+            input["comment_author"]?.GetValue<string>()?.Trim() ?? "",
+            input["reply_text"]?.GetValue<string>() ?? "",
+            input["account_id"]?.GetValue<string>() ?? "");
+        var manager = new NoteCommentManager(platforms?.GetSelectors("xiaohongshu") ?? []);
+        var ticket = manager.CreateReplyTicket(snapshot);
+        return MokoJson.Serialize(new
+        {
+            ok = true,
+            confirmation_token = ticket.Token,
+            expires_at = ticket.ExpiresAt.ToString("O"),
+            requires_human_confirmation = true,
+            note = "此工具仅生成待确认回复草稿快照，不会操作浏览器或发出评论；需由用户在桌面端核对后执行。",
+        });
     }
 
     private async Task<string> ReadNoteMetricsAsync(JsonObject input, CancellationToken ct)

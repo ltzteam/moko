@@ -46,6 +46,9 @@ public sealed class SqliteMokoStore : IMokoStore
                     draft_id TEXT,creation_id TEXT,captured_at TEXT NOT NULL,
                     impressions REAL,views REAL,likes REAL,collects REAL,comments REAL,shares REAL,follows REAL,completion_rate REAL);
                 CREATE INDEX IF NOT EXISTS idx_note_metrics_lookup ON note_metrics_snapshots(platform_id,note_id,captured_at);
+                CREATE TABLE IF NOT EXISTS note_comment_snapshots(
+                    id TEXT PRIMARY KEY,platform_id TEXT NOT NULL,note_id TEXT NOT NULL,account_id TEXT,captured_at TEXT NOT NULL,payload_json TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS idx_note_comments_note ON note_comment_snapshots(platform_id,note_id,captured_at);
                 """;
             batchIndex.ExecuteNonQuery();
         }
@@ -1132,6 +1135,31 @@ public sealed class SqliteMokoStore : IMokoStore
         command.Parameters.AddWithValue("$now", Text(DateTimeOffset.UtcNow));
         command.ExecuteNonQuery();
         transaction.Commit();
+    }
+
+    public void SaveNoteCommentSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, IReadOnlyList<NoteCommentItem> comments)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO note_comment_snapshots(id,platform_id,note_id,account_id,captured_at,payload_json) VALUES($id,$platform,$noteId,$account,$captured,$payload);";
+        command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString());
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$noteId", noteId);
+        command.Parameters.AddWithValue("$account", (object?)accountId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$captured", Text(capturedAt));
+        command.Parameters.AddWithValue("$payload", Json(comments));
+        command.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<NoteCommentItem> GetLatestNoteComments(string platformId, string noteId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT payload_json FROM note_comment_snapshots WHERE platform_id=$platform AND note_id=$noteId ORDER BY captured_at DESC, rowid DESC LIMIT 1;";
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$noteId", noteId);
+        var raw = command.ExecuteScalar() as string;
+        return string.IsNullOrEmpty(raw) ? [] : JsonSerializer.Deserialize<List<NoteCommentItem>>(raw, JsonOptions) ?? [];
     }
 
     public void SaveNoteMetricsSnapshots(IReadOnlyList<NoteMetricsSnapshot> snapshots)

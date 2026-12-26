@@ -60,5 +60,9 @@
   {"key":"xhs.confirm_dialog_button","selector":".confirm-modal button.confirm, .confirm-dialog button.confirm","read":"text","exclude":":disabled, [disabled]"},
   {"key":"xhs.inspiration_item","selector":".inspiration-item, .hot-topic-item, [data-inspiration-item]","attributes":["data-heat","class"],"read":"text"},
   {"key":"xhs.analytics_row","selector":".analytics-row, .note-data-row, [data-analytics-row]","attributes":["data-note-id","data-impressions","data-views","data-likes","data-collects","data-comments","data-shares","data-follows","data-completion"],"read":"text"},
+  {"key":"xhs.comment_row","selector":".comment-list .comment-item, .comment-row","attributes":["data-comment-id","id","data-author"],"read":"text"},
+  {"key":"xhs.comment_reply_input","selector":"textarea.comment-reply-input, .comment-reply-box textarea","attributes":["data-comment-id","placeholder"],"read":"value"},
+  {"key":"xhs.comment_reply_submit","selector":".comment-reply-submit, button.reply-submit-btn","attributes":["data-comment-id","class"],"read":"text","exclude":":disabled, [disabled]"},
+  {"key":"xhs.comment_reply_trigger","selector":".comment-reply-trigger, [data-reply-trigger]","attributes":["data-comment-id"],"read":"text"},
   {"key":"xhs.page","selector":"body","read":"text"}
 ]

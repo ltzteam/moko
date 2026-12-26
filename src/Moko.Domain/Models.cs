@@ -268,6 +268,8 @@ public sealed record PublishTask(
     string? PublishedUrl = null,
     string? PlatformStatus = null);
 
+public sealed record NoteCommentItem(string CommentId, string Author, string Text, string? LikeText, bool IsAuthor);
+
 public sealed record NoteMetricsSnapshot(
     Guid Id,
     string PlatformId,
