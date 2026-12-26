@@ -237,7 +237,7 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
             store.CompletePublish(new PublishCompletion(
                 task.Id, status, MokoJson.Serialize(result.State), result.Message, committed,
                 result.Events.Select(item => new AuditEventRecord(item.Sequence, item.Timestamp, item.Kind, item.Detail.ToJsonString())).ToArray(),
-                result.PublishedUrl, result.ExternalContentId));
+                result.PublishedUrl, result.ExternalContentId, result.PlatformStatus));
         }
         catch (Exception error)
         {
@@ -254,7 +254,7 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
                     : error.Message;
             var state = result is null ? (store.GetPublishTask(task.Id)?.AdapterStateJson ?? "{}") : MokoJson.Serialize(result.State);
             var events = result?.Events.Select(item => new AuditEventRecord(item.Sequence, item.Timestamp, item.Kind, item.Detail.ToJsonString())).ToArray() ?? [];
-            store.CompletePublish(new PublishCompletion(task.Id, status, state, message, committed || platformSucceeded, events, result?.PublishedUrl, result?.ExternalContentId));
+            store.CompletePublish(new PublishCompletion(task.Id, status, state, message, committed || platformSucceeded, events, result?.PublishedUrl, result?.ExternalContentId, result?.PlatformStatus));
         }
         finally
         {

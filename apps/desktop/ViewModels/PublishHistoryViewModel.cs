@@ -295,6 +295,17 @@ public sealed class PublishTaskItem
     public string? PublishedUrl => Task.PublishedUrl;
     public bool CanOpenPublishedUrl => IsSafeHttpUrl(PublishedUrl);
     public bool IsSubmitted => Task.Status == PublishRunStatus.Submitted;
+    public string PlatformStatusText => FormatPlatformStatus(Task.PlatformStatus);
+    public bool ShowPlatformStatus => PlatformStatusText.Length > 0;
+
+    internal static string FormatPlatformStatus(string? status) => status switch
+    {
+        "published" => "平台状态：已发布",
+        "reviewing" => "平台状态：审核中",
+        "rejected" => "平台状态：审核未通过",
+        "scheduled" => "平台状态：定时中",
+        _ => "",
+    };
 
     public static bool IsSafeHttpUrl(string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == "http" || uri.Scheme == "https");
@@ -336,6 +347,8 @@ public sealed class PublishTaskDetailItem
     public string UpdatedAt => Detail.Overview.Task.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
     public string Message => Detail.Overview.Task.Message ?? "没有附加消息。";
     public string AdapterStateJson => Detail.Overview.Task.AdapterStateJson;
+    public string PlatformStatusText => PublishTaskItem.FormatPlatformStatus(Detail.Overview.Task.PlatformStatus);
+    public bool ShowPlatformStatus => PlatformStatusText.Length > 0;
     public bool HasAssets => Assets.Count > 0;
     public bool HasEvents => Events.Count > 0;
 }

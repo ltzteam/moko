@@ -32,6 +32,7 @@ public sealed class SqliteMokoStore : IMokoStore
         EnsureColumn(connection, "publish_tasks", "batch_ordinal", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn(connection, "publish_tasks", "published_url", "TEXT");
         EnsureColumn(connection, "platform_drafts", "platform_options_json", "TEXT");
+        EnsureColumn(connection, "publish_tasks", "platform_status", "TEXT");
         using (var batchIndex = connection.CreateCommand())
         {
             batchIndex.CommandText = """
@@ -1134,13 +1135,14 @@ public sealed class SqliteMokoStore : IMokoStore
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "UPDATE publish_tasks SET status=$status,adapter_state_json=$state,message=$message,commit_attempted=CASE WHEN $committed=1 OR commit_attempted=1 THEN 1 ELSE 0 END,updated_at=$now,published_url=COALESCE($url,published_url) WHERE id=$id;";
+        command.CommandText = "UPDATE publish_tasks SET status=$status,adapter_state_json=$state,message=$message,commit_attempted=CASE WHEN $committed=1 OR commit_attempted=1 THEN 1 ELSE 0 END,updated_at=$now,published_url=COALESCE($url,published_url),platform_status=COALESCE($platformStatus,platform_status) WHERE id=$id;";
         command.Parameters.AddWithValue("$status", completion.Status.ToString().ToLowerInvariant());
         command.Parameters.AddWithValue("$state", completion.AdapterStateJson);
         command.Parameters.AddWithValue("$message", (object?)completion.Message ?? DBNull.Value);
         command.Parameters.AddWithValue("$committed", completion.CommitAttempted ? 1 : 0);
         command.Parameters.AddWithValue("$now", Text(DateTimeOffset.UtcNow));
         command.Parameters.AddWithValue("$url", (object?)completion.PublishedUrl ?? DBNull.Value);
+        command.Parameters.AddWithValue("$platformStatus", (object?)completion.PlatformStatus ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", completion.TaskId.ToString());
         if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("发布任务不存在");
         var draftId = GetDraftIdForTask(connection, transaction, completion.TaskId);
@@ -1478,13 +1480,14 @@ public sealed class SqliteMokoStore : IMokoStore
         JsonSerializer.Deserialize<DraftContent>(reader.GetString(6), JsonOptions) ?? DraftContent.Empty,
         JsonSerializer.Deserialize<DraftContent>(reader.GetString(7), JsonOptions) ?? DraftContent.Empty, Date(reader, 8));
 
-    private const string TaskSelectColumns = "SELECT id,draft_id,confirmation_id,platform_id,status,adapter_state_json,message,commit_attempted,created_at,updated_at,batch_id,batch_ordinal,published_url FROM publish_tasks";
+    private const string TaskSelectColumns = "SELECT id,draft_id,confirmation_id,platform_id,status,adapter_state_json,message,commit_attempted,created_at,updated_at,batch_id,batch_ordinal,published_url,platform_status FROM publish_tasks";
 
-    private static PublishTask ReadTask(SqliteDataReader reader, int batchIdIndex = 10, int batchOrdinalIndex = 11, int publishedUrlIndex = 12) => new(
+    private static PublishTask ReadTask(SqliteDataReader reader, int batchIdIndex = 10, int batchOrdinalIndex = 11, int publishedUrlIndex = 12, int platformStatusIndex = 13) => new(
         ReadGuid(reader, 0), ReadGuid(reader, 1), ReadGuid(reader, 2), reader.GetString(3), Enum.Parse<PublishRunStatus>(reader.GetString(4), true),
         reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetInt64(7) != 0, Date(reader, 8), Date(reader, 9),
         reader.IsDBNull(batchIdIndex) ? null : ReadGuid(reader, batchIdIndex), reader.GetInt32(batchOrdinalIndex),
-        reader.IsDBNull(publishedUrlIndex) ? null : reader.GetString(publishedUrlIndex));
+        reader.IsDBNull(publishedUrlIndex) ? null : reader.GetString(publishedUrlIndex),
+        reader.IsDBNull(platformStatusIndex) ? null : reader.GetString(platformStatusIndex));
 
     private static PublishTaskOverview ReadOverview(SqliteDataReader reader)
     {
@@ -1493,7 +1496,7 @@ public sealed class SqliteMokoStore : IMokoStore
             ReadGuid(reader, 11), ReadGuid(reader, 12), reader.GetInt64(13),
             JsonSerializer.Deserialize<DraftContent>(reader.GetString(14), JsonOptions) ?? DraftContent.Empty,
             target, Enum.Parse<PublishConfirmationStatus>(reader.GetString(18), true), Date(reader, 19), reader.IsDBNull(20) ? null : Date(reader, 20));
-        return new PublishTaskOverview(ReadTask(reader, 21, 22, 23), ReadGuid(reader, 10), confirmation);
+        return new PublishTaskOverview(ReadTask(reader, 21, 22, 23, 24), ReadGuid(reader, 10), confirmation);
     }
 
     private static string Text(DateTimeOffset value) => value.ToUniversalTime().ToString("O");
@@ -1505,7 +1508,7 @@ public sealed class SqliteMokoStore : IMokoStore
         SELECT t.id,t.draft_id,t.confirmation_id,t.platform_id,t.status,t.adapter_state_json,t.message,t.commit_attempted,t.created_at,t.updated_at,
                c.session_id,
                p.id,p.draft_id,p.draft_revision,p.snapshot_json,p.target_fingerprint,p.target_name,p.account_id,p.status,p.created_at,p.resolved_at,
-               t.batch_id,t.batch_ordinal,t.published_url
+               t.batch_id,t.batch_ordinal,t.published_url,t.platform_status
         FROM publish_tasks t
         JOIN publish_confirmations p ON p.id=t.confirmation_id
         JOIN platform_drafts d ON d.id=t.draft_id

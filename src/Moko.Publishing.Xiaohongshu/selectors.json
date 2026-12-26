@@ -28,5 +28,6 @@
   {"key":"xhs.topic_node","selector":"div[role=\"textbox\"][contenteditable=\"true\"] a[data-topic], div.tiptap[contenteditable=\"true\"] a[data-topic], div.ql-editor a[data-topic]","attributes":["data-topic"],"read":"text"},
   {"key":"xhs.title_hint","selector":"div.edit-container div.max_suffix","read":"text"},
   {"key":"xhs.content_hint","selector":"div.edit-container div.length-error","read":"text"},
+  {"key":"xhs.note_row","selector":".note-list-item, .note-card, .note-row, tr[data-note-id]","attributes":["href","data-note-id","data-status","class"],"read":"text"},
   {"key":"xhs.page","selector":"body","read":"text"}
 ]

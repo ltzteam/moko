@@ -50,6 +50,71 @@ public sealed class PublishTaskRunner(
                 sp.Message,
                 sp.CommitAttempted,
                 sp.NewEvents.Select(e => new AuditEventRecord(e.Sequence, e.Timestamp, e.Kind, e.Detail.ToJsonString())).ToArray())));
-        return await runner.RunAsync(adapter, executor, publishDraft, cancellationToken, serialProgress).ConfigureAwait(false);
+        var result = await runner.RunAsync(adapter, executor, publishDraft, cancellationToken, serialProgress).ConfigureAwait(false);
+        if (result.Status == PublishTaskStatus.Succeeded && string.IsNullOrWhiteSpace(result.PublishedUrl) && adapter is IPlatformPostPublishReader postReader)
+        {
+            result = await TryBackfillNoteAsync(result, confirmation, postReader, executor, cancellationToken).ConfigureAwait(false);
+        }
+        return result;
+    }
+
+    // 发布状态机已结束且串行浏览器门仍由 PublishService 持有：只读打开列表页并按固定 TabId 回查，绝不点击或重发。
+    private static async Task<PublishTaskResult> TryBackfillNoteAsync(
+        PublishTaskResult result, PublishConfirmation confirmation,
+        IPlatformPostPublishReader postReader, IEffectExecutor executor, CancellationToken cancellationToken)
+    {
+        try
+        {
+            ulong? tabId = ulong.TryParse(result.State.Data["tab_id"]?.ToJsonString(), out var parsed) ? parsed : null;
+            var noteTitle = confirmation.Snapshot.Title ?? "";
+            var noteBody = confirmation.Snapshot.Body ?? "";
+            var expectedAccount = confirmation.Target.AccountId;
+
+            await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Navigate, Url = postReader.LookupEntryUrl }, new Observation { TabId = tabId }, cancellationToken).ConfigureAwait(false);
+
+            ulong? lookupTabId = null;
+            for (var round = 0; round < 4; round++)
+            {
+                try
+                {
+                    var obs = await executor.ObserveAsync(postReader.BuildLookupQuery(lookupTabId), cancellationToken).ConfigureAwait(false);
+                    if (obs.TabId is { } observedTab) lookupTabId = observedTab;
+                    if (postReader.IsLookupBlocked(obs)) break;
+                    var match = postReader.FindUniqueNoteMatch(obs, expectedAccount, noteTitle, noteBody);
+                    if (match is not null)
+                    {
+                        var stateData = result.State.Data.DeepClone().AsObject();
+                        stateData["published_url"] = match.Url;
+                        stateData["published_id"] = match.NoteId;
+                        if (match.StatusCode != "unknown") stateData["platform_status"] = match.StatusCode;
+                        return result with
+                        {
+                            State = result.State with { Data = stateData },
+                            PublishedUrl = match.Url,
+                            ExternalContentId = match.NoteId,
+                            PlatformStatus = match.StatusCode == "unknown" ? null : match.StatusCode,
+                            Message = (result.Message ?? "已确认提交") + $"（平台笔记状态：{match.StatusLabel}）",
+                        };
+                    }
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // 单轮只读观察失败继续有限重试，绝不影响已确认成功的发布结果。
+                }
+                if (round < 3)
+                {
+                    try
+                    {
+                        await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Wait, DurationMs = 400 }, new Observation { TabId = lookupTabId }, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception) { break; }
+                }
+            }
+            return result with { Message = (result.Message ?? "已确认提交") + "（笔记状态自动回查未唯一确定，可在平台笔记管理中核对）" };
+        }
+        catch (Exception)
+        {
+            return result;
+        }
     }
 }

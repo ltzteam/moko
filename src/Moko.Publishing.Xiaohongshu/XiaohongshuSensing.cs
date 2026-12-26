@@ -41,6 +41,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 90, RequiredSelectorKeys = ["xhs.success"] },
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 89, PageStateFlag = "published" },
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 88, PageStateFlag = "submission_succeeded" },
+            new PageStateRule { Id = "note_management", Label = "笔记管理列表", Priority = 70, UrlIncludes = "notemanage" },
             new PageStateRule { Id = "compose_video_editor", Label = "视频发布编辑器", Priority = 60, UrlIncludes = "target=video" },
             new PageStateRule { Id = "compose_video_editor", Label = "视频发布编辑器", Priority = 55, RequiredSelectorKeys = ["xhs.title", "xhs.video_file"] },
             new PageStateRule { Id = "compose_editor", Label = "图文发布编辑器", Priority = 50, UrlIncludes = "/publish", ForbiddenSelectorKeys = ["xhs.video_file"] },
@@ -49,6 +50,14 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
         EditorReadySelectorKeys = ["xhs.title", "xhs.body"],
         Features =
         [
+            new PlatformFeatureDefinition
+            {
+                Id = "notes.manage", DisplayName = "笔记管理列表读取", Category = "notes",
+                Description = "只读列出笔记管理页中的笔记条目与审核状态；空列表不视为功能失效。",
+                EntryUrl = XiaohongshuNoteLookup.NoteManagementUrl, ApplicablePageStateIds = [XiaohongshuNoteLookup.NoteManagementPageStateId],
+                OptionalControlSelectorKeys = ["xhs.note_row"],
+                ReadbackSelectorKeys = ["xhs.note_row"],
+            },
             new PlatformFeatureDefinition
             {
                 Id = "account.read", DisplayName = "账号身份读取", Category = "account",
