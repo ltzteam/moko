@@ -58,7 +58,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
                 Description = "在图文编辑器填写标题与正文并准备发布；最终发布仍需人工确认。",
                 EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
                 RequiredControlSelectorKeys = ["xhs.title", "xhs.body"],
-                OptionalControlSelectorKeys = ["xhs.creator_tab"],
+                OptionalControlSelectorKeys = ["xhs.creator_tab", "xhs.schedule_switch"],
                 ReadbackSelectorKeys = ["xhs.title", "xhs.body"],
                 FinalSubmitSelectorKeys = ["xhs.publish", "xhs.publish_host"],
             },

@@ -202,6 +202,11 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             case "topic_plain_verify": return TopicPlainVerify(state, observation);
             case "review": return Review(state, observation);
             case "confirm":
+                if (Unique(observation, "xhs.publish", true) is { } stillPublish && stillPublish.Text?.Trim() == "定时发布" ||
+                    Unique(observation, "xhs.publish_host", true)?.Attributes.GetValueOrDefault("submit-text") == "定时发布")
+                {
+                    return Human(state, "确认阶段页面仍处于定时发布模式，已停止提交");
+                }
                 if (!SameOrigin(observation.Url, Text(state, "editor_url"))) return Human(state, "成功确认页面来源不符");
                 if (expected is null || actual != expected) return Human(state, "成功确认时发布账号无法确认或已变化");
                 var successPath = Uri.TryCreate(observation.Url, UriKind.Absolute, out var successUri) &&
@@ -593,11 +598,12 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (Normalize(title) != Normalize(Text(state, "title")) || Normalize(body) != Normalize(Text(state, "filled_body"))) return Human(state, "提交前标题或正文与填写结果不符");
         if (PreviewCount(observation) != Strings(state, "assets").Count) return Human(state, "提交前图片数量不符");
         if (Unique(observation, "xhs.title_hint", true) is not null || Unique(observation, "xhs.content_hint", true) is not null) return Human(state, "页面显示标题或正文长度错误");
+        if (EnsureUnscheduledMode(state, observation) is { } scheduleGuard) return scheduleGuard;
         var publish = Unique(observation, "xhs.publish", true);
         if (publish is null && Unique(observation, "xhs.publish_host", true) is { } host)
         {
             var submitText = host.Attributes.GetValueOrDefault("submit-text");
-            if (submitText is "发布" or "立即发布" or "定时发布")
+            if (submitText is "发布" or "立即发布")
             {
                 return Act(state, "confirm", new BrowserAction { Kind = ActionType.Click, Target = "xhs.publish_host", Committing = true });
             }
@@ -612,8 +618,45 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             return Human(state, "没有唯一可用的发布按钮");
         }
         var publishText = publish.Text?.Trim() ?? "";
-        if (publish.Role != "button" || publishText is not ("发布" or "立即发布" or "定时发布")) return Human(state, "发布按钮身份不明确，停止提交");
+        if (publish.Role != "button" || publishText is not ("发布" or "立即发布")) return Human(state, "发布按钮身份不明确，停止提交");
         return Act(state, "confirm", new BrowserAction { Kind = ActionType.Click, Target = "xhs.publish", Committing = true });
+    }
+
+    /// <summary>未配置定时发布时，宁可停止交人工也绝不带着开启的定时或「定时发布」按钮提交。</summary>
+    private static AdapterDecision? EnsureUnscheduledMode(AdapterState state, Observation observation)
+    {
+        var switches = observation.Elements.Where(element => element.Key == "xhs.schedule_switch").ToArray();
+        var publishText = Unique(observation, "xhs.publish", true)?.Text?.Trim();
+        var hostSubmitText = Unique(observation, "xhs.publish_host", true)?.Attributes.GetValueOrDefault("submit-text");
+        var scheduledLabel = publishText == "定时发布" || hostSubmitText == "定时发布";
+
+        if (switches.Length > 1) return Human(state, "页面存在多个定时开关，定时状态无法确认，已停止提交");
+        if (switches.Length == 1)
+        {
+            var node = switches[0];
+            bool? isOn = ReadSwitchOn(node);
+            if (isOn is null) return Human(state, "定时开关开启状态无法确认，已停止提交");
+            if (isOn.Value)
+            {
+                if (!node.Safe || !node.Enabled || !node.Visible) return Human(state, "定时开关已开启但当前不可操作，需人工关闭");
+                var closeAttempts = Number(state, "schedule_close_attempts");
+                if (closeAttempts >= 3) return Human(state, "多次关闭定时开关仍未生效，需人工核对定时状态");
+                state.Data["schedule_close_attempts"] = closeAttempts + 1;
+                return Act(state, "review", new BrowserAction { Kind = ActionType.Click, Target = "xhs.schedule_switch" });
+            }
+        }
+        if (scheduledLabel) return Human(state, "发布按钮处于定时发布状态但未找到可关闭的开启中定时开关，已停止提交");
+        return null;
+    }
+
+    private static bool? ReadSwitchOn(ElementSnapshot node)
+    {
+        var aria = (node.Attributes.GetValueOrDefault("aria-checked") ?? node.Attributes.GetValueOrDefault("data-checked"))?.Trim().ToLowerInvariant();
+        if (aria == "true") return true;
+        if (aria == "false") return false;
+        var cls = node.Attributes.GetValueOrDefault("class") ?? "";
+        if (cls.Contains("checked", StringComparison.OrdinalIgnoreCase)) return true;
+        return cls.Contains("switch", StringComparison.OrdinalIgnoreCase) ? false : null;
     }
 
     private static AdapterState BindObservation(AdapterState previous, Observation observation)
