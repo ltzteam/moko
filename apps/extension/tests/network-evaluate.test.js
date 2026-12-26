@@ -172,19 +172,22 @@ test('CDP evaluate uses Runtime.evaluate returnByValue/awaitPromise, truncates a
       return { result: { value: { answer: 42 } } };
     },
   });
-  const ok = await s.dispatch(env('evaluate', 1, { expression: '1+41' }));
+  const noToken = await s.dispatch(env('evaluate', 1, { expression: '1+41' }));
+  assert.equal(noToken.ok, false);
+  assert.equal(noToken.error.code, 'developer_script_not_allowed');
+  const ok = await s.dispatch(env('evaluate', 1, { expression: '1+41', diagnostic_confirmation_token: 'server-tok' }));
   assert.equal(ok.ok, true);
   assert.deepEqual(ok.result.value, { answer: 42 });
   const call = s.fake.calls.find((c) => c.method === 'Runtime.evaluate');
   assert.equal(call.params.returnByValue, true);
   assert.equal(call.params.awaitPromise, true);
 
-  const big = await s.dispatch(env('evaluate', 1, { expression: 'big()' }));
+  const big = await s.dispatch(env('evaluate', 1, { expression: 'big()', diagnostic_confirmation_token: 'server-tok' }));
   assert.equal(big.ok, true);
   assert.equal(big.result.truncated, true);
   assert.ok(big.result.value.length <= 256 * 1024);
 
-  const err = await s.dispatch(env('evaluate', 1, { expression: 'throw new Error()' }));
+  const err = await s.dispatch(env('evaluate', 1, { expression: 'throw new Error()', diagnostic_confirmation_token: 'server-tok' }));
   assert.equal(err.ok, false);
   assert.equal(err.error.code, 'js_exception');
   assert.ok(err.error.message.includes('boom'));

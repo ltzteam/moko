@@ -86,6 +86,12 @@
             </Border>
             <TextBlock Text="{Binding BrowserStatus}" Classes="secondary" TextWrapping="Wrap" />
             <TextBlock Text="{Binding ExtensionInfoText}" Classes="caption" TextWrapping="Wrap" />
+            <Border Classes="status" Padding="10,8" IsVisible="{Binding IsCdpSessionEnabled}">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding CdpSessionBanner}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <Button Content="断开全部调试器" Classes="small" HorizontalAlignment="Left" Command="{Binding DisconnectAllDebuggersCommand}" />
+              </StackPanel>
+            </Border>
             <TextBlock Text="安装或修复前会明确询问，并正常重启 Chrome；现有标签页和登录状态会继续保留。" Classes="caption" TextWrapping="Wrap" />
           </StackPanel>
         </Border>

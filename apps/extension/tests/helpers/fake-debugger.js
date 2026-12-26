@@ -11,6 +11,7 @@ export function makeFakeDebugger(overrides = {}) {
     documentRoot: { root: { nodeId: 1, nodeName: '#document' } },
     fillTagInfo: { tag: 'INPUT', type: 'text', contenteditable: false, value: 'before' },
     readbackValue: null,
+    focusedValue: true,
     hangingMethods: new Set(),
   };
   overrides.state && Object.assign(state, overrides.state);
@@ -86,7 +87,7 @@ export function makeFakeDebugger(overrides = {}) {
         case 'Runtime.callFunctionOn': {
           const fn = params.functionDeclaration || '';
           if (fn.includes('contenteditable: !!el.isContentEditable')) return respond({ result: { value: state.fillTagInfo } });
-          if (fn.includes('document.activeElement === this')) return respond({ result: { value: true } });
+          if (fn.includes('document.activeElement === this')) return respond({ result: { value: state.focusedValue } });
           if (fn.includes('setter.call(this, text)')) {
             const text = params.arguments?.[0]?.value;
             state.lastWrittenText = text;
@@ -94,9 +95,16 @@ export function makeFakeDebugger(overrides = {}) {
             return respond({ result: { value: text } });
           }
           if (fn.includes('selectNodeContents')) return respond({ result: { value: true } });
+          if (fn.includes('typeof el.matches')) {
+            const val = typeof state.guardMatch === 'function' ? state.guardMatch(params.backendNodeId, params.arguments?.[0]?.value) : state.guardMatch !== false;
+            return respond({ result: { value: val } });
+          }
           if (fn.includes('this.innerText || this.textContent')) {
             const val = state.readbackValue !== null ? state.readbackValue : (state.fillTagInfo.contenteditable ? (state.lastInsertedText || '') : state.fillTagInfo.value);
             return respond({ result: { value: val } });
+          }
+          if (fn.includes('window.getComputedStyle(el)')) {
+            return respond({ result: { value: { role: 'button', text: 'btn', value: '', bounds: { x: 1, y: 2, width: 60, height: 24 }, visible: true, enabled: true, focused: false, attributes: {} } } });
           }
           return respond({ result: { value: null } });
         }

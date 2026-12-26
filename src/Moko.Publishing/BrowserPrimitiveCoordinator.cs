@@ -25,7 +25,7 @@ public sealed class BrowserPrimitiveCoordinator(
 
     public async Task<BrowserPrimitiveResult> InvokePrimitiveAsync(BrowserPrimitiveCommand command, CancellationToken cancellationToken = default)
     {
-        if (command.Mode == BrowserPrimitiveModes.DiagnosticCdp && RequiresCdpSession(command) && cdpSession is { IsCdpEnabled: false })
+        if (command.Mode == BrowserPrimitiveModes.DiagnosticCdp && RequiresCdpSession(command) && cdpSession is not { IsCdpEnabled: true })
         {
             return BrowserPrimitiveResult.Failure(command.Primitive, "diagnostic_cdp_disabled", "会话级 CDP 诊断模式未开启", command.TabId);
         }
@@ -60,13 +60,8 @@ public sealed class BrowserPrimitiveCoordinator(
 
     private static bool RequiresCdpSession(BrowserPrimitiveCommand command)
     {
-        if (command.Primitive is BrowserPrimitiveNames.Navigate or BrowserPrimitiveNames.Click or BrowserPrimitiveNames.Fill or
-            BrowserPrimitiveNames.Upload or BrowserPrimitiveNames.KeyPress or BrowserPrimitiveNames.Scroll or
-            BrowserPrimitiveNames.Screenshot or BrowserPrimitiveNames.Network or BrowserPrimitiveNames.Evaluate)
-            return true;
-        if (command.Primitive == BrowserPrimitiveNames.Snapshot)
-            return command.Params["snapshot_kind"]?.GetValue<string>() == "ax";
-        return false;
+        // diagnostic_cdp 下除纯元数据查询（list_tabs / extension_info）外全部收敛到会话开关门禁，fail closed。
+        return command.Primitive is not (BrowserPrimitiveNames.ListTabs or BrowserPrimitiveNames.ExtensionInfo);
     }
 
     private async Task<BrowserPrimitiveResult> RunStandardInteractiveAsync(BrowserPrimitiveCommand command, CancellationToken cancellationToken)
@@ -82,7 +77,7 @@ public sealed class BrowserPrimitiveCoordinator(
                 return BrowserPrimitiveResult.Failure(command.Primitive, "invalid_url", "navigate 仅允许 http/https URL", command.TabId);
             try
             {
-                await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Navigate, Url = url }, new Observation(), cancellationToken).ConfigureAwait(false);
+                await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Navigate, Url = url }, new Observation { TabId = command.TabId }, cancellationToken).ConfigureAwait(false);
                 return new BrowserPrimitiveResult { Ok = true, Primitive = command.Primitive, TabId = command.TabId, Result = new JsonObject { ["mode"] = "standard", ["url"] = url } };
             }
             catch (ExecutorException error)

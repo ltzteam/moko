@@ -162,3 +162,30 @@ test('standard screenshot enforces budget, saves payload or reports permission e
   assert.equal(perm.error.code, 'screenshot_permission_unavailable');
   assert.match(perm.error.message, /CDP/);
 });
+
+test('screenshot respects max_width scaling and reports intrinsic width/height via header parsing', async () => {
+  // 构造最小 PNG 头（24 字节），宽 2000 高 800
+  const png = new Uint8Array(32);
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52], 0);
+  png[16] = 0x00; png[17] = 0x00; png[18] = 0x07; png[19] = 0xd0; // 2000
+  png[20] = 0x00; png[21] = 0x00; png[22] = 0x03; png[23] = 0x20; // 800
+  const b64 = Buffer.from(png).toString('base64');
+
+  const plainH = createBackgroundHarness();
+  plainH.chrome.tabs.captureVisibleTab = async () => `data:image/png;base64,${b64}`;
+  const plain = await plainH.dispatch(envelope('screenshot', { params: { format: 'png', max_width: 2500 } }));
+  assert.equal(plain.ok, true);
+  assert.equal(plain.result.width, 2000);
+  assert.equal(plain.result.height, 800);
+
+  const scaleH = createBackgroundHarness({
+    extraGlobals: {
+      __mokoReencodeImage: async (_b, _m, scale) => ({ base64: 'QQ==', width: Math.round(2000 * scale), height: Math.round(800 * scale) }),
+    },
+  });
+  scaleH.chrome.tabs.captureVisibleTab = async () => `data:image/png;base64,${b64}`;
+  const scaled = await scaleH.dispatch(envelope('screenshot', { params: { format: 'png', max_width: 1000 } }));
+  assert.equal(scaled.ok, true, JSON.stringify(scaled.error));
+  assert.equal(scaled.result.width, 1000);
+  assert.equal(scaled.result.height, 400);
+});

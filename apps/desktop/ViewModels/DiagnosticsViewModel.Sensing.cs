@@ -302,8 +302,7 @@ public sealed partial class DiagnosticsViewModel
         string originPath;
         if (verification is not null)
         {
-            var tabOrigin = inspection?.Tab?.Origin ?? "";
-            originPath = tabOrigin + verification.UrlPath;
+            originPath = verification.Origin + verification.UrlPath;
         }
         else
         {

@@ -332,7 +332,10 @@ internal static class FeatureTruthEvaluator
 
         var submitControls = feature.FinalSubmitSelectorKeys.Select(key =>
         {
-            var matches = observation is null ? [] : PageStateEvaluator.SafeMatches(observation, key);
+            // 提交按钮诊断展示不被 selector exclude 吞掉 disabled 状态（禁用按钮常因 exclude 标 Safe=false，仍需报告 enabled=false）。
+            var matches = observation is null
+                ? new List<ElementSnapshot>()
+                : observation.Elements.Where(e => string.Equals(e.Key, key, StringComparison.Ordinal)).ToList();
             return new SubmitControlSummary
             {
                 Key = key,

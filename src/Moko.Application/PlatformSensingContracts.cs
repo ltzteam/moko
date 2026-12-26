@@ -321,6 +321,7 @@ public sealed record SelectorHealthReport
     public bool Ok { get; init; }
     public string Platform { get; init; } = "";
     public string Environment { get; init; } = "unknown";
+    public string Origin { get; init; } = "";
     public string UrlPath { get; init; } = "";
     public PageStateInfo PageState { get; init; } = new();
     public string Status { get; init; } = "unverifiable";

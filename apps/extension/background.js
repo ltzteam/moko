@@ -174,14 +174,64 @@ function base64LengthFromString(b64) {
   return Math.max(0, Math.floor(clean.length * 3 / 4) - padding);
 }
 
+function decodeBase64Bytes(base64) {
+  const clean = String(base64 || '').replace(/\s+/g, '');
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const out = [];
+  let bits = 0;
+  let value = 0;
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i];
+    if (ch === '=') break;
+    const idx = alphabet.indexOf(ch);
+    if (idx < 0) continue;
+    value = (value << 6) | idx;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push((value >> bits) & 0xff);
+    }
+  }
+  return new Uint8Array(out);
+}
+
+// 只读解析 PNG IHDR 或 JPEG SOF 尺寸，无需 DOM/canvas 也能给出准确图片宽高。
+function readImageDimensions(base64) {
+  try {
+    const b = decodeBase64Bytes(base64);
+    if (b.length >= 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
+      const w = ((b[16] << 24) >>> 0) + (b[17] << 16) + (b[18] << 8) + b[19];
+      const h = ((b[20] << 24) >>> 0) + (b[21] << 16) + (b[22] << 8) + b[23];
+      return { width: w, height: h };
+    }
+    if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) {
+      let offset = 2;
+      while (offset + 9 < b.length) {
+        if (b[offset] !== 0xff) { offset += 1; continue; }
+        const marker = b[offset + 1];
+        if (marker === 0xff) { offset += 1; continue; }
+        if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { offset += 2; continue; }
+        const segLen = (b[offset + 2] << 8) + b[offset + 3];
+        if (segLen < 2) break;
+        const isSof = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+        if (isSof && offset + 9 < b.length) {
+          const height = (b[offset + 5] << 8) + b[offset + 6];
+          const width = (b[offset + 7] << 8) + b[offset + 8];
+          return { width, height };
+        }
+        offset += 2 + segLen;
+      }
+    }
+  } catch { /* 无法解析头时回退 canvas 尺寸 */ }
+  return null;
+}
+
 async function reencodeImageWithCanvas(base64, mimeType, scale, quality) {
   if (typeof globalThis !== 'undefined' && typeof globalThis.__mokoReencodeImage === 'function') {
     return globalThis.__mokoReencodeImage(base64, mimeType, scale, quality);
   }
-  if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined' || typeof fetch === 'undefined') return null;
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return null;
+  const bytes = decodeBase64Bytes(base64);
   const blob = new Blob([bytes], { type: mimeType });
   const bitmap = await createImageBitmap(blob);
   const width = Math.max(1, Math.round(bitmap.width * scale));
@@ -199,24 +249,41 @@ async function reencodeImageWithCanvas(base64, mimeType, scale, quality) {
   return { base64: btoa(binaryOut), width, height };
 }
 
-async function fitImageToBudget(rawDataUrlOrBase64, mimeType, quality, budgetChars = 700000) {
-  let base64 = String(rawDataUrlOrBase64 || '').replace(/^data:[^,]+,/, '');
-  let width = null;
-  let height = null;
-  if (base64.length <= budgetChars) {
-    return { ok: true, data_base64: base64, mime_type: mimeType, byte_count: base64LengthFromString(base64) };
+async function fitImageToBudget(rawDataUrlOrBase64, mimeType, quality, budgetChars = 700000, maxWidth = 1440) {
+  const base64 = String(rawDataUrlOrBase64 || '').replace(/^data:[^,]+,/, '');
+  const dims = readImageDimensions(base64);
+  const mwRaw = Number(maxWidth ?? 1440);
+  const maxTargetWidth = Math.min(2560, Math.max(1, Number.isFinite(mwRaw) ? mwRaw : 1440));
+  const baseScale = dims && dims.width > maxTargetWidth ? maxTargetWidth / dims.width : 1;
+  const mimeOut = mimeType === 'image/png' && baseScale === 1 ? 'image/png' : (mimeType === 'image/png' ? 'image/png' : 'image/jpeg');
+
+  if (baseScale === 1 && base64.length <= budgetChars) {
+    return {
+      ok: true,
+      data_base64: base64,
+      mime_type: mimeType,
+      byte_count: base64LengthFromString(base64),
+      width: dims ? dims.width : null,
+      height: dims ? dims.height : null,
+    };
   }
+
   const qualities = [Math.min(quality, 70), 55, 40, 30];
-  const scales = [1, 0.85, 0.7, 0.5, 0.35];
+  const factors = [1, 0.85, 0.7, 0.5, 0.35];
+  let lastRe = null;
   for (const q of qualities) {
-    for (const scale of scales) {
+    for (const factor of factors) {
+      const scale = baseScale * factor;
       try {
-        const re = await reencodeImageWithCanvas(base64, 'image/jpeg', scale, q);
+        const re = await reencodeImageWithCanvas(base64, mimeType, scale, q);
         if (!re || typeof re.base64 !== 'string') break;
+        lastRe = { re, scale };
         if (re.base64.length <= budgetChars) {
+          const outW = re.width || (dims ? Math.round(dims.width * scale) : null);
+          const outH = re.height || (dims ? Math.round(dims.height * scale) : null);
           return {
-            ok: true, data_base64: re.base64, mime_type: 'image/jpeg',
-            byte_count: base64LengthFromString(re.base64), width: re.width || null, height: re.height || null,
+            ok: true, data_base64: re.base64, mime_type: mimeType === 'image/png' ? 'image/png' : 'image/jpeg',
+            byte_count: base64LengthFromString(re.base64), width: outW, height: outH,
           };
         }
       } catch {
@@ -224,6 +291,8 @@ async function fitImageToBudget(rawDataUrlOrBase64, mimeType, quality, budgetCha
       }
     }
   }
+  void lastRe;
+  void mimeOut;
   return { ok: false, code: 'screenshot_too_large', message: '截图压缩后仍超过单帧预算限制' };
 }
 
@@ -366,7 +435,7 @@ async function evaluateWaitCondition(tabId, mode, condition, depth = 0) {
     if (mode !== 'diagnostic_cdp' || !(error?.message && /Receiving end|Could not establish|content script|tab/i.test(String(error.message)))) throw error;
     const tools = getCdpTools();
     if (!tools || typeof tools.probeSelector !== 'function') throw error;
-    const counts = await tools.probeSelector(tabId, selector, 8000);
+    const counts = await tools.probeSelector(tabId, selector, 8000, params.owner_token || 'default');
     const urlPath = safePathFromUrl((await chrome.tabs.get(tabId))?.url || '');
     return {
       matched: kind === 'selector'
@@ -479,7 +548,8 @@ async function runStandardScreenshot(tabId, params) {
   try {
     const dataUrl = await callTabsCaptureVisibleTab(tab?.windowId, { format, quality });
     if (typeof dataUrl !== 'string' || dataUrl.length === 0) throw new Error('captureVisibleTab 未返回图片数据');
-    const fitted = await fitImageToBudget(dataUrl, format === 'png' ? 'image/png' : 'image/jpeg', quality);
+    const maxWidth = Number(params.max_width ?? 1440);
+    const fitted = await fitImageToBudget(dataUrl, format === 'png' ? 'image/png' : 'image/jpeg', quality, 700000, maxWidth);
     if (!fitted.ok) return { error: { code: fitted.code, message: fitted.message, retryable: false } };
     return {
       result: {
@@ -527,15 +597,13 @@ async function handleBrowserPrimitive(message) {
       return primitiveFailure(requestId, primitive, 'unsupported_mode', 'evaluate 原语仅在 diagnostic_cdp 模式可用', tabId);
     }
     if (mode === 'diagnostic_cdp' && ['snapshot', 'navigate', 'click', 'fill', 'upload', 'key_press', 'scroll', 'screenshot', 'network', 'evaluate'].includes(primitive)) {
-      if (primitive === 'snapshot' && params.snapshot_kind === 'selectors') {
-        // 选择器快照在 CDP 模式下也可走只读 content script，但如果未注入则回退 CDP DOM
-      }
       const tools = getCdpTools();
       if (!tools) {
         return primitiveFailure(requestId, primitive, 'extension_outdated', '扩展缺少 CDP 模块，请重载扩展', tabId);
       }
       const ownerToken = message.owner_token || params.owner_token || 'default';
-      const outcome = await tools.invoke(primitive, tabId, { ...params, owner_token: ownerToken }, { timeoutMs: message.timeout_ms || params.timeout_ms, ownerToken });
+      const tokenField = message.diagnostic_confirmation_token ? { diagnostic_confirmation_token: message.diagnostic_confirmation_token } : {};
+      const outcome = await tools.invoke(primitive, tabId, { ...params, ...tokenField, owner_token: ownerToken }, { timeoutMs: message.timeout_ms || params.timeout_ms, ownerToken });
       if (outcome.ok) return primitiveSuccess(requestId, primitive, outcome.result, outcome.result?.tab_id ?? tabId);
       const failure = primitiveFailure(requestId, primitive, outcome.error?.code || 'primitive_error', outcome.error?.message || '原语执行失败', tabId, !!outcome.error?.retryable, outcome.error?.details);
       if (outcome.result !== undefined) failure.result = outcome.result;

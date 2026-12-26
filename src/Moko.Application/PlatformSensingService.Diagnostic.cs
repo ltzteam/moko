@@ -205,97 +205,127 @@ public sealed partial class PlatformSensingService
             }
         }
 
-        // 4. 真实域名保护提交/删除目标硬拦截（即使 Confirmed=true 也拒绝）。
-        if (!isLocal && ShouldCheckProtectedTarget(primitive, parameters))
+        // 诊断动作与正式发布共享同一把浏览器互斥门（有界等待最多 2s，不抢鼠标、不死锁）。
+        bool gateEntered;
+        try
         {
-            var (isProtected, guardNote) = await CheckProtectedCommitTargetAsync(request, primitive, realUrl, parameters, cancellationToken).ConfigureAwait(false);
-            if (isProtected)
-            {
-                var blocked = FailAction(request, primitive, mode, "protected_commit_target",
-                    "诊断动作命中平台最终发布/提交或删除保护目标，已硬拦截（确认弹窗也不能解除该保护）。", tabId: request.TabId, details: new JsonObject { ["reason"] = guardNote, ["target"] = JsonValue.Create(ReadTargetString(parameters)) });
-                RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, true, stopwatch.ElapsedMilliseconds, false, "protected_commit_target");
-                return blocked;
-            }
-            if (guardNote == "__check_unavailable")
-            {
-                var failClosed = FailAction(request, primitive, mode, "protected_check_unavailable",
-                    "无法在真实页面上完成保护目标只读预检，为安全起见未执行动作。", tabId: request.TabId);
-                RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, true, stopwatch.ElapsedMilliseconds, false, "protected_check_unavailable");
-                return failClosed;
-            }
+            gateEntered = await _browserGate.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
         }
-
-        if (primitive == BrowserPrimitiveNames.Evaluate)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            var script = parameters["expression"]?.GetValue<string>() ?? parameters["script"]?.GetValue<string>() ?? "";
-            if (!_confirmationTokens.Consume(request.ConfirmationToken, request.TabId, script))
-            {
-                var badToken = FailAction(request, primitive, mode, "invalid_confirmation_token", "开发者脚本确认令牌无效、已消费、已过期或与目标 tab/脚本不匹配。", tabId: request.TabId);
-                RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, stopwatch.ElapsedMilliseconds, false, "invalid_confirmation_token");
-                return badToken;
-            }
+            throw;
         }
-
-        // 5. 执行动作（standard 走 BrowserExecutor 可信输入，diagnostic_cdp 走扩展白名单原语）。
-        var outcome = await ExecuteThroughChannelAsync(request, primitive, mode, request.TabId, parameters, cancellationToken).ConfigureAwait(false);
-        InvalidateCache();
-
-        if (outcome.Ok && primitive == BrowserPrimitiveNames.Screenshot && outcome.Result is { } shotResult && _evidenceStore is not null)
+        if (!gateEntered)
         {
-            try
+            var busy = FailAction(request, primitive, mode, "browser_busy", "浏览器正被正式发布或其他任务占用，诊断动作未执行，请稍后再试。", tabId: request.TabId);
+            RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, stopwatch.ElapsedMilliseconds, false, "browser_busy");
+            return busy;
+        }
+        try
+        {
+            // 4. 真实域名保护提交/删除目标硬拦截（即使 Confirmed=true 也拒绝）。
+            if (!isLocal && ShouldCheckProtectedTarget(primitive, parameters))
             {
-                var base64 = shotResult["data_base64"]?.GetValue<string>() ?? "";
-                if (base64.Length > 0)
+                var (isProtected, guardNote) = await CheckProtectedCommitTargetAsync(request, primitive, realUrl, parameters, cancellationToken).ConfigureAwait(false);
+                if (isProtected)
                 {
-                    var mime = shotResult["mime_type"]?.GetValue<string>() ?? "image/jpeg";
-                    var width = shotResult["width"]?.GetValue<int>() ?? 0;
-                    var height = shotResult["height"]?.GetValue<int>() ?? 0;
-                    var evidence = await _evidenceStore.SaveScreenshotAsync(base64, mime, width, height, request.TabId ?? 0, realUrl, cancellationToken).ConfigureAwait(false);
-                    var cleaned = (JsonObject)shotResult.DeepClone();
-                    cleaned.Remove("data_base64");
-                    cleaned["screenshot_path"] = evidence.FilePath;
-                    cleaned["screenshot_file_name"] = evidence.FileName;
-                    cleaned["byte_count"] = evidence.ByteCount;
-                    outcome = outcome with { Result = cleaned };
+                    var blocked = FailAction(request, primitive, mode, "protected_commit_target",
+                        "诊断动作命中平台最终发布/提交或删除保护目标，已硬拦截（确认弹窗也不能解除该保护）。", tabId: request.TabId, details: new JsonObject { ["reason"] = guardNote, ["target"] = JsonValue.Create(ReadTargetString(parameters)) });
+                    RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, true, stopwatch.ElapsedMilliseconds, false, "protected_commit_target");
+                    return blocked;
+                }
+                if (guardNote == "__stale_ref")
+                {
+                    var stale = FailAction(request, primitive, mode, "stale_ref", "目标 @e ref 已失效或不属于当前快照，请重新执行 AX snapshot。", tabId: request.TabId);
+                    RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, stopwatch.ElapsedMilliseconds, false, "stale_ref");
+                    return stale;
+                }
+                if (guardNote == "__check_unavailable")
+                {
+                    var failClosed = FailAction(request, primitive, mode, "protected_check_unavailable",
+                        "无法在真实页面上完成保护目标只读预检，为安全起见未执行动作。", tabId: request.TabId);
+                    RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, true, stopwatch.ElapsedMilliseconds, false, "protected_check_unavailable");
+                    return failClosed;
                 }
             }
-            catch (Exception error)
+
+            if (primitive == BrowserPrimitiveNames.Evaluate)
             {
-                outcome = outcome with { Ok = false, Error = new SensingErrorInfo { Code = "screenshot_evidence_save_failed", Message = Truncate(error.Message, 200) ?? "截图证据保存失败" } };
+                var script = parameters["expression"]?.GetValue<string>() ?? parameters["script"]?.GetValue<string>() ?? "";
+                if (!_confirmationTokens.Consume(request.ConfirmationToken, request.TabId, script))
+                {
+                    var badToken = FailAction(request, primitive, mode, "invalid_confirmation_token", "开发者脚本确认令牌无效、已消费、已过期或与目标 tab/脚本不匹配。", tabId: request.TabId);
+                    RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, stopwatch.ElapsedMilliseconds, false, "invalid_confirmation_token");
+                    return badToken;
+                }
+                parameters["diagnostic_confirmation_token"] = request.ConfirmationToken;
             }
-        }
 
-        if (StateChangingPrimitives.Contains(primitive) || mode == BrowserPrimitiveModes.DiagnosticCdp)
-        {
-            var post = await BuildPostActionSummaryAsync(request.TabId, cancellationToken).ConfigureAwait(false);
-            outcome = outcome with { PostActionSummary = post };
-        }
+            // 5. 执行动作（standard 走 BrowserExecutor 可信输入，diagnostic_cdp 走扩展白名单原语）。
+            var outcome = await ExecuteThroughChannelAsync(request, primitive, mode, request.TabId, parameters, cancellationToken).ConfigureAwait(false);
+            InvalidateCache();
 
-        outcome = outcome with { DurationMs = stopwatch.ElapsedMilliseconds };
-        if (primitive == BrowserPrimitiveNames.Network && request.TabId is { } netTab)
-        {
-            var cmd = parameters["cmd"]?.GetValue<string>() ?? "";
-            if (outcome.Ok && cmd == "start") _activeNetworkCaptures[netTab] = true;
-            if (outcome.Ok && cmd == "stop") _activeNetworkCaptures.TryRemove(netTab, out _);
-        }
-        if (primitive == BrowserPrimitiveNames.Evaluate)
-        {
-            var scriptText = parameters["expression"]?.GetValue<string>() ?? "";
-            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(scriptText)));
-            outcome = outcome with
+            if (outcome.Ok && primitive == BrowserPrimitiveNames.Screenshot && outcome.Result is { } shotResult && _evidenceStore is not null)
             {
-                ScriptExecutedOnLiveOrigin = !isLocal && outcome.Ok,
-                Result = MergeScriptFlag(outcome.Result, !isLocal),
-            };
-            RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, outcome.DurationMs, outcome.Ok, outcome.Error?.Code,
-                operation: "evaluate", scriptHash: hash, scriptLength: scriptText.Length);
+                try
+                {
+                    var base64 = shotResult["data_base64"]?.GetValue<string>() ?? "";
+                    if (base64.Length > 0)
+                    {
+                        var mime = shotResult["mime_type"]?.GetValue<string>() ?? "image/jpeg";
+                        var width = shotResult["width"]?.GetValue<int>() ?? 0;
+                        var height = shotResult["height"]?.GetValue<int>() ?? 0;
+                        var evidence = await _evidenceStore.SaveScreenshotAsync(base64, mime, width, height, request.TabId ?? 0, realUrl, cancellationToken).ConfigureAwait(false);
+                        var cleaned = (JsonObject)shotResult.DeepClone();
+                        cleaned.Remove("data_base64");
+                        cleaned["screenshot_path"] = evidence.FilePath;
+                        cleaned["screenshot_file_name"] = evidence.FileName;
+                        cleaned["byte_count"] = evidence.ByteCount;
+                        outcome = outcome with { Result = cleaned };
+                    }
+                }
+                catch (Exception error)
+                {
+                    outcome = outcome with { Ok = false, Error = new SensingErrorInfo { Code = "screenshot_evidence_save_failed", Message = Truncate(error.Message, 200) ?? "截图证据保存失败" } };
+                }
+            }
+
+            if (StateChangingPrimitives.Contains(primitive) || mode == BrowserPrimitiveModes.DiagnosticCdp)
+            {
+                var post = await BuildPostActionSummaryAsync(request.TabId, cancellationToken).ConfigureAwait(false);
+                outcome = outcome with { PostActionSummary = post };
+            }
+
+            outcome = outcome with { DurationMs = stopwatch.ElapsedMilliseconds };
+            if (primitive == BrowserPrimitiveNames.Network && request.TabId is { } netTab)
+            {
+                var cmd = parameters["cmd"]?.GetValue<string>() ?? "";
+                if (outcome.Ok && cmd == "start") _activeNetworkCaptures[netTab] = true;
+                if (outcome.Ok && cmd == "stop") _activeNetworkCaptures.TryRemove(netTab, out _);
+            }
+            if (primitive == BrowserPrimitiveNames.Evaluate)
+            {
+                var scriptText = parameters["expression"]?.GetValue<string>() ?? "";
+                var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(scriptText)));
+                outcome = outcome with
+                {
+                    ScriptExecutedOnLiveOrigin = !isLocal && outcome.Ok,
+                    Result = MergeScriptFlag(outcome.Result, !isLocal),
+                };
+                RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, outcome.DurationMs, outcome.Ok, outcome.Error?.Code,
+                    operation: "evaluate", scriptHash: hash, scriptLength: scriptText.Length);
+            }
+            else
+            {
+                var op = primitive == BrowserPrimitiveNames.Network ? "network:" + (parameters["cmd"]?.GetValue<string>() ?? "") : null;
+                RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, outcome.DurationMs, outcome.Ok, outcome.Error?.Code, operation: op);
+            }
+            return outcome;
         }
-        else
+        finally
         {
-            var op = primitive == BrowserPrimitiveNames.Network ? "network:" + (parameters["cmd"]?.GetValue<string>() ?? "") : null;
-            RecordAudit(request, primitive, mode, request.TabId, originPath, request.Confirmed, false, outcome.DurationMs, outcome.Ok, outcome.Error?.Code, operation: op);
+            _browserGate.Release();
         }
-        return outcome;
     }
 
     private async Task<DiagnosticActionResult> ExecuteThroughChannelAsync(
@@ -393,6 +423,20 @@ public sealed partial class PlatformSensingService
             }
         }
 
+        // @e ref 目标与 CDP 模式下 CSS 目标优先使用扩展原子 target_check（直接对解析节点 element.matches，穿透 shadow DOM 且不受 exclude 影响）。
+        var isRefTarget = targetStr is not null && targetStr.StartsWith("@e", StringComparison.Ordinal);
+        if (isRefTarget || (primitive is BrowserPrimitiveNames.Click or BrowserPrimitiveNames.Fill && !string.IsNullOrWhiteSpace(targetStr) && request.Mode == BrowserPrimitiveModes.DiagnosticCdp))
+        {
+            var checkResult = await TryTargetCheckAsync(request, targetStr!, protectedCss, cancellationToken).ConfigureAwait(false);
+            if (checkResult.Outcome == "checked")
+                return checkResult.Matches ? (true, "target_check_element_matches") : (false, "");
+            if (checkResult.Outcome == "stale_ref")
+                return (false, "__stale_ref");
+            if (isRefTarget)
+                return (false, "__check_unavailable"); // @e ref 无法完成保护核验时 fail closed，绝不放行
+            // CSS 目标在 target_check 未实现时回退下方只读 Observation 几何比对
+        }
+
         // 再做只读目标/焦点解析（Exclude=null 保证 disabled 的提交按钮同样命中保护查询）。
         var probeSelectors = new List<SelectorQuery>();
         var targetProbeKey = "__diag_protection_target";
@@ -487,6 +531,47 @@ public sealed partial class PlatformSensingService
             }
         }
         return (false, "");
+    }
+
+    private async Task<(string Outcome, bool Matches)> TryTargetCheckAsync(
+        DiagnosticActionRequest request,
+        string target,
+        IReadOnlyList<string> protectedCss,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _transport.InvokePrimitiveAsync(new BrowserPrimitiveCommand
+            {
+                Primitive = BrowserPrimitiveNames.Snapshot,
+                Mode = request.Mode == BrowserPrimitiveModes.DiagnosticCdp ? BrowserPrimitiveModes.DiagnosticCdp : BrowserPrimitiveModes.Standard,
+                TabId = request.TabId,
+                TimeoutMs = 8000,
+                Params = new JsonObject
+                {
+                    ["target_check"] = new JsonObject
+                    {
+                        ["target"] = target,
+                        ["protected_selectors"] = new JsonArray(protectedCss.Select(c => (JsonNode)c).ToArray()),
+                    },
+                },
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (result.Ok && result.Result?["matches"] is { } m)
+            {
+                try { return ("checked", m.GetValue<bool>()); } catch { }
+            }
+            if (!result.Ok && result.Error?.Code == "stale_ref") return ("stale_ref", false);
+            return ("unsupported", false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return ("unsupported", false);
+        }
     }
 
     private static bool SameRect(Rect a, Rect b) =>

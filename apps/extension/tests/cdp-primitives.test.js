@@ -230,3 +230,65 @@ test('session close message detaches attached debuggers and clears ref buckets',
   assert.equal(port.messages[0].ok, true);
   assert.ok(s.fake.calls.some((c) => c.method === 'Page.navigate' || c.method === 'Accessibility.getFullAXTree'));
 });
+
+test('review regressions: password and unfocused fill rejected; single char key not double-typed', async () => {
+  const pw = setup({}, { state: { fillTagInfo: { tag: 'INPUT', type: 'password', contenteditable: false, value: 'secret' } } });
+  const pwRes = await pw.dispatch(envelope('fill', 'diagnostic_cdp', 1, { target: '#pw', text: 'abc' }));
+  assert.equal(pwRes.ok, false);
+  assert.equal(pwRes.error.code, 'unsupported_fill_target');
+  assert.ok(!pw.fake.calls.some((c) => c.method === 'Input.insertText' || (c.params?.functionDeclaration || '').includes('setter.call')));
+
+  const noFocus = setup({}, { state: { fillTagInfo: { tag: 'INPUT', type: 'text', contenteditable: false, value: 'a' }, focusedValue: false } });
+  const nfRes = await noFocus.dispatch(envelope('fill', 'diagnostic_cdp', 1, { target: '#t', text: 'abc' }));
+  assert.equal(nfRes.ok, false);
+  assert.equal(nfRes.error.code, 'focus_failed');
+  assert.ok(!noFocus.fake.calls.some((c) => (c.params?.functionDeclaration || '').includes('setter.call')));
+
+  const keyS = setup();
+  await keyS.dispatch(envelope('key_press', 'diagnostic_cdp', 1, { key: 'a' }));
+  const keyEvents = keyS.fake.calls.filter((c) => c.method === 'Input.dispatchKeyEvent').map((c) => c.params);
+  const withText = keyEvents.filter((e) => e.text !== undefined && e.text !== '');
+  assert.equal(withText.length, 1, '可打印字符只应产生一次文本输入事件');
+  assert.equal(withText[0].type, 'char');
+});
+
+test('review regressions: CDP selector snapshot works and target_check blocks @e ref matching protected selector', async () => {
+  const s = setup({}, {
+    state: {
+      axTrees: { 1: { nodes: [{ nodeId: 'r', role: { value: 'RootWebArea' }, childIds: ['b'] }, { nodeId: 'b', parentId: 'r', role: { value: 'button' }, name: { value: 'Post' }, backendDOMNodeId: 901 }] } },
+      describeNode: { 901: { nodeId: 901, backendNodeId: 901, nodeName: 'BUTTON', attributes: ['data-testid', 'tweetButton'] }, 1001: { nodeId: 1001, backendNodeId: 1001, nodeName: 'DIV', attributes: [] } },
+      querySelectorAll: { '.tweet': [1001] },
+      guardMatch: (backendId) => backendId === 901,
+    },
+  });
+  const selSnap = await s.dispatch(envelope('snapshot', 'diagnostic_cdp', 1, { snapshot_kind: 'selectors', query: { selectors: [{ key: 'k', selector: '.tweet' }] } }));
+  assert.equal(selSnap.ok, true, JSON.stringify(selSnap.error));
+  assert.equal(selSnap.result.snapshot_kind, 'selectors');
+  assert.ok(selSnap.result.elements.length >= 1);
+  assert.ok(selSnap.result.observation && Array.isArray(selSnap.result.observation.elements));
+
+  const ax = await s.dispatch(envelope('snapshot', 'diagnostic_cdp', 1, { snapshot_kind: 'ax' }));
+  const ref = ax.result.nodes[0].children.find((n) => n.ref).ref;
+  const guardHit = await s.dispatch(envelope('snapshot', 'diagnostic_cdp', 1, {
+    target_check: { target: ref, protected_selectors: ['[data-testid="tweetButton"]'] },
+  }));
+  assert.equal(guardHit.ok, true, JSON.stringify(guardHit.error));
+  assert.equal(guardHit.result.matches, true);
+});
+
+test('review regressions: navigate wait selector polls until present and times out cleanly', async () => {
+  let queries = 0;
+  const s = setup({}, {
+    state: {
+      querySelectorAll: () => { queries += 1; return queries >= 3 ? [42] : []; },
+    },
+  });
+  const ok = await s.dispatch(envelope('navigate', 'diagnostic_cdp', 1, { url: 'http://localhost:8765/fixtures/local-editor.html', wait: '.ready' }, 3000));
+  assert.equal(ok.ok, true, JSON.stringify(ok.error));
+  assert.ok(queries >= 3);
+
+  const neverS = setup({}, { state: { querySelectorAll: () => [] } });
+  const timeout = await neverS.dispatch(envelope('navigate', 'diagnostic_cdp', 1, { url: 'http://localhost:8765/fixtures/local-editor.html', wait: { selector: '.never' }, timeout_ms: 200 }, 200));
+  assert.equal(timeout.ok, false);
+  assert.equal(timeout.error.code, 'wait_timeout');
+});

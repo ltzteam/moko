@@ -74,7 +74,7 @@ public partial class App : Avalonia.Application
                 {
                     UiPreferences.SaveThemeMode(mode);
                     RequestedThemeVariant = UiPreferences.ResolveVariant(mode);
-                }, endpointStore: endpointStore, environment: Environment.GetEnvironmentVariable),
+                }, endpointStore: endpointStore, environment: Environment.GetEnvironmentVariable, cdpSession: cdpSession),
                 new DiagnosticsViewModel(runner, executor, interactions, sensingService, primitiveCoordinator, evidenceStore, sharedBrowserGate, platforms, revealInFolder: null, cdpSession: cdpSession));
             window.DataContext = _main;
             desktop.MainWindow = window;

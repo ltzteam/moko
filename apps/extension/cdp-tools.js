@@ -445,12 +445,14 @@ function createCdpTools(chrome, deps = {}) {
     const info = functionResultValue(await callOnNode(tabId, resolved.backendNodeId, INSPECT_NODE_FN, [], ctx.cmdTimeout)) || {};
     const tag = String(info.tag || '').toUpperCase();
     if (tag === 'INPUT' && info.type === 'file') throw codedError('unsupported_fill_target', 'input[type=file] 请使用 upload 原语');
+    if (tag === 'INPUT' && info.type === 'password') throw codedError('unsupported_fill_target', '安全起见拒绝填充 password 密码输入框');
     if (tag !== 'INPUT' && tag !== 'TEXTAREA' && info.contenteditable !== true) throw codedError('unsupported_fill_target', `不支持填充的目标元素类型：${tag}`);
 
     // 真实鼠标点击聚焦
     const center = await nodeCenter(tabId, resolved.backendNodeId, ctx.cmdTimeout);
     await mouseClickSequence(tabId, center.x, center.y, ctx.cmdTimeout);
     const focused = functionResultValue(await callOnNode(tabId, resolved.backendNodeId, FOCUS_CHECK_FN, [], ctx.cmdTimeout));
+    if (focused !== true) throw codedError('focus_failed', '点击后目标未获得焦点（document.activeElement 校验失败），已中止填充', true);
 
     const beforeValue = typeof info.value === 'string' ? info.value : '';
     let afterValue = '';
@@ -535,9 +537,12 @@ function createCdpTools(chrome, deps = {}) {
     for (let i = 0; i < repeat; i += 1) {
       const mapped = keyMap[key] || { windowsVirtualKeyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0, code: key, text: key.length === 1 ? key : undefined };
       const base = { key, code: mapped.code, windowsVirtualKeyCode: mapped.windowsVirtualKeyCode, nativeVirtualKeyCode: mapped.windowsVirtualKeyCode, modifiers };
-      await sendCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(mapped.text !== undefined && modifiers === 0 ? { text: mapped.text } : {}) }, ctx.cmdTimeout);
       if (key.length === 1 && modifiers === 0) {
+        // 可打印单字符：rawKeyDown 不带 text + 单次 char 事件，避免 keyDown.text 与 char 各输入一次。
+        await sendCdp(tabId, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base }, ctx.cmdTimeout);
         await sendCdp(tabId, 'Input.dispatchKeyEvent', { type: 'char', text: key, key, unmodifiedText: key }, ctx.cmdTimeout);
+      } else {
+        await sendCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(mapped.text !== undefined && modifiers === 0 ? { text: mapped.text } : {}) }, ctx.cmdTimeout);
       }
       await sendCdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base }, ctx.cmdTimeout);
     }
@@ -589,14 +594,33 @@ function createCdpTools(chrome, deps = {}) {
       if (navResult?.errorText) throw codedError('navigate_failed', `导航失败：${navResult.errorText}`, true);
     }
 
-    const waitMode = params.wait || 'load';
+    const waitMode = params.wait ?? 'load';
     const timeoutRaw = Number(params.timeout_ms ?? ctx.timeoutMs ?? 30000);
     const waitTimeout = Math.min(60000, Math.max(100, Number.isFinite(timeoutRaw) ? timeoutRaw : 30000));
     let loadCompleted = true;
     if (waitMode === 'load') {
       loadCompleted = await waitForLoadComplete(targetTabId, waitTimeout);
-    } else if (typeof waitMode === 'string' && waitMode.startsWith('{')) {
-      loadCompleted = false;
+    } else if (waitMode !== 'none') {
+      let selector = null;
+      if (typeof waitMode === 'string') {
+        if (waitMode.trim().startsWith('{')) {
+          try { const o = JSON.parse(waitMode); selector = o.selector || o.condition?.selector || null; } catch { selector = waitMode; }
+        } else selector = waitMode;
+      } else if (waitMode && typeof waitMode === 'object') {
+        selector = waitMode.selector || waitMode.condition?.selector || null;
+      }
+      if (selector) {
+        const started = nowFn();
+        for (;;) {
+          const remaining = waitTimeout - (nowFn() - started);
+          const ids = await querySelectorAllPierce(targetTabId, String(selector), Math.min(Math.max(200, remaining), 5000)).catch(() => []);
+          if (ids.length > 0) break;
+          if (remaining <= 0) {
+            throw codedError('wait_timeout', `navigate 后等待 selector 超时：${String(selector).slice(0, 120)}`, true, { selector: String(selector), last_observation: { match_count: 0 } });
+          }
+          await new Promise((resolve) => setTimeoutFn(resolve, Math.min(150, remaining)));
+        }
+      }
     }
     return { tab_id: targetTabId, url, new_tab: newTab, load_completed: loadCompleted };
   }
@@ -753,7 +777,7 @@ function createCdpTools(chrome, deps = {}) {
     const fitter = deps.fitImageToBudget || (typeof fitImageToBudget === 'function' ? fitImageToBudget : null);
     let fitted;
     if (fitter) {
-      fitted = await fitter(rawB64, mime, quality);
+      fitted = await fitter(rawB64, mime, quality, 700000, params.max_width ?? 1440);
     } else if (rawB64.length <= 700000) {
       fitted = { ok: true, data_base64: rawB64, mime_type: mime };
     } else {
@@ -764,9 +788,65 @@ function createCdpTools(chrome, deps = {}) {
       ...fitted,
       format,
       tab_id: tabId,
+      width: fitted.width ?? null,
+      height: fitted.height ?? null,
       captured_at: new Date().toISOString(),
       mode: 'diagnostic_cdp',
     };
+  }
+
+  const GUARD_MATCH_FN = "function(selectors) { const el = this; if (!el || typeof el.matches !== 'function') return false; for (let i = 0; i < selectors.length; i++) { try { if (el.matches(selectors[i])) return true; } catch (e) {} } return false; }";
+  const ELEMENT_READ_FN = "function(attrs, readRule) { const el = this; const r = el.getBoundingClientRect(); const st = window.getComputedStyle(el); const attr = {}; for (const a of attrs) { const v = el.getAttribute(a); if (v !== null) attr[a] = v; } let val = ''; if (readRule === 'text') val = el.innerText || ''; else if (typeof el.value === 'string') val = el.value; else val = el.innerText || ''; const role = el.getAttribute('role') || (el.tagName === 'BUTTON' ? 'button' : (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' ? 'textbox' : null)); return { role, text: el.getAttribute('aria-label') || el.innerText || '', value: val, bounds: { x: r.x, y: r.y, width: r.width, height: r.height }, visible: st.display !== 'none' && st.visibility !== 'hidden' && r.width > 0 && r.height > 0, enabled: !el.disabled && el.getAttribute('aria-disabled') !== 'true', focused: document.activeElement === el, attributes: attr }; }";
+
+  async function targetGuardCheck(tabId, check, ctx) {
+    await ensureAttached(tabId, ctx.ownerToken, ctx.cmdTimeout);
+    const target = String(check.target || '');
+    const selectors = Array.isArray(check.protected_selectors) ? check.protected_selectors.map(String).slice(0, 64) : [];
+    const resolved = await resolveTarget(tabId, target, ctx.cmdTimeout);
+    if (selectors.length === 0) return { matches: false, backend_node_id: resolved.backendNodeId };
+    const resp = await callOnNode(tabId, resolved.backendNodeId, GUARD_MATCH_FN, [selectors], ctx.cmdTimeout);
+    const value = resp && resp.result ? resp.result.value : false;
+    return { matches: value === true, backend_node_id: resolved.backendNodeId };
+  }
+
+  async function cdpSelectorSnapshot(tabId, params, ctx) {
+    await ensureAttached(tabId, ctx.ownerToken, ctx.cmdTimeout);
+    const rawQuery = params.query && typeof params.query === 'object' ? params.query : {};
+    const selectors = Array.isArray(rawQuery.selectors) ? rawQuery.selectors : (Array.isArray(params.selectors) ? params.selectors : []);
+    const elements = [];
+    for (const item of selectors) {
+      const key = String(item?.key || item?.selector || '');
+      const selector = String(item?.selector || '');
+      const attrs = Array.isArray(item?.attributes) ? item.attributes.map(String) : [];
+      const readRule = item?.read || 'auto';
+      let ids = [];
+      try {
+        ids = await querySelectorAllPierce(tabId, selector, ctx.cmdTimeout);
+      } catch (error) {
+        if (error && error.code === 'invalid_selector') throw error;
+        continue;
+      }
+      for (const nodeId of ids.slice(0, 50)) {
+        try {
+          const desc = await sendCdp(tabId, 'DOM.describeNode', { nodeId }, ctx.cmdTimeout);
+          const backendNodeId = desc?.node?.backendNodeId;
+          if (!backendNodeId) continue;
+          const snap = await sendCdp(tabId, 'Runtime.callFunctionOn', {
+            backendNodeId, functionDeclaration: ELEMENT_READ_FN,
+            arguments: [{ value: attrs }, { value: readRule }], returnByValue: true,
+          }, ctx.cmdTimeout);
+          const val = snap?.result?.value;
+          if (val) elements.push({ key, safe: true, ...val });
+        } catch { /* skip vanished nodes */ }
+      }
+    }
+    const tab = await chrome.tabs.get(tabId);
+    const nowIso = new Date().toISOString();
+    const observation = {
+      url: tab?.url || '', title: tab?.title || '', captured_at: nowIso, tab_id: tabId,
+      elements, page_state: {}, storage: {}, query: rawQuery,
+    };
+    return { snapshot_kind: 'selectors', tab_id: tabId, url: observation.url, captured_at: nowIso, elements, observation };
   }
 
   async function lightSummary(tabId, timeoutMs) {
@@ -783,6 +863,9 @@ function createCdpTools(chrome, deps = {}) {
     const expression = typeof params.expression === 'string' ? params.expression : (typeof params.script === 'string' ? params.script : '');
     if (!expression.trim()) throw codedError('invalid_script', 'evaluate 需要非空 expression 字符串');
     if (expression.length > 65536) throw codedError('invalid_script', 'expression 长度超过 64 KiB 上限');
+    if (typeof params.diagnostic_confirmation_token !== 'string' || params.diagnostic_confirmation_token.length === 0) {
+      throw codedError('developer_script_not_allowed', 'evaluate 缺少服务端确认令牌标记');
+    }
     await ensureAttached(tabId, ctx.ownerToken, ctx.cmdTimeout);
     const budget = Math.min(10000, Math.max(100, Number(ctx.timeoutMs) || 10000)); // 超时上限 10s
     const resp = await sendCdp(tabId, 'Runtime.evaluate', {
@@ -827,7 +910,14 @@ function createCdpTools(chrome, deps = {}) {
     try {
       switch (primitive) {
         case 'snapshot': {
-          if ((params.snapshot_kind || 'ax') !== 'ax') throw codedError('unsupported_primitive', 'CDP snapshot 当前提供 snapshot_kind=ax');
+          if (params.target_check && typeof params.target_check === 'object') {
+            const res = await targetGuardCheck(tabId, params.target_check, ctx);
+            return { ok: true, result: res };
+          }
+          if ((params.snapshot_kind || 'ax') === 'selectors') {
+            const res = await cdpSelectorSnapshot(tabId, params, ctx);
+            return { ok: true, result: res };
+          }
           const res = await axSnapshot(tabId, params, ctx);
           return { ok: true, result: res };
         }
@@ -892,8 +982,8 @@ function createCdpTools(chrome, deps = {}) {
     },
     setNetworkHandler(handler) { networkStateHandler = handler; },
     activeNetworkTabs() { return networkStateHandler && typeof networkStateHandler.activeTabs === 'function' ? networkStateHandler.activeTabs() : []; },
-    async probeSelector(tabId, selector, timeoutMs = 8000) {
-      await ensureAttached(tabId, 'default', timeoutMs);
+    async probeSelector(tabId, selector, timeoutMs = 8000, ownerToken = 'default') {
+      await ensureAttached(tabId, ownerToken, timeoutMs);
       const ids = await querySelectorAllPierce(tabId, selector, timeoutMs);
       let visibleCount = 0;
       let enabledCount = 0;
