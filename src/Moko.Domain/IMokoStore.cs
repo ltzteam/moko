@@ -41,6 +41,10 @@ public interface IMokoStore
     PublishTaskDetail? GetPublishTaskDetail(Guid taskId);
     void RecoverInterruptedPublishTasks();
     void CompletePublish(PublishCompletion completion);
+    void SaveAccountProfile(PlatformAccountProfile profile);
+    PlatformAccountProfile? GetAccountProfile(string platformId, string accountId);
+    IReadOnlyList<PlatformAccountProfile> ListAccountProfiles(string platformId);
+    void DeleteAccountProfile(string platformId, string accountId);
     void SaveNoteCommentSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, IReadOnlyList<NoteCommentItem> comments);
     IReadOnlyList<NoteCommentItem> GetLatestNoteComments(string platformId, string noteId);
     void SaveNoteMetricsSnapshots(IReadOnlyList<NoteMetricsSnapshot> snapshots);

@@ -11,6 +11,14 @@ public sealed class PublishTaskRunner(
     IEffectExecutor executor,
     IReadOnlyDictionary<string, IPlatformAdapter> adapters) : IPublishTaskRunner
 {
+    private void ApplyBoundAccountConfig(JsonObject config, string platformId, Moko.Domain.PlatformDraftOptions? options)
+    {
+        if (options?.TargetAccountId is not { Length: > 0 } boundId) return;
+        var profile = store.GetAccountProfile(platformId, boundId);
+        config["account_id"] = profile?.AccountId ?? boundId;
+        config["red_id"] = profile?.RedId ?? boundId;
+    }
+
     private static void ApplyCoverConfig(JsonObject config, Moko.Domain.PlatformDraftOptions options, IReadOnlyList<Guid> assetIds, string? resolvedPath)
     {
         if (options.CoverAssetId is not { } coverId) return;
@@ -32,6 +40,7 @@ public sealed class PublishTaskRunner(
         {
             config["platform_options"] = JsonSerializer.SerializeToNode(options, MokoJson.Options);
             ApplyCoverConfig(config, options, draft.Content.AssetIds, store.GetAssets(options.CoverAssetId is { } cid ? [cid] : []).FirstOrDefault()?.Path);
+            ApplyBoundAccountConfig(config, draft.PlatformId, options);
         }
         var publishDraft = new PublishDraft(
             draft.Id.ToString(), draft.PlatformId, draft.CreationRevision, draft.Revision,
@@ -67,6 +76,7 @@ public sealed class PublishTaskRunner(
         {
             config["platform_options"] = JsonSerializer.SerializeToNode(snapshotOptions, MokoJson.Options);
             ApplyCoverConfig(config, snapshotOptions, confirmation.Snapshot.AssetIds, store.GetAssets(snapshotOptions.CoverAssetId is { } cid ? [cid] : []).FirstOrDefault()?.Path);
+            ApplyBoundAccountConfig(config, draft.PlatformId, snapshotOptions);
         }
         var publishDraft = new PublishDraft(
             draft.Id.ToString(), draft.PlatformId, draft.CreationRevision, confirmation.DraftRevision,

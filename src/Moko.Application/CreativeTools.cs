@@ -30,6 +30,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             ["collection_name"] = StringSchema("小红书合集名称（可选；传空字符串清除合集指定）"),
             ["create_new_collection"] = new JsonObject { ["type"] = "boolean", ["description"] = "是否新建该名称的合集（可选，默认 false 表示加入已有合集）" },
             ["collection_description"] = StringSchema("新建合集简介（可选，仅 create_new_collection=true 时使用）"),
+            ["target_account_id"] = StringSchema("小红书目标账号 userId（可选，绑定本地账号档案并套用其默认可见范围/声明/合集偏好；传空字符串解绑）"),
         }, ["title", "body"])),
         new("upsert_platform_variant", "在当前作品中为指定目标平台生成或改写适配一个平台版本（如长文浓缩为 ≤280 加权字符推文、提炼 ≤20 字小红书标题）。省略的字段按源版本基础整理填入，绝不截断正文；若目标版本已存在则整体更新该版本且支持撤销，已发布/锁定版本拒绝修改。", ObjectSchema(new JsonObject
         {
@@ -65,6 +66,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             ["collection_name"] = StringSchema("小红书合集名称（可选；传空字符串清除合集指定）"),
             ["create_new_collection"] = new JsonObject { ["type"] = "boolean", ["description"] = "是否新建该名称的合集（可选，默认 false 表示加入已有合集）" },
             ["collection_description"] = StringSchema("新建合集简介（可选，仅 create_new_collection=true 时使用）"),
+            ["target_account_id"] = StringSchema("小红书目标账号 userId（可选，绑定本地账号档案并套用其默认可见范围/声明/合集偏好；传空字符串解绑）"),
             ["change_summary"] = StringSchema("本次修改摘要"),
         }, ["expected_revision", "title", "body", "topics", "asset_ids"])),
         new("set_draft_assets", "调整指定平台版本的已授权图片及顺序，首图为封面。", ObjectSchema(new JsonObject
@@ -476,6 +478,8 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             RequiredString(input, "title"), RequiredString(input, "body"),
             Strings(input, "topics"), Assets(input, allowedAssetIds),
             ResolvePlatformOptions(input, null, supportsOptions: true)).Normalize();
+        var accountOpts = ApplyTargetAccountOption(input, baseContent.Options, "xiaohongshu");
+        baseContent = baseContent with { Options = accountOpts };
         if (string.IsNullOrWhiteSpace(baseContent.Title) && string.IsNullOrWhiteSpace(baseContent.Body))
             throw new InvalidOperationException("标题和正文不能同时为空");
 
@@ -617,6 +621,17 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
 
     private bool SupportsPlatformOptions(string platformId) => SupportsSchedule(platformId);
 
+    private PlatformDraftOptions? ApplyTargetAccountOption(JsonObject input, PlatformDraftOptions? current, string platformId)
+    {
+        if (!input.TryGetPropertyValue("target_account_id", out var node) || node is null) return current;
+        var raw = node.GetValue<string>().Trim();
+        if (raw.Length == 0) return current is null ? null : current with { TargetAccountId = null };
+        var baseOptions = current ?? new PlatformDraftOptions();
+        if (platformId != PlatformIds.Xiaohongshu) return baseOptions with { TargetAccountId = null };
+        var profile = store.GetAccountProfile(platformId, raw);
+        return AccountBindingRules.ApplyDefaults(baseOptions, profile?.DefaultOptions, raw);
+    }
+
     private static PlatformDraftOptions? ResolvePlatformOptions(JsonObject input, PlatformDraftOptions? existing, bool supportsOptions)
     {
         if (!supportsOptions) return existing;
@@ -727,7 +742,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         var content = new DraftContent(
             RequiredString(input, "title"), RequiredString(input, "body"),
             Strings(input, "topics"), Assets(input, allowedAssetIds.Concat(target.Content.AssetIds).ToHashSet()),
-            ResolvePlatformOptions(input, target.Content.Options, SupportsPlatformOptions(target.PlatformId)));
+            ApplyTargetAccountOption(input, ResolvePlatformOptions(input, target.Content.Options, SupportsPlatformOptions(target.PlatformId)), target.PlatformId));
         var summary = input["change_summary"]?.GetValue<string>() ?? "AI 修改创作";
         var draft = creations.UpdateByAi(target.Id, Revision(input), content, summary);
         return JsonSerializer.Serialize(new

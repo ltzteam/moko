@@ -304,6 +304,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         var expected = ExpectedAccount(state);
         var actual = ReadStoredAccount(observation);
         if (expected is not null && actual is not null && actual != expected) return Human(state, "发布账号已变化，已停止");
+        if (expected is not null && actual is null && state.Step is not ("start" or "await_editor"))
+            return Human(state, "发布账号无法确认（可能已退出登录或多处账号信息不一致），已停止操作");
         if (actual is not null) state.Data["account"] = JsonSerializer.SerializeToNode(actual, MokoJson.Options);
 
         switch (state.Step)

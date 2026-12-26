@@ -147,6 +147,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [ObservableProperty] private string _editorMentions = "";
     [ObservableProperty] private string _editorCollectionName = "";
     [ObservableProperty] private bool _editorCreateNewCollection;
+    [ObservableProperty] private PlatformAccountProfile? _selectedTargetAccount;
+    public ObservableCollection<PlatformAccountProfile> AccountProfiles { get; } = [];
     public ObservableCollection<CoverAssetChoice> CoverAssetChoices { get; } = [];
     private static readonly VisibilityChoice[] VisibilityChoicesList =
         [new("public", "公开（所有人可见）"), new("private", "仅自己可见"), new("friends", "好友可见")];
@@ -185,6 +187,10 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public bool ShowLocationField => CurrentCapability?.SupportsLocation ?? false;
     public bool ShowMentionsField => CurrentCapability?.SupportsMentions ?? false;
     public bool ShowCollectionField => CurrentCapability?.SupportsCollection ?? false;
+    public bool ShowAccountBindingField => ShowScheduleField;
+    public string TargetAccountHint => SelectedTargetAccount is { } acc
+        ? $"目标账号：{acc.Remark ?? acc.DisplayName}（小红书号 {acc.RedId}）· 发布核对会校验当前页面登录账号；如需切换账号请先在 Chrome 手动切换，应用不会自动退出或切换账号"
+        : "目标账号：未绑定（使用当前页面登录账号）";
     public bool ShowCoverLabel => !IsTwitterDraft;
     public bool ShowXhsFullPreview => ShowFullPreview && !IsTwitterDraft;
     public bool ShowTwitterPreview => ShowFullPreview && IsTwitterDraft;
@@ -994,6 +1000,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(ShowLocationField));
         OnPropertyChanged(nameof(ShowMentionsField));
         OnPropertyChanged(nameof(ShowCollectionField));
+        OnPropertyChanged(nameof(ShowAccountBindingField));
         NotifyValidationProperties();
     }
 
@@ -1076,6 +1083,38 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         RefreshLiveValidation();
     }
 
+    partial void OnSelectedTargetAccountChanged(PlatformAccountProfile? value)
+    {
+        if (!_loadingEditor && value?.DefaultOptions is { } defaults)
+        {
+            if (defaults.Visibility is { } v) SelectedVisibility = VisibilityChoicesList.FirstOrDefault(c => c.Value == v) ?? SelectedVisibility;
+            if (defaults.OriginalDeclaration) EditorOriginalDeclaration = true;
+            if (defaults.AiContentDeclaration) EditorAiContentDeclaration = true;
+            if (defaults.CollectionName is { Length: > 0 } col)
+            {
+                EditorCollectionName = col;
+                EditorCreateNewCollection = defaults.CreateNewCollection;
+            }
+        }
+        OnPropertyChanged(nameof(TargetAccountHint));
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+
+    public void SaveAccountProfile(PlatformAccountProfile profile)
+    {
+        var keepId = SelectedTargetAccount?.AccountId;
+        _store.SaveAccountProfile(profile);
+        RefreshAccountProfiles(keepId);
+    }
+
+    private void RefreshAccountProfiles(string? selectAccountId)
+    {
+        AccountProfiles.Clear();
+        foreach (var profile in _store.ListAccountProfiles("xiaohongshu")) AccountProfiles.Add(profile);
+        SelectedTargetAccount = selectAccountId is { Length: > 0 } id ? AccountProfiles.FirstOrDefault(p => p.AccountId == id) : null;
+    }
+
     private PlatformDraftOptions? CurrentEditorOptions()
     {
         if (!ShowScheduleField && !ShowVisibilityField && !ShowDeclarationFields && !ShowCoverField && !ShowLocationField && !ShowMentionsField && !ShowCollectionField) return _draft?.Content.Options;
@@ -1093,7 +1132,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             Location: string.IsNullOrWhiteSpace(EditorLocation) ? null : EditorLocation.Trim(),
             Mentions: EditorMentions.Split(new[] { (char)44, (char)65292 }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             CollectionName: string.IsNullOrWhiteSpace(EditorCollectionName) ? null : EditorCollectionName.Trim(),
-            CreateNewCollection: EditorCreateNewCollection);
+            CreateNewCollection: EditorCreateNewCollection,
+            TargetAccountId: SelectedTargetAccount?.AccountId ?? _draft?.Content.Options?.TargetAccountId);
     }
     partial void OnBusyChanged(bool value)
     {
@@ -1287,6 +1327,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             EditorMentions = string.Join("，", draft.Content.Options?.Mentions ?? []);
             EditorCollectionName = draft.Content.Options?.CollectionName ?? "";
             EditorCreateNewCollection = draft.Content.Options?.CreateNewCollection ?? false;
+            RefreshAccountProfiles(draft.Content.Options?.TargetAccountId);
             _loadingEditor = false;
             _editVersion++;
             _savedVersion = _editVersion;

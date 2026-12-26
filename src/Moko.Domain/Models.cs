@@ -163,7 +163,8 @@ public sealed record PlatformDraftOptions(
     IReadOnlyList<string>? Mentions = null,
     string? CollectionName = null,
     bool CreateNewCollection = false,
-    string? CollectionDescription = null);
+    string? CollectionDescription = null,
+    string? TargetAccountId = null);
 
 public sealed record DraftContent(
     string Title,
@@ -189,6 +190,7 @@ public sealed record DraftContent(
             Mentions = Options.Mentions is null ? null : Options.Mentions.Select(m => (m ?? "").Trim().TrimStart('@').Trim()).Where(m => m.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
             CollectionName = string.IsNullOrWhiteSpace(Options.CollectionName) ? null : Options.CollectionName.Trim(),
             CollectionDescription = string.IsNullOrWhiteSpace(Options.CollectionDescription) ? null : Options.CollectionDescription.Trim(),
+            TargetAccountId = string.IsNullOrWhiteSpace(Options.TargetAccountId) ? null : Options.TargetAccountId.Trim(),
         });
 }
 
@@ -267,6 +269,15 @@ public sealed record PublishTask(
     int BatchOrdinal = 0,
     string? PublishedUrl = null,
     string? PlatformStatus = null);
+
+public sealed record PlatformAccountProfile(
+    string AccountId,
+    string RedId,
+    string DisplayName,
+    string? Remark,
+    PlatformDraftOptions? DefaultOptions,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
 
 public sealed record NoteCommentItem(string CommentId, string Author, string Text, string? LikeText, bool IsAuthor);
 

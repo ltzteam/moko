@@ -49,6 +49,10 @@ public sealed class SqliteMokoStore : IMokoStore
                 CREATE TABLE IF NOT EXISTS note_comment_snapshots(
                     id TEXT PRIMARY KEY,platform_id TEXT NOT NULL,note_id TEXT NOT NULL,account_id TEXT,captured_at TEXT NOT NULL,payload_json TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS idx_note_comments_note ON note_comment_snapshots(platform_id,note_id,captured_at);
+                CREATE TABLE IF NOT EXISTS platform_account_profiles(
+                    platform_id TEXT NOT NULL,account_id TEXT NOT NULL,red_id TEXT NOT NULL,display_name TEXT NOT NULL,
+                    remark TEXT,default_options_json TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+                    PRIMARY KEY(platform_id,account_id));
                 """;
             batchIndex.ExecuteNonQuery();
         }
@@ -1136,6 +1140,73 @@ public sealed class SqliteMokoStore : IMokoStore
         command.ExecuteNonQuery();
         transaction.Commit();
     }
+
+    public void SaveAccountProfile(PlatformAccountProfile profile)
+    {
+        var defaults = profile.DefaultOptions is { } d ? d with { ScheduleEnabled = false, ScheduleTime = null } : null;
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO platform_account_profiles(platform_id,account_id,red_id,display_name,remark,default_options_json,created_at,updated_at)
+            VALUES($platform,$account,$redId,$display,$remark,$options,$created,$updated)
+            ON CONFLICT(platform_id,account_id) DO UPDATE SET red_id=$redId,display_name=$display,remark=$remark,default_options_json=$options,updated_at=$updated;
+            """;
+        command.Parameters.AddWithValue("$platform", PlatformIds.Xiaohongshu);
+        command.Parameters.AddWithValue("$account", profile.AccountId);
+        command.Parameters.AddWithValue("$redId", profile.RedId);
+        command.Parameters.AddWithValue("$display", profile.DisplayName);
+        command.Parameters.AddWithValue("$remark", (object?)profile.Remark ?? DBNull.Value);
+        command.Parameters.AddWithValue("$options", defaults is null ? DBNull.Value : Json(defaults));
+        command.Parameters.AddWithValue("$created", Text(profile.CreatedAt));
+        command.Parameters.AddWithValue("$updated", Text(profile.UpdatedAt));
+        command.ExecuteNonQuery();
+    }
+
+    public PlatformAccountProfile? GetAccountProfile(string platformId, string accountId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT platform_id,account_id,red_id,display_name,remark,default_options_json,created_at,updated_at FROM platform_account_profiles WHERE platform_id=$platform AND account_id=$account;";
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$account", accountId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadAccountProfile(reader) : null;
+    }
+
+    public IReadOnlyList<PlatformAccountProfile> ListAccountProfiles(string platformId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT platform_id,account_id,red_id,display_name,remark,default_options_json,created_at,updated_at FROM platform_account_profiles WHERE platform_id=$platform ORDER BY created_at, rowid;";
+        command.Parameters.AddWithValue("$platform", platformId);
+        using var reader = command.ExecuteReader();
+        var list = new List<PlatformAccountProfile>();
+        while (reader.Read()) list.Add(ReadAccountProfile(reader));
+        return list;
+    }
+
+    public void DeleteAccountProfile(string platformId, string accountId)
+    {
+        using var connection = Open();
+        using (var check = connection.CreateCommand())
+        {
+            check.CommandText = "SELECT COUNT(*) FROM platform_drafts WHERE platform_options_json LIKE $pattern;";
+            check.Parameters.AddWithValue("$pattern", "%\"target_account_id\":\"" + accountId + "\"%");
+            if (Convert.ToInt64(check.ExecuteScalar()) > 0)
+                throw new InvalidOperationException("该账号档案仍被草稿绑定，请先解除草稿的目标账号绑定后再删除");
+        }
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM platform_account_profiles WHERE platform_id=$platform AND account_id=$account;";
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$account", accountId);
+        command.ExecuteNonQuery();
+    }
+
+    private static PlatformAccountProfile ReadAccountProfile(SqliteDataReader reader) => new(
+        reader.GetString(1), reader.GetString(2), reader.GetString(3),
+        reader.IsDBNull(4) ? null : reader.GetString(4),
+        reader.IsDBNull(5) ? null : JsonSerializer.Deserialize<PlatformDraftOptions>(reader.GetString(5), JsonOptions),
+        Date(reader, 6), Date(reader, 7));
 
     public void SaveNoteCommentSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, IReadOnlyList<NoteCommentItem> comments)
     {
