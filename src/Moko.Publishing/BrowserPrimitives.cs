@@ -106,6 +106,8 @@ public sealed class BrowserPrimitiveException(BrowserPrimitiveError error)
 
 public interface IBrowserPrimitiveTransport : IObservationTransport
 {
+    ExtensionInfo? CachedExtensionInfo => null;
+
     Task<BrowserPrimitiveResult> InvokePrimitiveAsync(BrowserPrimitiveCommand command, CancellationToken cancellationToken = default);
 
     Task<ExtensionInfo?> GetExtensionInfoAsync(CancellationToken cancellationToken);

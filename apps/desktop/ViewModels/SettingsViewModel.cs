@@ -380,7 +380,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             BrowserStatus = "组件已配置，Chrome 正在启动，等待扩展连接…";
             BrowserStatusKind = "warning";
             BrowserFeedbackKind = "success";
-            BrowserFeedback = BrowserStatus;
+            BrowserFeedback = BrowserStatus + " 若刚更新扩展版本（新增 debugger 权限或 cdp-tools.js / cdp-network.js 模块），请到 chrome://extensions 对「Moko Observer」点击重载（或重新加载更新后的解压目录），否则扩展仍按旧权限运行。";
         }
         catch (Exception error)
         {

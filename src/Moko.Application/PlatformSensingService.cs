@@ -82,7 +82,7 @@ public sealed partial class PlatformSensingService : IPlatformSensingService
         {
             Ok = !isExtensionFatal,
             Error = isExtensionFatal ? new SensingErrorInfo { Code = core.AmbientReason!, Message = core.AmbientMessage ?? ReasonText(core.AmbientReason!), Retryable = true } : null,
-            Extension = BuildExtensionInfo(),
+            Extension = await BuildExtensionInfoAsync(cancellationToken).ConfigureAwait(false),
             DiagnosticCdpEnabled = _cdpSession.IsCdpEnabled,
             Tab = core.TabSummary,
             TabCandidates = core.Candidates,
@@ -313,9 +313,19 @@ public sealed partial class PlatformSensingService : IPlatformSensingService
         }
     }
 
-    private ExtensionContextInfo BuildExtensionInfo()
+    private async Task<ExtensionContextInfo> BuildExtensionInfoAsync(CancellationToken cancellationToken)
     {
-        var cached = (_transport as NativeBridge)?.CachedExtensionInfo;
+        var cached = _transport.CachedExtensionInfo;
+        if (cached is null && _transport.IsConnected)
+        {
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                cts.CancelAfter(TimeSpan.FromSeconds(2));
+                cached = await _transport.GetExtensionInfoAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch { /* 缓存失败时仅返回 connected 状态 */ }
+        }
         return new ExtensionContextInfo
         {
             Connected = _transport.IsConnected,

@@ -12,6 +12,7 @@ public sealed class BrowserPrimitiveCoordinator(
     DiagnosticSessionState? cdpSession = null) : IBrowserPrimitiveTransport, IDiagnosticSessionTransport
 {
     public bool IsConnected => transport.IsConnected;
+    public ExtensionInfo? CachedExtensionInfo => transport.CachedExtensionInfo;
 
     public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken) =>
         transport.ObserveAsync(query, cancellationToken);
