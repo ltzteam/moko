@@ -65,6 +65,7 @@ public sealed record ObservationQuery
     public IReadOnlyList<SelectorQuery> Selectors { get; init; } = [];
     public IReadOnlyList<string> StorageKeys { get; init; } = [];
     public int? MaxAttempts { get; init; }
+    public bool? IncludeHit { get; init; }
 }
 
 public sealed record ElementSnapshot
@@ -82,6 +83,7 @@ public sealed record ElementSnapshot
     public Rect? CaretBounds { get; set; }
     public bool? Multiple { get; set; }
     public bool Safe { get; set; } = true;
+    public bool? Hit { get; set; }
 
     public ElementSnapshot DeepCopy() => this with
     {

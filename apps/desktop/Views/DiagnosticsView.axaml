@@ -79,7 +79,8 @@
     </Border>
 
     <Border Grid.Column="2" Classes="card" Padding="26">
-      <StackPanel Spacing="20">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <StackPanel Spacing="20" Margin="0,0,10,0">
         <StackPanel Spacing="6">
           <TextBlock Text="运行结果" Classes="h2" />
           <TextBlock Text="优先查看结论；需要排查时再展开左侧高级区域。" Classes="secondary" />
@@ -104,7 +105,93 @@
         </StackPanel>
         <Separator />
         <TextBlock Text="诊断使用与真实发布相同的适配器和 Runner，但目标始终是本地页面。真实 Chrome 权限与真实小红书 / Twitter 账号仍需单独验收。" Classes="secondary" TextWrapping="Wrap" />
+        <Separator />
+        <StackPanel Spacing="12">
+          <TextBlock Text="平台感知与扩展体检" Classes="h2" />
+          <TextBlock Text="默认只读体检，与模型感知工具共用同一判定服务；不会点击、跳转或修改页面。" Classes="secondary" TextWrapping="Wrap" />
+          <Border Classes="paper" Padding="12">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{Binding ExtensionStatusText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding ExtensionDetailsText}" Classes="secondary" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding BrowserGateStatusText}" Classes="caption" />
+              <Button Content="刷新扩展状态与标签页" Classes="small" HorizontalAlignment="Left" Command="{Binding RefreshExtensionPanelCommand}" />
+            </StackPanel>
+          </Border>
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="目标标签页（固定 tab_id 探测）" Classes="h3" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Content="刷新标签页列表" Classes="small" Command="{Binding RefreshTabsCommand}" />
+            </Grid>
+            <ComboBox ItemsSource="{Binding TabOptions}" SelectedItem="{Binding SelectedTab}" HorizontalAlignment="Stretch">
+              <ComboBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding Display}" TextWrapping="Wrap" MaxWidth="420" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Spacing="6">
+            <TextBlock Text="平台识别与期望平台" Classes="h3" />
+            <TextBlock Text="{Binding PlatformBadgeText}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding EnvironmentBadgeText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <ComboBox ItemsSource="{Binding ExpectedPlatformOptions}" SelectedItem="{Binding SelectedExpectedPlatform}" HorizontalAlignment="Stretch" />
+            <TextBlock Text="{Binding AccountSummaryText}" Classes="secondary" TextWrapping="Wrap" />
+          </StackPanel>
+          <WrapPanel>
+            <Button Content="刷新平台与功能感知" Classes="primary" Command="{Binding InspectSensingCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,8" />
+            <Button Content="运行选择器体检" Command="{Binding VerifySelectorsSenseCommand}" IsEnabled="{Binding !Busy}" Margin="0,0,8,8" />
+            <Button Content="保存页面截图证据" Command="{Binding CaptureScreenshotEvidenceCommand}" Margin="0,0,0,8" />
+          </WrapPanel>
+          <StackPanel Spacing="6">
+            <TextBlock Text="{Binding LastScreenshotPath}" Classes="caption" TextWrapping="Wrap" />
+            <Button Content="在 Finder 中显示" Classes="small" HorizontalAlignment="Left" Command="{Binding RevealScreenshotCommand}" />
+          </StackPanel>
+          <TextBlock Text="{Binding InspectionSummaryText}" Classes="secondary" TextWrapping="Wrap" />
+          <StackPanel Spacing="6">
+            <TextBlock Text="功能可用性" Classes="h3" />
+            <ItemsControl ItemsSource="{Binding FeatureRows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="paper" Padding="10" Margin="0,0,0,6">
+                    <StackPanel Spacing="4">
+                      <TextBlock FontWeight="SemiBold" TextWrapping="Wrap">
+                        <Run Text="{Binding DisplayName}" /><Run Text="（" /><Run Text="{Binding FeatureId}" /><Run Text="）· " /><Run Text="{Binding AvailabilityLabel}" />
+                      </TextBlock>
+                      <TextBlock Text="{Binding Reason}" Classes="secondary" FontSize="12" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding ControlsSummary}" Classes="caption" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,160">
+              <TextBlock Text="选择器体检表" Classes="h3" VerticalAlignment="Center" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding SelectorFilterOptions}" SelectedItem="{Binding SelectedSelectorFilter}" HorizontalAlignment="Stretch" />
+            </Grid>
+            <TextBlock Text="{Binding SelectorSummaryText}" Classes="secondary" FontSize="12" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding VisibleSelectorRows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Expander Margin="0,0,0,4">
+                    <Expander.Header>
+                      <TextBlock TextWrapping="Wrap"><Run Text="{Binding Key}" /><Run Text=" · " /><Run Text="{Binding Status}" /><Run Text="（" /><Run Text="{Binding Applicability}" /><Run Text="）" /></TextBlock>
+                    </Expander.Header>
+                    <StackPanel Spacing="4" Margin="0,4,0,4">
+                      <TextBlock Classes="caption"><Run Text="匹配 " /><Run Text="{Binding MatchCount}" /><Run Text=" / 可见 " /><Run Text="{Binding VisibleCount}" /><Run Text=" / 启用 " /><Run Text="{Binding EnabledCount}" /></TextBlock>
+                      <TextBlock Text="{Binding SampleText}" Classes="caption" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Expander>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+          <Button Content="导出脱敏体检摘要" Classes="small" HorizontalAlignment="Left" Command="{Binding ExportSensingSummaryCommand}" />
+          <TextBlock Text="{Binding ExportStatusText}" Classes="secondary" FontSize="12" TextWrapping="Wrap" />
+        </StackPanel>
       </StackPanel>
+      </ScrollViewer>
     </Border>
   </Grid>
 </UserControl>

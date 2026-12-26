@@ -346,19 +346,23 @@ public sealed class PlatformSensingServiceTests
         public bool ObserveThrowsTimeout { get; set; }
         public Func<BrowserPrimitiveCommand, BrowserPrimitiveResult?>? OnPrimitive { get; set; }
 
-        public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken)
+        public Func<ObservationQuery, CancellationToken, Task<Observation>>? AsyncObserve { get; set; }
+
+        public async Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken)
         {
             CommandLog.Add("observe");
             Observations.Add(query);
+            if (AsyncObserve is not null) return await AsyncObserve(query, cancellationToken);
             if (OnObserveError is not null) throw OnObserveError;
             if (ObserveThrowsTimeout)
             {
                 if (!cancellationToken.CanBeCanceled) throw new TimeoutException("观察超时");
-                return Task.Delay(TimeSpan.FromSeconds(30), cancellationToken).ContinueWith<Observation>(_ => throw new OperationCanceledException(cancellationToken), TaskScheduler.Default);
+                await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken);
+                throw new OperationCanceledException(cancellationToken);
             }
             var obs = ObservationScript?.Invoke(query) ?? NextObservation ?? throw new ExecutorException("无脚本化观察");
             var copy = obs.DeepCopy() with { Query = query, TabId = query.TabId ?? obs.TabId };
-            return Task.FromResult(copy);
+            return copy;
         }
 
         public Task<bool> VerifyTargetAsync(ObservationQuery query, string target, double x, double y, CancellationToken cancellationToken)
