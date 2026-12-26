@@ -31,6 +31,7 @@ public sealed class SqliteMokoStore : IMokoStore
         EnsureColumn(connection, "publish_tasks", "batch_id", "TEXT");
         EnsureColumn(connection, "publish_tasks", "batch_ordinal", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn(connection, "publish_tasks", "published_url", "TEXT");
+        EnsureColumn(connection, "platform_drafts", "platform_options_json", "TEXT");
         using (var batchIndex = connection.CreateCommand())
         {
             batchIndex.CommandText = """
@@ -381,8 +382,8 @@ public sealed class SqliteMokoStore : IMokoStore
         {
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at,derived_from_draft_id,derived_base_snapshot_json)
-                VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now,$derivedFrom,$derivedBase);
+                INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at,derived_from_draft_id,derived_base_snapshot_json,platform_options_json)
+                VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now,$derivedFrom,$derivedBase,$options);
                 UPDATE creations SET primary_draft_id=COALESCE(primary_draft_id,$draft), updated_at=$now WHERE id=$creation;
                 """;
             command.Parameters.AddWithValue("$draft", draftId.ToString());
@@ -394,6 +395,7 @@ public sealed class SqliteMokoStore : IMokoStore
             command.Parameters.AddWithValue("$now", Text(now));
             command.Parameters.AddWithValue("$derivedFrom", (object?)derivedFromDraftId?.ToString() ?? DBNull.Value);
             command.Parameters.AddWithValue("$derivedBase", derivedBaseSnapshot is null ? DBNull.Value : Json(derivedBaseSnapshot));
+            command.Parameters.AddWithValue("$options", content.Options is null ? DBNull.Value : Json(content.Options));
             command.ExecuteNonQuery();
         }
         ReplaceAssets(connection, transaction, draftId, content.AssetIds);
@@ -411,6 +413,7 @@ public sealed class SqliteMokoStore : IMokoStore
         var source = GetDraft(connection, transaction, sourceDraftId) ?? throw new InvalidOperationException("源草稿不存在");
         if (source.CreationId != current.CreationId) throw new InvalidOperationException("源草稿与目标版本不属于同一作品");
         EnsureEditable(current, expectedTargetRevision);
+        content = content with { Options = current.Content.Options };
         EnsureAssetsExist(connection, transaction, content.AssetIds);
         var now = DateTimeOffset.UtcNow;
         var newRevision = current.Revision + 1;
@@ -418,7 +421,7 @@ public sealed class SqliteMokoStore : IMokoStore
         {
             command.Transaction = transaction;
             command.CommandText = """
-                UPDATE platform_drafts SET title=$title,body=$body,tags_json=$topics,revision=$revision,updated_at=$now,derived_from_draft_id=$source,derived_base_snapshot_json=$baseline
+                UPDATE platform_drafts SET title=$title,body=$body,tags_json=$topics,revision=$revision,updated_at=$now,derived_from_draft_id=$source,derived_base_snapshot_json=$baseline,platform_options_json=$options
                 WHERE id=$draft AND revision=$expected AND status='draft';
                 """;
             command.Parameters.AddWithValue("$title", content.Title);
@@ -430,6 +433,7 @@ public sealed class SqliteMokoStore : IMokoStore
             command.Parameters.AddWithValue("$expected", expectedTargetRevision);
             command.Parameters.AddWithValue("$source", sourceDraftId.ToString());
             command.Parameters.AddWithValue("$baseline", Json(content));
+            command.Parameters.AddWithValue("$options", content.Options is null ? DBNull.Value : Json(content.Options));
             if (command.ExecuteNonQuery() != 1)
             {
                 var latest = GetDraft(connection, transaction, draftId);
@@ -483,7 +487,8 @@ public sealed class SqliteMokoStore : IMokoStore
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
-            command.CommandText = "UPDATE platform_drafts SET title=$title,body=$body,tags_json=$topics,revision=$revision,updated_at=$now WHERE id=$draft AND revision=$expected AND status='draft';";
+            command.CommandText = "UPDATE platform_drafts SET title=$title,body=$body,tags_json=$topics,revision=$revision,updated_at=$now,platform_options_json=$options WHERE id=$draft AND revision=$expected AND status='draft';";
+            command.Parameters.AddWithValue("$options", content.Options is null ? DBNull.Value : Json(content.Options));
             command.Parameters.AddWithValue("$title", content.Title);
             command.Parameters.AddWithValue("$body", content.Body);
             command.Parameters.AddWithValue("$topics", Json(content.Topics));
@@ -589,8 +594,8 @@ public sealed class SqliteMokoStore : IMokoStore
         {
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at,derived_from_draft_id,derived_base_snapshot_json)
-                VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now,$derivedFrom,$derivedBase);
+                INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at,derived_from_draft_id,derived_base_snapshot_json,platform_options_json)
+                VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now,$derivedFrom,$derivedBase,$options);
                 UPDATE creations SET updated_at=$now WHERE id=$creation;
                 """;
             command.Parameters.AddWithValue("$draft", newDraftId.ToString());
@@ -602,6 +607,7 @@ public sealed class SqliteMokoStore : IMokoStore
             command.Parameters.AddWithValue("$now", Text(now));
             command.Parameters.AddWithValue("$derivedFrom", draftId.ToString());
             command.Parameters.AddWithValue("$derivedBase", Json(content));
+            command.Parameters.AddWithValue("$options", content.Options is null ? DBNull.Value : Json(content.Options));
             command.ExecuteNonQuery();
         }
         ReplaceAssets(connection, transaction, newDraftId, content.AssetIds);
@@ -1262,7 +1268,7 @@ public sealed class SqliteMokoStore : IMokoStore
         command.Transaction = transaction;
         command.CommandText = """
             SELECT d.id,c.id,c.session_id,d.platform_id,c.revision,d.revision,d.title,d.body,d.tags_json,d.status,d.created_at,d.updated_at,
-                   d.derived_from_draft_id,d.derived_base_snapshot_json,d.published_url,d.platform_content_id,d.published_at
+                   d.derived_from_draft_id,d.derived_base_snapshot_json,d.published_url,d.platform_content_id,d.published_at,d.platform_options_json
             FROM platform_drafts d JOIN creations c ON c.id=d.creation_id WHERE d.id=$id;
             """;
         command.Parameters.AddWithValue("$id", draftId.ToString());
@@ -1284,9 +1290,10 @@ public sealed class SqliteMokoStore : IMokoStore
         var publishedUrl = reader.IsDBNull(14) ? null : reader.GetString(14);
         var platformContentId = reader.IsDBNull(15) ? null : reader.GetString(15);
         var publishedAt = reader.IsDBNull(16) ? (DateTimeOffset?)null : Date(reader, 16);
+        var options = reader.IsDBNull(17) ? null : JsonSerializer.Deserialize<PlatformDraftOptions>(reader.GetString(17), JsonOptions);
         reader.Close();
         var assets = ReadAssetIds(connection, transaction, draftId);
-        return new CreationDraft(draftId, creationId, sessionId, platformId, creationRevision, revision, new DraftContent(title, body, topics, assets), status, created, updated,
+        return new CreationDraft(draftId, creationId, sessionId, platformId, creationRevision, revision, new DraftContent(title, body, topics, assets, options), status, created, updated,
             derivedFrom, derivedBase, publishedUrl, platformContentId, publishedAt);
     }
 
@@ -1337,8 +1344,8 @@ public sealed class SqliteMokoStore : IMokoStore
         command.CommandText = """
             INSERT INTO creations(id,session_id,primary_draft_id,title,body,topics_json,revision,created_at,updated_at)
             VALUES($creation,$session,$draft,$title,$body,$topics,1,$now,$now);
-            INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at)
-            VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now);
+            INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at,platform_options_json)
+            VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now,$options);
             """;
         command.Parameters.AddWithValue("$creation", creationId.ToString());
         command.Parameters.AddWithValue("$session", sessionId.ToString());
@@ -1347,6 +1354,7 @@ public sealed class SqliteMokoStore : IMokoStore
         command.Parameters.AddWithValue("$title", content.Title);
         command.Parameters.AddWithValue("$body", content.Body);
         command.Parameters.AddWithValue("$topics", Json(content.Topics));
+        command.Parameters.AddWithValue("$options", content.Options is null ? DBNull.Value : Json(content.Options));
         command.Parameters.AddWithValue("$now", Text(now));
         command.ExecuteNonQuery();
     }
@@ -1618,7 +1626,7 @@ public sealed class SqliteMokoStore : IMokoStore
             platform_id TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,tags_json TEXT NOT NULL,revision INTEGER NOT NULL,
             status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
             derived_from_draft_id TEXT,derived_base_snapshot_json TEXT,published_url TEXT,platform_content_id TEXT,published_at TEXT,
-            UNIQUE(creation_id,platform_id));
+            platform_options_json TEXT,UNIQUE(creation_id,platform_id));
         CREATE TABLE IF NOT EXISTS assets(
             id TEXT PRIMARY KEY,path TEXT NOT NULL,original_name TEXT NOT NULL,media_type TEXT NOT NULL,byte_length INTEGER NOT NULL,created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS draft_assets(

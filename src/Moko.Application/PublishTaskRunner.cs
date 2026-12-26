@@ -34,6 +34,10 @@ public sealed class PublishTaskRunner(
             config["account_id"] = confirmation.Target.AccountId;
             config["red_id"] = confirmation.Target.DisplayName;
         }
+        if (confirmation.Snapshot.Options is { } snapshotOptions)
+        {
+            config["platform_options"] = JsonSerializer.SerializeToNode(snapshotOptions, MokoJson.Options);
+        }
         var publishDraft = new PublishDraft(
             draft.Id.ToString(), draft.PlatformId, draft.CreationRevision, confirmation.DraftRevision,
             confirmation.Snapshot.Title, confirmation.Snapshot.Body,

@@ -94,6 +94,11 @@
           <TextBlock Text="{Binding TopicsCountHint}" Classes="secondary" IsVisible="{Binding ShowTopicsCountHint}" />
           <TextBlock Text="{Binding TopicsHintText}" Classes="secondary" TextWrapping="Wrap" />
         </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowScheduleField}">
+          <CheckBox Content="定时发布（平台侧定时）" IsChecked="{Binding EditorScheduleEnabled}" IsEnabled="{Binding IsEditorEditable}" />
+          <TextBox x:Name="ScheduleTimeEditor" Text="{Binding EditorScheduleTimeText}" Watermark="yyyy-MM-dd HH:mm" IsReadOnly="{Binding !IsEditorEditable}" IsEnabled="{Binding EditorScheduleEnabled}" />
+          <TextBlock Text="按北京时间填写（格式 yyyy-MM-dd HH:mm，需晚于当前至少 30 分钟且不超过 7 天）。" Classes="secondary" FontSize="12" TextWrapping="Wrap" />
+        </StackPanel>
         <ItemsControl x:Name="LiveValidationItems" ItemsSource="{Binding LiveValidationIssues}" IsVisible="{Binding HasLiveValidationIssues}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>

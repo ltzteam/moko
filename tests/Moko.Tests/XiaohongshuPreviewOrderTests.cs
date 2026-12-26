@@ -69,11 +69,11 @@ public sealed class XiaohongshuPreviewOrderTests
         await File.WriteAllBytesAsync(image2, [2]);
         try
         {
-            var normalExec = new SimulatedUploadExecutor(image1, image2, reorderAtReview: false);
+            var normalExec = new SimulatedUploadExecutor(image1, reorderAtReview: false);
             var ok = await new SerialRunner().RunAsync(adapter, normalExec, Draft() with { AssetIds = [image1, image2] }, CancellationToken.None);
             Assert.True(ok.Status == PublishTaskStatus.Succeeded, $"{ok.Status}: {ok.Message}");
 
-            var swappedExec = new SimulatedUploadExecutor(image1, image2, reorderAtReview: true);
+            var swappedExec = new SimulatedUploadExecutor(image1, reorderAtReview: true);
             var bad = await new SerialRunner().RunAsync(adapter, swappedExec, Draft() with { AssetIds = [image1, image2] }, CancellationToken.None);
             Assert.True(bad.Status == PublishTaskStatus.NeedsHuman, $"{bad.Status}: {bad.Message}");
             Assert.False(swappedExec.Committed);
@@ -193,7 +193,7 @@ public sealed class XiaohongshuPreviewOrderTests
             if (page.Elements[i].Key == key) page.Elements.RemoveAt(i);
     }
 
-    private sealed class SimulatedUploadExecutor(string path1, string path2, bool reorderAtReview) : IEffectExecutor
+    private sealed class SimulatedUploadExecutor(string path1, bool reorderAtReview) : IEffectExecutor
     {
         private readonly List<string> _uploaded = [];
         private bool _titleFilled;

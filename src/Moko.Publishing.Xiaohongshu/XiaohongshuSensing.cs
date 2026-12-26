@@ -75,6 +75,15 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             },
             new PlatformFeatureDefinition
             {
+                Id = "compose.schedule", DisplayName = "定时发布设置", Category = "compose",
+                Description = "读取定时开关与时间输入框；未开启定时时时间输入框未展开属于正常状态。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
+                RequiredControlSelectorKeys = ["xhs.schedule_switch"],
+                OptionalControlSelectorKeys = ["xhs.schedule_input"],
+                ReadbackSelectorKeys = ["xhs.schedule_switch", "xhs.schedule_input"],
+            },
+            new PlatformFeatureDefinition
+            {
                 Id = "topics.suggest", DisplayName = "话题候选与回读", Category = "topics",
                 Description = "在正文中输入话题触发候选；候选弹窗仅在输入话题时出现，当前候选数为 0 不代表功能失效。",
                 EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],

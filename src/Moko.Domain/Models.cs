@@ -149,11 +149,17 @@ public sealed record ChatMessage(
     MessageStatus Status,
     DateTimeOffset CreatedAt);
 
+public sealed record PlatformDraftOptions(
+    bool ScheduleEnabled = false,
+    DateTimeOffset? ScheduleTime = null,
+    string NoteKind = "image_text");
+
 public sealed record DraftContent(
     string Title,
     string Body,
     IReadOnlyList<string> Topics,
-    IReadOnlyList<Guid> AssetIds)
+    IReadOnlyList<Guid> AssetIds,
+    PlatformDraftOptions? Options = null)
 {
     public static DraftContent Empty { get; } = new("", "", [], []);
 
@@ -161,7 +167,7 @@ public sealed record DraftContent(
         Title.Trim(),
         Body.Replace("\r\n", "\n", StringComparison.Ordinal).Trim(),
         Topics.Select(topic => topic.Trim().TrimStart('#')).Where(topic => topic.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-        AssetIds.Distinct().ToArray());
+        AssetIds.Distinct().ToArray(), Options is null ? null : Options with { ScheduleTime = Options.ScheduleEnabled ? Options.ScheduleTime : null, NoteKind = string.IsNullOrWhiteSpace(Options.NoteKind) ? "image_text" : Options.NoteKind });
 }
 
 public sealed record CreationDraft(

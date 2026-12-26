@@ -35,7 +35,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         MaxMediaCount: 18,
         MaxMediaBytes: 10L * 1024 * 1024,
         [".jpg", ".jpeg", ".png", ".webp"],
-        MeasureXiaohongshuBodyLength);
+        MeasureXiaohongshuBodyLength)
+    { SupportsSchedule = true };
 
     private static int MeasureXiaohongshuBodyLength(string body, IReadOnlyList<string> tags)
     {
@@ -78,7 +79,28 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                 issues.Add(Issue("image_too_large", $"单张图片不能超过 {cap.MaxMediaBytes / (1024 * 1024)} MiB", "asset_ids"));
             }
         }
+        if (ReadScheduleSetting(draft.Config) is { } schedule)
+        {
+            if (!schedule.Enabled) { }
+            else if (schedule.Time is not { } when) issues.Add(Issue("schedule_time_invalid", "已开启定时发布，请填写有效的定时时间", "schedule_time"));
+            else
+            {
+                var now = DateTimeOffset.UtcNow;
+                if (when < now.AddMinutes(30) || when > now.AddDays(7))
+                    issues.Add(Issue("schedule_time_invalid", "定时发布时间需晚于当前时间至少 30 分钟，且不超过 7 天（北京时间）", "schedule_time"));
+            }
+        }
         return issues;
+    }
+
+    private static (bool Enabled, DateTimeOffset? Time)? ReadScheduleSetting(JsonObject config)
+    {
+        if (config["platform_options"] is not JsonObject options) return null;
+        var enabledNode = options["schedule_enabled"] ?? options["ScheduleEnabled"];
+        var enabled = enabledNode?.GetValue<bool>() ?? false;
+        var timeText = (options["schedule_time"] ?? options["ScheduleTime"])?.GetValue<string>();
+        DateTimeOffset? when = !string.IsNullOrWhiteSpace(timeText) && PlatformScheduleTime.TryParseShanghai(timeText, out var parsed) ? parsed : null;
+        return (enabled, when);
     }
 
     public AdapterState InitialState(PublishDraft draft)
@@ -99,6 +121,12 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (draft.Config["resume_state"]?.DeepClone() is { } resumeState) data["resume_state"] = resumeState;
         if (draft.Config["resume_step"]?.GetValue<string>() is { } resumeStep) data["resume_step"] = resumeStep;
         if (draft.Config["resume_required"]?.GetValue<bool>() == true) data["resume_required"] = true;
+        var scheduleSetting = ReadScheduleSetting(draft.Config);
+        if (scheduleSetting is { Enabled: true })
+        {
+            data["schedule_enabled"] = true;
+            if (scheduleSetting.Value.Time is { } scheduledAt) data["schedule_display"] = PlatformScheduleTime.FormatShanghai(scheduledAt);
+        }
         if (draft.Config["account_id"]?.GetValue<string>() is { } accountId)
         {
             data["account"] = new JsonObject
@@ -201,10 +229,11 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                     : Human(state, "话题候选已变化，停止选择");
             case "topic_verify": return TopicVerify(state, observation);
             case "topic_plain_verify": return TopicPlainVerify(state, observation);
+            case "schedule": return ScheduleSetup(state, observation);
             case "review": return Review(state, observation);
             case "confirm":
-                if (Unique(observation, "xhs.publish", true) is { } stillPublish && stillPublish.Text?.Trim() == "定时发布" ||
-                    Unique(observation, "xhs.publish_host", true)?.Attributes.GetValueOrDefault("submit-text") == "定时发布")
+                if (!HasSchedule(state) && (Unique(observation, "xhs.publish", true) is { } stillPublish && stillPublish.Text?.Trim() == "定时发布" ||
+                    Unique(observation, "xhs.publish_host", true)?.Attributes.GetValueOrDefault("submit-text") == "定时发布"))
                 {
                     return Human(state, "确认阶段页面仍处于定时发布模式，已停止提交");
                 }
@@ -214,7 +243,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                     successUri.AbsolutePath.TrimEnd('/') is "/publish/success" or "/publish/publish-success";
                 var successText = Unique(observation, "xhs.success", true)?.Text ?? "";
                 return successPath || successText.Contains("发布成功", StringComparison.Ordinal) || successText.Contains("定时发布设置成功", StringComparison.Ordinal)
-                    ? AdapterDecision.Succeeded(AttachNoteEvidence(state, observation), "小红书已明确确认提交")
+                    ? AdapterDecision.Succeeded(AttachNoteEvidence(state, observation), HasSchedule(state) ? $"小红书已明确确认定时发布提交（定时时间 {Text(state, "schedule_display")}）" : "小红书已明确确认提交")
                     : WaitOr(state, "confirm", 1000, 90);
             default: throw new InvalidDataException($"未知小红书步骤：{state.Step}");
         }
@@ -314,7 +343,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         state.Data["caret_scroll_count"] = 0;
         state.Data["end_click_count"] = 0;
         state.Data["end_key_count"] = 0;
-        return tagIndex >= (ulong)tags.Count ? Act(state, "review", Wait(0)) : Act(state, "topic_start", Wait(0));
+        return tagIndex >= (ulong)tags.Count ? Act(state, HasSchedule(state) ? "schedule" : "review", Wait(0)) : Act(state, "topic_start", Wait(0));
     }
 
     private static string? TopicNodeName(ElementSnapshot node)
@@ -422,7 +451,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     {
         if (Field(observation, "xhs.body") is { } field) state.Data["filled_body"] = field.Value ?? "";
         state.Data["topic_count"] = TopicNodes(observation).Count;
-        if (Number(state, "tag_index") >= (ulong)Strings(state, "tags").Count) return Act(state, "review", Wait(0));
+        if (Number(state, "tag_index") >= (ulong)Strings(state, "tags").Count) return Act(state, HasSchedule(state) ? "schedule" : "review", Wait(0));
         state.Data["enter_count"] = 0;
         state.Data["end_scroll_count"] = 0;
         state.Data["caret_scroll_count"] = 0;
@@ -586,7 +615,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         state.Data["attempts"] = 0;
         state.Data["filled_body"] = field.Value ?? "";
         return Number(state, "tag_index") >= (ulong)Strings(state, "tags").Count
-            ? Act(state, "review", Wait(0))
+            ? Act(state, HasSchedule(state) ? "schedule" : "review", Wait(0))
             : Act(state, "topic_start", Wait(0));
     }
 
@@ -600,12 +629,18 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (Normalize(title) != Normalize(Text(state, "title")) || Normalize(body) != Normalize(Text(state, "filled_body"))) return Human(state, "提交前标题或正文与填写结果不符");
         if (PreviewCount(observation) != Strings(state, "assets").Count) return Human(state, "提交前图片数量不符");
         if (Unique(observation, "xhs.title_hint", true) is not null || Unique(observation, "xhs.content_hint", true) is not null) return Human(state, "页面显示标题或正文长度错误");
-        if (EnsureUnscheduledMode(state, observation) is { } scheduleGuard) return scheduleGuard;
+        var scheduled = HasSchedule(state);
+        if (scheduled)
+        {
+            if (EnsureExpectedScheduleMode(state, observation) is { } expectedGuard) return expectedGuard;
+        }
+        else if (EnsureUnscheduledMode(state, observation) is { } scheduleGuard) return scheduleGuard;
+
         var publish = Unique(observation, "xhs.publish", true);
         if (publish is null && Unique(observation, "xhs.publish_host", true) is { } host)
         {
             var submitText = host.Attributes.GetValueOrDefault("submit-text");
-            if (submitText is "发布" or "立即发布")
+            if (scheduled ? submitText == "定时发布" : submitText is "发布" or "立即发布")
             {
                 return CommitAfterOrderCheck(state, observation, "xhs.publish_host");
             }
@@ -620,8 +655,87 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             return Human(state, "没有唯一可用的发布按钮");
         }
         var publishText = publish.Text?.Trim() ?? "";
-        if (publish.Role != "button" || publishText is not ("发布" or "立即发布")) return Human(state, "发布按钮身份不明确，停止提交");
+        if (publish.Role != "button") return Human(state, "发布按钮身份不明确，停止提交");
+        if (scheduled)
+        {
+            if (publishText != "定时发布")
+            {
+                var labelAttempts = Number(state, "schedule_label_attempts");
+                if (labelAttempts >= 12) return Human(state, "已设置定时时间但发布按钮未进入定时发布模式，已停止提交");
+                state.Data["schedule_label_attempts"] = labelAttempts + 1;
+                return Act(state, "review", Wait(250));
+            }
+            return CommitAfterOrderCheck(state, observation, "xhs.publish");
+        }
+        if (publishText is not ("发布" or "立即发布")) return Human(state, "发布按钮身份不明确，停止提交");
         return CommitAfterOrderCheck(state, observation, "xhs.publish");
+    }
+
+    private static bool HasSchedule(AdapterState state) => Text(state, "schedule_display").Length > 0;
+
+    private static bool IsScheduledSubmitLabel(Observation observation) =>
+        Unique(observation, "xhs.publish", true)?.Text?.Trim() == "定时发布" ||
+        Unique(observation, "xhs.publish_host", true)?.Attributes.GetValueOrDefault("submit-text") == "定时发布";
+
+    private static string NormalizeScheduleText(string? value) => PlatformScheduleTime.NormalizeDisplay(value);
+
+    private static AdapterDecision ScheduleSetup(AdapterState state, Observation observation)
+    {
+        var expected = Text(state, "schedule_display");
+        if (expected.Length == 0) return Act(state, "review", Wait(0));
+        var switches = observation.Elements.Where(e => e.Key == "xhs.schedule_switch").ToArray();
+        if (switches.Length > 1) return Human(state, "页面存在多个定时开关，无法设置定时发布");
+        var input = Unique(observation, "xhs.schedule_input", true);
+
+        if (input is not null && NormalizeScheduleText(input.Value ?? input.Text) == expected && IsScheduledSubmitLabel(observation))
+            return Act(state, "review", Wait(0));
+
+        if (switches.Length == 0) return Human(state, "未找到可操作的定时发布开关，无法设置定时时间");
+        var node = switches[0];
+        var isOn = ReadSwitchOn(node);
+        if (isOn is null) return Human(state, "定时开关开启状态无法确认，无法设置定时时间");
+        if (!isOn.Value)
+        {
+            var attempts = Number(state, "schedule_switch_attempts");
+            if (attempts >= 6) return Human(state, "开启定时发布开关超时，需人工核对");
+            state.Data["schedule_switch_attempts"] = attempts + 1;
+            if (!node.Visible || !node.Enabled || !node.Safe)
+                return Act(state, "schedule", new BrowserAction { Kind = ActionType.Scroll, DeltaY = 300 });
+            return Act(state, "schedule", new BrowserAction { Kind = ActionType.Click, Target = "xhs.schedule_switch" });
+        }
+
+        if (input is null) return ScheduleWait(state, "定时时间输入框未出现");
+        if (!input.Enabled || !input.Safe) return Human(state, "定时时间输入框当前不可操作");
+        if (NormalizeScheduleText(input.Value ?? input.Text) != expected)
+        {
+            var fillAttempts = Number(state, "schedule_fill_attempts");
+            if (fillAttempts >= 4) return Human(state, "定时时间写入后回读与目标不符，已停止提交");
+            state.Data["schedule_fill_attempts"] = fillAttempts + 1;
+            state.Data["schedule_wait_attempts"] = 0;
+            return Act(state, "schedule", new BrowserAction { Kind = ActionType.PasteText, Target = "xhs.schedule_input", Text = expected });
+        }
+        return ScheduleWait(state, "定时发布模式尚未生效");
+    }
+
+    private static AdapterDecision ScheduleWait(AdapterState state, string reason)
+    {
+        var attempts = Number(state, "schedule_wait_attempts");
+        if (attempts >= 20) return Human(state, "等待定时设置生效超时：" + reason);
+        state.Data["schedule_wait_attempts"] = attempts + 1;
+        return Act(state, "schedule", Wait(250));
+    }
+
+    private static AdapterDecision? EnsureExpectedScheduleMode(AdapterState state, Observation observation)
+    {
+        var expected = Text(state, "schedule_display");
+        var switches = observation.Elements.Where(e => e.Key == "xhs.schedule_switch").ToArray();
+        if (switches.Length > 1) return Human(state, "页面存在多个定时开关，无法确认定时状态");
+        if (switches.Length == 1 && ReadSwitchOn(switches[0]) != true)
+            return Human(state, "提交前定时开关未保持开启，已停止提交");
+        var input = Unique(observation, "xhs.schedule_input", true);
+        if (input is not null && NormalizeScheduleText(input.Value ?? input.Text) != expected)
+            return Human(state, "提交前定时时间与目标定时时间不符，已停止提交");
+        return null;
     }
 
     private static AdapterDecision CommitAfterOrderCheck(AdapterState state, Observation observation, string target)

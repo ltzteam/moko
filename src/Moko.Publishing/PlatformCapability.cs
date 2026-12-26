@@ -19,6 +19,8 @@ public sealed record PlatformCapability(
     IReadOnlyList<string> AllowedImageExtensions,
     Func<string, IReadOnlyList<string>, int> MeasureBodyLength)
 {
+    public bool SupportsSchedule { get; init; }
+
     public static PlatformCapability DefaultFor(PlatformDescriptor descriptor) => new(
         descriptor.Id,
         descriptor.DisplayName,

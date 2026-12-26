@@ -132,6 +132,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [ObservableProperty] private string _editorTitle = "";
     [ObservableProperty] private string _editorBody = "";
     [ObservableProperty] private string _editorTopics = "";
+    [ObservableProperty] private bool _editorScheduleEnabled;
+    [ObservableProperty] private string _editorScheduleTimeText = "";
     [ObservableProperty] private string _pendingAttachmentText = "";
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private bool _readOnly;
@@ -159,6 +161,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public bool IsTwitterDraft => _draft?.PlatformId == PlatformIds.Twitter;
     public PlatformCapability? CurrentCapability => _draft is not null && _platforms.TryGet(_draft.PlatformId, out var adapter) ? adapter.Capability : null;
     public bool ShowTitleField => CurrentCapability?.SupportsTitle ?? true;
+    public bool ShowScheduleField => CurrentCapability?.SupportsSchedule ?? false;
     public bool ShowCoverLabel => !IsTwitterDraft;
     public bool ShowXhsFullPreview => ShowFullPreview && !IsTwitterDraft;
     public bool ShowTwitterPreview => ShowFullPreview && IsTwitterDraft;
@@ -920,7 +923,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             NotifyValidationProperties();
             return;
         }
-        var content = new DraftContent(EditorTitle, EditorBody, EditorTopicList, _draft.Content.AssetIds);
+        var content = new DraftContent(EditorTitle, EditorBody, EditorTopicList, _draft.Content.AssetIds, CurrentEditorOptions());
         var paths = Assets.Select(item => item.Asset.Path).ToArray();
         LiveValidationIssues = _validator.Validate(_draft.PlatformId, content, paths, _draft.CreationRevision, _draft.Revision)
             .Select(issue => issue.Message).Distinct().ToArray();
@@ -940,6 +943,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(AssetHintText));
         OnPropertyChanged(nameof(AssetCoverHint));
         OnPropertyChanged(nameof(TopicsHintText));
+        OnPropertyChanged(nameof(ShowScheduleField));
         NotifyValidationProperties();
     }
 
@@ -958,6 +962,26 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         ScheduleSave();
         RefreshLiveValidation();
         OnPropertyChanged(nameof(PreviewTopicsText));
+    }
+    partial void OnEditorScheduleEnabledChanged(bool value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorScheduleTimeTextChanged(string value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+
+    private PlatformDraftOptions? CurrentEditorOptions()
+    {
+        if (EditorScheduleEnabled)
+        {
+            var when = PlatformScheduleTime.TryParseShanghai(EditorScheduleTimeText, out var parsed) ? parsed : (DateTimeOffset?)null;
+            return new PlatformDraftOptions(ScheduleEnabled: true, ScheduleTime: when);
+        }
+        return null;
     }
     partial void OnBusyChanged(bool value)
     {
@@ -1134,6 +1158,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             EditorTitle = draft.Content.Title;
             EditorBody = draft.Content.Body;
             EditorTopics = string.Join("，", draft.Content.Topics);
+            EditorScheduleEnabled = draft.Content.Options?.ScheduleEnabled ?? false;
+            EditorScheduleTimeText = draft.Content.Options?.ScheduleTime is { } scheduleAt ? PlatformScheduleTime.FormatShanghai(scheduleAt) : "";
             _loadingEditor = false;
             _editVersion++;
             _savedVersion = _editVersion;
@@ -1254,7 +1280,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             {
                 var version = _editVersion;
                 var latest = _store.GetDraft(_draft.Id) ?? throw new InvalidOperationException("创作不存在");
-                var content = new DraftContent(EditorTitle, EditorBody, EditorTopics.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries), latest.Content.AssetIds);
+                var content = new DraftContent(EditorTitle, EditorBody, EditorTopics.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries), latest.Content.AssetIds, CurrentEditorOptions());
                 var updated = _creations.UpdateManually(latest.Id, latest.Revision, content);
                 _draft = updated;
                 _savedVersion = version;
