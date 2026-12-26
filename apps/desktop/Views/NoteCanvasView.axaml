@@ -102,6 +102,10 @@
           </ComboBox>
           <TextBox Text="{Binding EditorCoverRatio}" Watermark="封面比例（可选）：3:4 / 1:1 / 4:3" IsReadOnly="{Binding !IsEditorEditable}" />
         </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowMentionsField}">
+          <TextBlock Text="@ 用户提及（可选）" Classes="h3" />
+          <TextBox Text="{Binding EditorMentions}" Watermark="昵称用逗号分隔，如 小明，小红" IsReadOnly="{Binding !IsEditorEditable}" />
+        </StackPanel>
         <StackPanel Spacing="8" IsVisible="{Binding ShowLocationField}">
           <TextBlock Text="地点（POI，可选）" Classes="h3" />
           <TextBox Text="{Binding EditorLocation}" Watermark="输入地点名称关键词，如 西湖风景区" IsReadOnly="{Binding !IsEditorEditable}" />

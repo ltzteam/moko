@@ -203,7 +203,7 @@
                     </div>
                     <div id="lengthWrapper" class="editor-length-wrapper"><span id="bodyCount">0</span> <span class="max-length">/1000</span></div>
                   </div>
-                  <div id="creator-editor-topic-container" class="items" hidden><div class="item is-selected"><span class="name"></span><span class="num newTopic">新建话题</span></div></div>
+                  <div id="creator-editor-mention-container" class="mention-items" hidden></div><div id="creator-editor-topic-container" class="items" hidden><div class="item is-selected"><span class="name"></span><span class="num newTopic">新建话题</span></div></div>
                 </div>
                 <div class="content-settings" aria-hidden="true">
                   <div class="settings-header"><span>内容设置</span><span class="settings-collapse">收起 ⌃</span></div>
@@ -648,7 +648,32 @@
         updatePublishState();
         updateTopicCandidates();
       });
-      bodyEditor.addEventListener('input', () => { updatePublishState(); updateTopicCandidates(); });
+      function updateMentionCandidates() {
+        const box = $('creator-editor-mention-container');
+        const match = bodyEditor.innerText.match(/@([^\s@#]+)$/u);
+        if (!match || scenario === 'plain-topics') { box.hidden = true; return; }
+        const nick = match[1];
+        box.replaceChildren();
+        [{ name: nick, note: '本地用户' }].forEach(c => {
+          const item = document.createElement('div');
+          item.className = 'item';
+          item.textContent = c.name + '\n' + c.note;
+          item.style.padding = '8px';
+          item.addEventListener('click', () => {
+            const idx = bodyEditor.innerText.lastIndexOf('@' + nick);
+            bodyEditor.textContent = bodyEditor.innerText.slice(0, idx) + '@' + c.name + ' ';
+            const a = document.createElement('a');
+            a.setAttribute('data-mention', JSON.stringify({ name: c.name }));
+            a.textContent = '@' + c.name;
+            bodyEditor.append(a, document.createTextNode(' '));
+            box.hidden = true;
+            updatePublishState();
+          });
+          box.append(item);
+        });
+        box.hidden = false;
+      }
+      bodyEditor.addEventListener('input', () => { updatePublishState(); updateTopicCandidates(); updateMentionCandidates(); });
       bodyEditor.addEventListener('paste', () => setTimeout(() => { updatePublishState(); updateTopicCandidates(); }, 0));
       publishButton.addEventListener('click', () => {
         if (publishButton.getAttribute('submit-disabled') === 'true') return;

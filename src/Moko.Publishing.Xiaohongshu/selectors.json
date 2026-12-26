@@ -42,6 +42,8 @@
   {"key":"xhs.success","selector":".publish-success, .success-container, .success-page","read":"text"},
   {"key":"xhs.guard","selector":"[class*=\"captcha\"], [id*=\"captcha\"], .verify-container, .verify-modal, .login-container","read":"text"},
   {"key":"xhs.topic_candidate","selector":"#creator-editor-topic-container .item","attributes":["class"],"read":"text"},
+  {"key":"xhs.mention_candidate","selector":"#creator-editor-mention-container .item, .mention-candidate-list .item","attributes":["class"],"read":"text"},
+  {"key":"xhs.mention_node","selector":"div[role=\"textbox\"][contenteditable=\"true\"] a[data-mention], div.tiptap[contenteditable=\"true\"] a[data-mention]","attributes":["data-mention","data-user-id"],"read":"text"},
   {"key":"xhs.topic_node","selector":"div[role=\"textbox\"][contenteditable=\"true\"] a[data-topic], div.tiptap[contenteditable=\"true\"] a[data-topic], div.ql-editor a[data-topic]","attributes":["data-topic"],"read":"text"},
   {"key":"xhs.title_hint","selector":"div.edit-container div.max_suffix","read":"text"},
   {"key":"xhs.content_hint","selector":"div.edit-container div.length-error","read":"text"},

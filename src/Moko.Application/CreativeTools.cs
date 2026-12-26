@@ -26,6 +26,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             ["cover_asset_id"] = StringSchema("小红书封面图片对应的本地素材 ID（可选，须为素材库中已导入的图片资产 ID；传空字符串取消指定封面）"),
             ["cover_crop_ratio"] = StringSchema("小红书封面裁剪比例（可选：3:4、1:1、4:3；传空字符串取消比例限制）"),
             ["location"] = StringSchema("小红书地点名称（POI 关键词，可选；传空字符串清除）"),
+            ["mentions"] = ArraySchema("小红书要 @ 的用户昵称列表（可选，不带 @）"),
         }, ["title", "body"])),
         new("upsert_platform_variant", "在当前作品中为指定目标平台生成或改写适配一个平台版本（如长文浓缩为 ≤280 加权字符推文、提炼 ≤20 字小红书标题）。省略的字段按源版本基础整理填入，绝不截断正文；若目标版本已存在则整体更新该版本且支持撤销，已发布/锁定版本拒绝修改。", ObjectSchema(new JsonObject
         {
@@ -57,6 +58,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             ["cover_asset_id"] = StringSchema("小红书封面图片对应的本地素材 ID（可选，须为素材库中已导入的图片资产 ID；传空字符串取消指定封面）"),
             ["cover_crop_ratio"] = StringSchema("小红书封面裁剪比例（可选：3:4、1:1、4:3；传空字符串取消比例限制）"),
             ["location"] = StringSchema("小红书地点名称（POI 关键词，可选；传空字符串清除）"),
+            ["mentions"] = ArraySchema("小红书要 @ 的用户昵称列表（可选，不带 @）"),
             ["change_summary"] = StringSchema("本次修改摘要"),
         }, ["expected_revision", "title", "body", "topics", "asset_ids"])),
         new("set_draft_assets", "调整指定平台版本的已授权图片及顺序，首图为封面。", ObjectSchema(new JsonObject
@@ -479,6 +481,11 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         {
             var loc = locNode.GetValue<string>().Trim();
             result = result with { Location = loc.Length == 0 ? null : loc };
+        }
+        if (input.TryGetPropertyValue("mentions", out var mentionsNode) && mentionsNode is JsonArray mArr)
+        {
+            var list = mArr.Select(n => n?.GetValue<string>() ?? "").ToArray();
+            result = result with { Mentions = list.Length == 0 ? null : list };
         }
         return result;
     }

@@ -24,6 +24,7 @@ public sealed record PlatformCapability(
     public bool SupportsDeclarations { get; init; }
     public bool SupportsCover { get; init; }
     public bool SupportsLocation { get; init; }
+    public bool SupportsMentions { get; init; }
     public IReadOnlyList<string> AllowedVideoExtensions { get; init; } = [];
     public long MaxVideoBytes { get; init; }
     public double MinVideoDurationSeconds { get; init; }

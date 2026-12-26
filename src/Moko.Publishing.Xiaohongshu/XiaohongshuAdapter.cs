@@ -43,6 +43,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         SupportsDeclarations = true,
         SupportsCover = true,
         SupportsLocation = true,
+        SupportsMentions = true,
         AllowedVideoExtensions = [".mp4", ".mov"],
         MaxVideoBytes = 500L * 1024 * 1024,
         MinVideoDurationSeconds = 0,
@@ -68,7 +69,15 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (title.Length == 0) issues.Add(Issue("title_required", "标题不能为空", "title"));
         else if (cap.MaxTitleUtf16Length is { } maxTitle && title.Length > maxTitle) issues.Add(Issue("title_too_long", $"标题最多 {maxTitle} 个 UTF-16 码元", "title"));
         if (cap.MaxTopicCount is { } maxTopics && draft.Tags.Count > maxTopics) issues.Add(Issue("too_many_topics", $"话题最多 {maxTopics} 个", "tags"));
-        var length = cap.MeasureBodyLength(draft.Body, draft.Tags);
+        var length = cap.MeasureBodyLength(draft.Body, draft.Tags) + MentionExtraLength(draft.Config);
+        var mentionTags = ReadMentions(draft.Config);
+        if (mentionTags.Count > 20) issues.Add(Issue("too_many_mentions", "用户提及最多 20 个", "mentions"));
+        var seenMentions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rawMention in mentionTags)
+        {
+            var m = rawMention.Trim().TrimStart('@').Trim();
+            if (m.Length == 0 || m.IndexOfAny(['\r', '\n']) >= 0 || !seenMentions.Add(m)) issues.Add(Issue("mention_invalid", "用户提及不能为空、重复或包含换行", "mentions"));
+        }
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var raw in draft.Tags)
         {
@@ -196,6 +205,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             ["filled_body"] = draft.Body,
             ["tags"] = new JsonArray(draft.Tags.Select(tag => (JsonNode)tag).ToArray()),
             ["tag_index"] = 0,
+            ["mention_index"] = 0,
             ["assets"] = new JsonArray(draft.AssetIds.Select(path => (JsonNode)path).ToArray()),
             ["upload_index"] = 0,
             ["topic_count"] = 0,
@@ -218,6 +228,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             data["restore_image_count"] = restoreImages;
             data["assets"] = new JsonArray();
         }
+        var mentions = ReadMentions(draft.Config);
+        if (mentions.Count > 0) data["mentions"] = new JsonArray(mentions.Select(m => (JsonNode)m.Trim().TrimStart('@').Trim()).ToArray());
         var locationText = draft.Config["location"]?.GetValue<string>();
         if (draft.Config["platform_options"] is JsonObject locOpts) locationText ??= (locOpts["location"] ?? locOpts["Location"])?.GetValue<string>();
         if (!string.IsNullOrWhiteSpace(locationText)) data["location_name"] = locationText.Trim();
@@ -339,6 +351,9 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
                 return Normalize(Field(observation, "xhs.body")?.Value) == Normalize(Text(state, "body"))
                     ? AfterBody(state, observation)
                     : WaitOr(state, "body_verify", 250, 20);
+            case "mentions": return MentionStartStep(state, observation);
+            case "mention_candidates": return MentionCandidatesStep(state, observation);
+            case "mention_verify": return MentionVerifyStep(state, observation);
             case "topic_start": return TopicStart(state, observation);
             case "topic_input":
                 var editor = RequiredField(observation, "xhs.body");
@@ -655,13 +670,93 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     {
         if (Field(observation, "xhs.body") is { } field) state.Data["filled_body"] = field.Value ?? "";
         state.Data["topic_count"] = TopicNodes(observation).Count;
+        if (Number(state, "mention_index") < (ulong)MentionList(state).Count) return Act(state, "mentions", Wait(0));
+        return ContinueTopicsOrOptions(state, observation);
+    }
+
+    private static AdapterDecision ContinueTopicsOrOptions(AdapterState state, Observation observation)
+    {
+        _ = observation;
         if (Number(state, "tag_index") >= (ulong)Strings(state, "tags").Count) return Act(state, NextOptionsStep(state), Wait(0));
         state.Data["enter_count"] = 0;
         state.Data["end_scroll_count"] = 0;
         state.Data["caret_scroll_count"] = 0;
         state.Data["end_click_count"] = 0;
         state.Data["end_key_count"] = 0;
+        state.Data["attempts"] = 0;
         return Act(state, "topic_start", Wait(0));
+    }
+
+    private static IReadOnlyList<string> ReadMentions(JsonObject config)
+    {
+        if (config["platform_options"] is not JsonObject options) return [];
+        if ((options["mentions"] ?? options["Mentions"]) is not JsonArray arr) return [];
+        return arr.Select(n => n?.GetValue<string>() ?? "").ToList();
+    }
+
+    private static int MentionExtraLength(JsonObject config) => ReadMentions(config).Sum(m => m.Trim().TrimStart('@').Trim().Length + 1);
+
+    private static IReadOnlyList<string> MentionList(AdapterState state) =>
+        state.Data["mentions"] as JsonArray is { } arr ? arr.Select(n => n?.GetValue<string>() ?? "").ToList() : [];
+
+    private static string CurrentMention(AdapterState state) =>
+        MentionList(state).ElementAtOrDefault((int)Number(state, "mention_index"))?.Trim().TrimStart('@').Trim() ?? "";
+
+    private static AdapterDecision MentionStartStep(AdapterState state, Observation observation)
+    {
+        var editor = RequiredField(observation, "xhs.body");
+        if (!editor.Focused || !editor.CaretAtEnd)
+        {
+            if (Number(state, "attempts") >= 6) return Human(state, "无法确认正文末尾光标以插入用户提及");
+            state.Data["attempts"] = Number(state, "attempts") + 1;
+            return Act(state, "mentions", new BrowserAction { Kind = editor.Focused ? ActionType.KeyPress : ActionType.Click, Target = "xhs.body", Key = editor.Focused ? "MoveToEnd" : null });
+        }
+        var value = editor.Value ?? "";
+        if (value.Length > 0 && !char.IsWhiteSpace(value[^1]))
+            return Act(state, "mentions", new BrowserAction { Kind = ActionType.InsertText, Text = " " });
+
+        state.Data["mention_input_base"] = value;
+        state.Data["mention_node_base_count"] = SafeNodes(observation, "xhs.mention_node", false).Count;
+        state.Data["mention_wait_attempts"] = 0;
+        return Act(state, "mention_candidates", new BrowserAction { Kind = ActionType.InsertText, Text = "@" + CurrentMention(state) });
+    }
+
+    private static AdapterDecision MentionCandidatesStep(AdapterState state, Observation observation)
+    {
+        var current = CurrentMention(state);
+        var candidates = SafeNodes(observation, "xhs.mention_candidate", true).ToList();
+        var exact = candidates.Where(c => FirstLineOf(c.Text).TrimStart('@').Trim().Equals(current, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (exact.Count > 1) return Human(state, "用户提及候选存在多个同名结果，已停止选择");
+        if (exact.Count == 1)
+        {
+            var target = IndexedTarget(observation, "xhs.mention_candidate", exact[0]);
+            return Act(state, "mention_verify", new BrowserAction { Kind = ActionType.Click, Target = target, Committing = false });
+        }
+        // 候选超时时直接交人工，不发送 Backspace 删除字符，绝不冒险改动正文。
+        return WaitOr(state, "mention_candidates", 250, 15);
+    }
+
+    private static AdapterDecision MentionVerifyStep(AdapterState state, Observation observation)
+    {
+        var baseCount = (int)Number(state, "mention_node_base_count");
+        var nodes = SafeNodes(observation, "xhs.mention_node", false);
+        if (nodes.Count > baseCount + 1) return Human(state, "用户提及节点数量异常");
+        if (nodes.Count == baseCount + 1)
+        {
+            var addedName = (nodes[baseCount].Text ?? "").Trim().TrimStart('@').Trim();
+            if (!addedName.Equals(CurrentMention(state), StringComparison.OrdinalIgnoreCase))
+                return Human(state, "插入的 @用户与请求昵称不一致");
+            var editor = RequiredField(observation, "xhs.body");
+            if (!NormalizePrefix(editor.Value).StartsWith(NormalizePrefix(Text(state, "mention_input_base")), StringComparison.Ordinal))
+                return Human(state, "插入用户提及时原正文前缀发生变化");
+            state.Data["mention_index"] = Number(state, "mention_index") + 1;
+            state.Data["filled_body"] = editor.Value ?? "";
+            state.Data["attempts"] = 0;
+            return Number(state, "mention_index") < (ulong)MentionList(state).Count
+                ? Act(state, "mentions", Wait(0))
+                : ContinueTopicsOrOptions(state, observation);
+        }
+        return WaitOr(state, "mention_verify", 250, 20);
     }
 
     private static AdapterDecision TopicStart(AdapterState state, Observation observation)

@@ -173,6 +173,15 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             },
             new PlatformFeatureDefinition
             {
+                Id = "compose.mention", DisplayName = "@用户提及", Category = "compose",
+                Description = "输入 @ 触发用户候选并插入 mention 节点；候选弹层未出现时节点数为 0 属正常。",
+                EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor", "compose_video_editor"],
+                RequiredControlSelectorKeys = ["xhs.body"],
+                OptionalControlSelectorKeys = ["xhs.mention_candidate"],
+                ReadbackSelectorKeys = ["xhs.mention_node"],
+            },
+            new PlatformFeatureDefinition
+            {
                 Id = "topics.suggest", DisplayName = "话题候选与回读", Category = "topics",
                 Description = "在正文中输入话题触发候选；候选弹窗仅在输入话题时出现，当前候选数为 0 不代表功能失效。",
                 EntryUrl = EditorUrl, ApplicablePageStateIds = ["compose_editor"],
