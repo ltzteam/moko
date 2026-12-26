@@ -85,6 +85,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _model = ClaudeEndpointOptions.DefaultModel;
     [ObservableProperty] private string _modelStatus = "正在检查 Claude 配置…";
     [ObservableProperty] private string _browserStatus = "正在检查浏览器组件…";
+    [ObservableProperty] private string _extensionInfoText = "";
     [ObservableProperty] private bool _busy;
 
     [ObservableProperty] private string _modelStatusKind = "neutral";
@@ -212,6 +213,14 @@ public sealed partial class SettingsViewModel : ViewModelBase
                     _ => "warning",
                 };
             BrowserStatusKind = kind;
+            if (connected && _transport is IBrowserPrimitiveTransport)
+            {
+                _ = RefreshExtensionInfoAsync();
+            }
+            else
+            {
+                ExtensionInfoText = "";
+            }
             BrowserStatus = connected
                 ? "浏览器扩展已连接。发布会复用当前 Chrome Profile。"
                 : diagnostics switch
@@ -227,6 +236,36 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             BrowserStatus = "检查浏览器组件失败：" + error.Message;
             BrowserStatusKind = "error";
+        }
+    }
+
+    public async Task RefreshExtensionInfoAsync()
+    {
+        if (_transport is not IBrowserPrimitiveTransport primitiveTransport || !_transport.IsConnected)
+        {
+            ExtensionInfoText = "";
+            return;
+        }
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var info = await primitiveTransport.GetExtensionInfoAsync(cts.Token);
+            if (info is null)
+            {
+                ExtensionInfoText = "未获取到扩展版本信息。";
+                return;
+            }
+            var primitives = string.Join("、", info.SupportedPrimitives);
+            ExtensionInfoText = $"扩展版本 {info.ExtensionVersion}（协议 v{info.ProtocolVersion}）· 支持原语：{primitives}" +
+                (info.CdpAvailable ? " · 支持 CDP 诊断" : " · 当前未启用 CDP 诊断（若刚更新扩展，请到 chrome://extensions 重载）");
+        }
+        catch (BrowserPrimitiveException error) when (error.Code == "extension_outdated")
+        {
+            ExtensionInfoText = "扩展版本过旧，不支持新的原语协议。请到 chrome://extensions 重载 Moko Observer 扩展。";
+        }
+        catch (Exception)
+        {
+            ExtensionInfoText = "扩展已连接，但未返回版本详情；若刚更新扩展请到 chrome://extensions 重载。";
         }
     }
 
