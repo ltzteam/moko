@@ -360,6 +360,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         var session = _store.GetSession(sessionId);
         CurrentTitle = session?.Title ?? "未命名对话";
         Messages.Clear();
+        ResetMessageTracking();
         await LoadMessagesAsync(sessionId);
         ApplyDraft(_store.GetDraftBySession(sessionId), true);
         SetStatus("");
@@ -371,18 +372,34 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     private async Task SendAsync()
     {
         if (string.IsNullOrWhiteSpace(Composer) && _pendingEntries.Count == 0) return;
-        if (!await SaveNowAsync()) return;
+
         var text = Composer;
         var request = new AgentRequest(CurrentSessionId, text,
             _pendingEntries.Where(item => item.Reference is not null).Select(item => item.Reference!).ToArray(),
             _pendingEntries.Where(item => item.Asset is not null).Select(item => item.Asset!.Id).ToArray());
-        SetStatus("");
+        var displayText = string.IsNullOrWhiteSpace(text)
+            ? string.Join(" · ", _pendingEntries.Select(e => e.Asset?.OriginalName ?? "参考附件").Take(3))
+            : text;
+
+        // 乐观即时上屏：不等本地草稿保存或模型响应就展示用户气泡并清空输入框（参考 Paseo 提交流程）
+        var optimistic = new MessageItemViewModel(Guid.NewGuid(), displayText, true, "你", "", null);
+        _optimisticUserItems.Add(optimistic);
+        Messages.Add(optimistic);
         Composer = "";
         ClearPendingChatEntries();
+        SetStatus("");
 
-        // 流式输入：生成中发送新消息时取消当前轮与尚未开始执行的排队轮次，合并到最新一条用户意图。
+        // 立即打断当前轮与尚未执行的排队轮次，避免在 SaveNowAsync 期间旧流继续追加文本
         CancelActiveAndQueuedTurns();
-        await RunTurnSerializedAsync(ct => _agent.SendAsync(request, OnAgentEventAsync, ct), restoreComposerOnError: text, clearComposerEntries: false);
+
+        if (!await SaveNowAsync())
+        {
+            RemoveOptimisticUserItem(optimistic);
+            if (string.IsNullOrWhiteSpace(Composer)) Composer = text;
+            return;
+        }
+
+        await RunTurnSerializedAsync(ct => _agent.SendAsync(request, OnAgentEventAsync, ct), restoreComposerOnError: text, clearComposerEntries: false, optimisticUser: optimistic);
     }
 
     private Task RunAgentTurnAsync(AgentRequest request, string? restoreComposerOnError = null, bool clearComposerEntries = true) =>
@@ -398,7 +415,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         foreach (var queued in _queuedTurnCts) queued.Cancel();
     }
 
-    private async Task RunTurnSerializedAsync(Func<CancellationToken, Task> turnBody, string? restoreComposerOnError, bool clearComposerEntries)
+    private async Task RunTurnSerializedAsync(Func<CancellationToken, Task> turnBody, string? restoreComposerOnError, bool clearComposerEntries, MessageItemViewModel? optimisticUser = null)
     {
         var turnCts = new CancellationTokenSource();
         _queuedTurnCts.Add(turnCts);
@@ -408,6 +425,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         await _turnExecutionGate.WaitAsync();
         _queuedTurnCts.Remove(turnCts);
         CancellationTokenSource? completedCts = null;
+        var startedTurnBody = false;
         try
         {
             _turnCancellation = turnCts;
@@ -415,6 +433,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             {
                 try
                 {
+                    startedTurnBody = true;
                     await turnBody(turnCts.Token);
                     if (!turnCts.IsCancellationRequested)
                     {
@@ -442,6 +461,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             if (_activeOrQueuedTurns == 0) Busy = false;
 
             completedCts.Dispose();
+            // 排队期间就被取消、从未进入 agent 的轮次不会写入用户消息，移除其乐观气泡避免幽灵气泡
+            if (!startedTurnBody && optimisticUser is not null) RemoveOptimisticUserItem(optimisticUser);
             if (CurrentSessionId is { } id) await LoadMessagesAsync(id);
             RefreshSessions();
             RebuildVariantTabs();
@@ -927,6 +948,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         CurrentSessionId = copied.SessionId;
         IsStarting = false;
         Messages.Clear();
+        ResetMessageTracking();
         ApplyDraft(copied, true);
         ClearPublishNode();
         PublicActionCards.Clear();
@@ -1286,6 +1308,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     {
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (item.Type is AgentEventType.UserMessageAppended or AgentEventType.AssistantUpdated or AgentEventType.Completed
+                && CurrentSessionId is { } currentId && item.SessionId != currentId)
+                return;
             switch (item.Type)
             {
                 case AgentEventType.SessionCreated:
@@ -1293,8 +1318,11 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
                     IsStarting = false;
                     RefreshSessions();
                     break;
+                case AgentEventType.UserMessageAppended:
+                    HandleUserMessageAppended(item);
+                    break;
                 case AgentEventType.AssistantUpdated:
-                    UpsertStreamingMessage(item.Text ?? "");
+                    UpsertStreamingMessage(item.Text ?? "", item.MessageId, false);
                     break;
                 case AgentEventType.DraftChanged when item.Draft is not null:
                     ApplyAgentDraft(item.Draft);
@@ -1306,7 +1334,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
                     AddPublicActionCard(item.PublicCard);
                     break;
                 case AgentEventType.Completed:
-                    if (item.Text is not null) UpsertStreamingMessage(item.Text);
+                    if (item.Text is not null) UpsertStreamingMessage(item.Text, item.MessageId, true);
                     break;
             }
         });
@@ -1595,6 +1623,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         CurrentTitle = "新对话";
         IsStarting = true;
         Messages.Clear();
+        ResetMessageTracking();
         ApplyDraft(null, true);
         Composer = "";
         ClearPendingChatEntries();
@@ -1698,29 +1727,147 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         return Task.CompletedTask;
     }
 
+    private readonly List<MessageItemViewModel> _optimisticUserItems = new();
+    private readonly Dictionary<Guid, MessageItemViewModel> _streamingAssistantBubbles = new();
+    private MessageItemViewModel? _lastStreamUserBubble;
+
+    private void ResetMessageTracking()
+    {
+        _optimisticUserItems.Clear();
+        _streamingAssistantBubbles.Clear();
+        _lastStreamUserBubble = null;
+    }
+
+    private void RemoveOptimisticUserItem(MessageItemViewModel optimistic)
+    {
+        _optimisticUserItems.Remove(optimistic);
+        Messages.Remove(optimistic);
+    }
+
+    private void HandleUserMessageAppended(AgentEvent item)
+    {
+        var messageId = item.MessageId ?? Guid.NewGuid();
+        var text = item.Text ?? "";
+        // FIFO 匹配最早的未对账乐观用户气泡：轮次串行执行，事件按同序到达
+        var optimistic = _optimisticUserItems.FirstOrDefault(o => Messages.Contains(o));
+        if (optimistic is not null)
+        {
+            _optimisticUserItems.Remove(optimistic);
+            var index = Messages.IndexOf(optimistic);
+            var official = new MessageItemViewModel(messageId, string.IsNullOrEmpty(text) ? optimistic.Content : text, true, "你", "", null);
+            Messages[index] = official;
+            _lastStreamUserBubble = official;
+            return;
+        }
+
+        if (!Messages.Any(m => m.Id == messageId && m.IsUser))
+        {
+            var official = new MessageItemViewModel(messageId, text, true, "你", "", null);
+            Messages.Add(official);
+            _lastStreamUserBubble = official;
+        }
+    }
+
     private Task LoadMessagesAsync(Guid sessionId)
     {
-        var items = _store.ListMessages(sessionId).Where(m => m.Role != ChatRole.Tool).Select(ToItem).ToList();
-        for (var index = 0; index < items.Count; index++)
+        if (Dispatcher.UIThread.CheckAccess())
         {
-            var next = items[index];
+            LoadMessagesCore(sessionId);
+            return Task.CompletedTask;
+        }
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(() =>
+        {
+            try { LoadMessagesCore(sessionId); tcs.SetResult(); }
+            catch (Exception ex) { tcs.SetException(ex); }
+        });
+        return tcs.Task;
+    }
+
+    private void LoadMessagesCore(Guid sessionId)
+    {
+        var items = _store.ListMessages(sessionId).Where(m => m.Role != ChatRole.Tool).Select(ToItem).ToList();
+        // 保留尚未对账落库的乐观用户气泡（例如旧回合收尾重载时，新一轮用户输入已在排队/刚打断上屏），并放在已持久化消息之后
+        var pendingOptimistic = _optimisticUserItems.Where(Messages.Contains).ToList();
+        var target = new List<MessageItemViewModel>(items);
+        target.AddRange(pendingOptimistic);
+
+        for (var index = 0; index < target.Count; index++)
+        {
+            var next = target[index];
             if (index < Messages.Count)
             {
                 var current = Messages[index];
-                current.Content = next.Content;
-                current.Status = next.Status;
+                if (ReferenceEquals(current, next)) continue;
+                if (current.Id == next.Id && current.IsUser == next.IsUser)
+                {
+                    current.Content = next.Content;
+                    current.Status = next.Status;
+                }
+                else
+                {
+                    Messages[index] = next;
+                }
             }
             else
             {
                 Messages.Add(next);
             }
         }
-        while (Messages.Count > items.Count) Messages.RemoveAt(Messages.Count - 1);
-        return Task.CompletedTask;
+        while (Messages.Count > target.Count) Messages.RemoveAt(Messages.Count - 1);
+
+        for (var i = _optimisticUserItems.Count - 1; i >= 0; i--)
+            if (!Messages.Contains(_optimisticUserItems[i])) _optimisticUserItems.RemoveAt(i);
+        foreach (var kv in _streamingAssistantBubbles.ToList())
+        {
+            if (!Messages.Contains(kv.Value) || kv.Value.Id != kv.Key)
+                _streamingAssistantBubbles.Remove(kv.Key);
+        }
+        if (_lastStreamUserBubble is not null && !Messages.Contains(_lastStreamUserBubble))
+            _lastStreamUserBubble = null;
     }
 
-    private void UpsertStreamingMessage(string text)
+    private void UpsertStreamingMessage(string text, Guid? messageId, bool completed)
     {
+        if (messageId is { } mid)
+        {
+            MessageItemViewModel? bubble = null;
+            if (_streamingAssistantBubbles.TryGetValue(mid, out var cached) && Messages.Contains(cached) && !cached.IsUser)
+                bubble = cached;
+            else
+            {
+                bubble = Messages.FirstOrDefault(m => m.Id == mid && !m.IsUser);
+                if (bubble is not null) _streamingAssistantBubbles[mid] = bubble;
+            }
+
+            if (bubble is not null)
+            {
+                bubble.Content = text;
+                if (completed)
+                {
+                    ApplyStoredAssistantStatus(bubble, mid);
+                }
+                else
+                {
+                    bubble.Status = "生成中";
+                }
+                return;
+            }
+
+            if (!completed && string.IsNullOrEmpty(text)) return;
+            var vm = new MessageItemViewModel(mid, text, false, "Moko", completed ? "" : "生成中", RetryMessageAsync);
+            if (completed) ApplyStoredAssistantStatus(vm, mid);
+
+            // 插在当前流对应的用户消息之后，避免打断场景下插到更晚的用户气泡之后或覆盖别人内容
+            var insertAfter = _lastStreamUserBubble is not null && Messages.Contains(_lastStreamUserBubble)
+                ? Messages.IndexOf(_lastStreamUserBubble)
+                : Messages.ToList().FindLastIndex(m => m.IsUser);
+            if (insertAfter >= 0) Messages.Insert(insertAfter + 1, vm);
+            else Messages.Add(vm);
+            _streamingAssistantBubbles[mid] = vm;
+            return;
+        }
+
         var last = Messages.LastOrDefault();
         if (last is null || last.IsUser)
         {
@@ -1729,8 +1876,21 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         else
         {
             last.Content = text;
-            last.Status = "生成中";
+            if (!completed) last.Status = "生成中";
+            else last.Status = "";
         }
+    }
+
+    private void ApplyStoredAssistantStatus(MessageItemViewModel bubble, Guid messageId)
+    {
+        var stored = _store.ListMessages(CurrentSessionId ?? Guid.Empty).FirstOrDefault(m => m.Id == messageId);
+        bubble.Status = stored?.Status switch
+        {
+            MessageStatus.Failed => "失败",
+            MessageStatus.Stopped => "已停止",
+            MessageStatus.Streaming => "生成中",
+            _ => "",
+        };
     }
 
     private MessageItemViewModel ToItem(ChatMessage message)

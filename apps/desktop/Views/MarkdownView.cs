@@ -12,6 +12,8 @@ namespace Moko.Desktop.Views;
 public sealed partial class MarkdownView : ContentControl
 {
     public static readonly StyledProperty<string> TextProperty = AvaloniaProperty.Register<MarkdownView, string>(nameof(Text), "");
+    public static readonly StyledProperty<bool> IsStreamingProperty = AvaloniaProperty.Register<MarkdownView, bool>(nameof(IsStreaming), false);
+    private TextBlock? _streamingBlock;
 
     public string Text
     {
@@ -24,10 +26,38 @@ public sealed partial class MarkdownView : ContentControl
         Rebuild("");
     }
 
+    public bool IsStreaming
+    {
+        get => GetValue(IsStreamingProperty);
+        set => SetValue(IsStreamingProperty, value);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == TextProperty) Rebuild(change.NewValue as string ?? "");
+        if (change.Property == IsStreamingProperty && change.NewValue is false)
+            _streamingBlock = null;
+        if (change.Property == TextProperty || change.Property == IsStreamingProperty)
+        {
+            if (IsStreaming) RenderStreamingText();
+            else Rebuild(Text ?? "");
+        }
+    }
+
+    private void RenderStreamingText()
+    {
+        // 流式阶段只更新单个 TextBlock.Text，不随每个 token 销毁重建整棵 Markdown 视觉树；完成后一次性渲染完整 Markdown
+        if (_streamingBlock is null)
+        {
+            _streamingBlock = new TextBlock
+            {
+                FontSize = 15,
+                LineHeight = 24,
+                TextWrapping = TextWrapping.Wrap,
+            };
+        }
+        _streamingBlock.Text = Text ?? "";
+        if (!ReferenceEquals(Content, _streamingBlock)) Content = _streamingBlock;
     }
 
     private void Rebuild(string markdown)
