@@ -98,6 +98,7 @@
   {"key":"xhs.pub_comment_like","selector":"#noteContainer .comment-item .like","read":"text","exclude":"[aria-hidden=\"true\"], [inert]"},
   {"key":"xhs.pub_comment_expand","selector":"#noteContainer .show-more","read":"value"},
   {"key":"xhs.pub_comment_reply_btn","selector":"#noteContainer .comment-item .reply","attributes":["class"],"read":"value"},
+  {"key":"xhs.pub_comment_input_surface","selector":"#noteContainer div.content-edit:has(> #content-textarea)","attributes":["class"],"read":"text","exclude":"[aria-hidden=\"true\"], [inert]"},
   {"key":"xhs.pub_comment_input","selector":"#noteContainer #content-textarea.content-input[contenteditable=\"true\"]","attributes":["contenteditable","placeholder","class"],"read":"auto","exclude":"[aria-hidden=\"true\"], [inert]"},
   {"key":"xhs.pub_comment_submit","selector":"#noteContainer .btn.submit","attributes":["class"],"read":"text","exclude":"[aria-hidden=\"true\"], [inert]"},
   {"key":"xhs.pub_follow","selector":"#noteContainer .follow-button","attributes":["class"],"read":"text","exclude":"[aria-hidden=\"true\"], [inert]"},

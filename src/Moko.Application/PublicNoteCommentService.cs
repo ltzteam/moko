@@ -177,7 +177,7 @@ public sealed partial class PublicNoteCommentService(
                 TabId = tabId,
                 Selectors = registry.GetSelectors("xiaohongshu").Where(s => s.Key is
                     "xhs.pub_note_container" or "xhs.pub_profile_self_link" or "xhs.pub_login_modal" or "xhs.guard_captcha"
-                    or "xhs.pub_comment_input" or "xhs.pub_comment_submit" or "xhs.pub_comment_body" or "xhs.pub_toast").ToArray(),
+                    or "xhs.pub_comment_input" or "xhs.pub_comment_input_surface" or "xhs.pub_comment_submit" or "xhs.pub_comment_body" or "xhs.pub_toast").ToArray(),
                 StorageKeys = [],
             };
 
@@ -192,6 +192,32 @@ public sealed partial class PublicNoteCommentService(
 
             var inputIdx = FindIndex(fresh, "xhs.pub_comment_input");
             if (inputIdx < 0) throw new CommentStepException("input_not_ready", "未找到可见的评论输入框，已中止。");
+
+            // 小红书未激活时由 .not-active 占位提示层覆盖 #content-textarea（elementFromPoint 拿不到输入框）；
+            // 先点击二者共同的承载容器 .content-edit 让平台自行激活并移除占位层，再重观察输入框进行粘贴。
+            if (!fresh.Elements[inputIdx].Focused)
+            {
+                var surfaceIdx = FindIndex(fresh, "xhs.pub_comment_input_surface");
+                if (surfaceIdx >= 0)
+                {
+                    await executor.PrepareInteractiveTabAsync(tabId, ct).ConfigureAwait(false);
+                    await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Click, Target = $"xhs.pub_comment_input_surface#{surfaceIdx}" }, fresh with { TabId = fresh.TabId ?? tabId }, ct).ConfigureAwait(false);
+                    await executor.AfterActionAsync(ct).ConfigureAwait(false);
+                    await _delay(TimeSpan.FromSeconds(0.4), ct).ConfigureAwait(false);
+
+                    fresh = await executor.ObserveAsync(query, ct).ConfigureAwait(false);
+                    var blockAfterActivate = HardBlock(fresh);
+                    if (blockAfterActivate is not null) throw new CommentStepException(blockAfterActivate.Value.Code, blockAfterActivate.Value.Message);
+                    if (PublicNoteParser.ExtractNoteId(fresh.Url) != req.NoteId)
+                        throw new CommentStepException("note_id_mismatch", "激活评论输入框后详情弹层笔记 ID 发生变化，已中止未输入。");
+                    var accountAfterActivate = PublicAccountIdentity.ExtractUserId(fresh);
+                    if (!string.Equals(accountAfterActivate, req.AccountId.Trim(), StringComparison.Ordinal))
+                        throw new CommentStepException("account_mismatch", "激活评论输入框后检测到登录账号变化，已中止未输入。");
+                    inputIdx = FindIndex(fresh, "xhs.pub_comment_input");
+                    if (inputIdx < 0) throw new CommentStepException("input_not_ready", "激活后未找到可见的评论输入框，已中止。");
+                }
+            }
+
             await executor.PrepareInteractiveTabAsync(tabId, ct).ConfigureAwait(false);
             await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.PasteText, Target = $"xhs.pub_comment_input#{inputIdx}", Text = text }, fresh with { TabId = fresh.TabId ?? tabId }, ct).ConfigureAwait(false);
             await executor.AfterActionAsync(ct).ConfigureAwait(false);
