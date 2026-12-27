@@ -19,7 +19,7 @@
                        FontSize="{Binding FontSize, RelativeSource={RelativeSource TemplatedParent}}"
                        LineHeight="{Binding LineHeight, RelativeSource={RelativeSource TemplatedParent}}"
                        TextWrapping="{Binding TextWrapping, RelativeSource={RelativeSource TemplatedParent}}"
-                       HorizontalAlignment="Left" VerticalAlignment="Top"
+                       HorizontalAlignment="Stretch" VerticalAlignment="Top"
                        IsHitTestVisible="False" />
             <TextPresenter x:Name="PART_TextPresenter"
                            CaretIndex="{Binding CaretIndex, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
@@ -31,7 +31,7 @@
                            PasswordChar="{Binding PasswordChar, RelativeSource={RelativeSource TemplatedParent}}"
                            RevealPassword="{Binding RevealPassword, RelativeSource={RelativeSource TemplatedParent}}"
                            TextWrapping="{Binding TextWrapping, RelativeSource={RelativeSource TemplatedParent}}"
-                           HorizontalAlignment="Left" VerticalAlignment="Top" />
+                           HorizontalAlignment="Stretch" VerticalAlignment="Top" />
           </Grid>
         </ScrollViewer>
       </Border>

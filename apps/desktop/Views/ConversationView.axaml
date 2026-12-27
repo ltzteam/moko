@@ -103,7 +103,8 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
         <TextBox x:Name="ComposerBox" Classes="composer-input" Text="{Binding Composer}" Watermark="输入想法或拖入图片…（Enter 发送 · ⌘L 聚焦）"
-                 AcceptsReturn="True" MinHeight="68" MaxHeight="170" TextWrapping="Wrap"
+                 AcceptsReturn="True" MinHeight="32" MaxHeight="170" TextWrapping="Wrap"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  BorderThickness="0" Padding="0" Background="Transparent" />
         <Grid ColumnDefinitions="*,Auto">
           <WrapPanel>
