@@ -160,6 +160,7 @@ public sealed record BrowserAction
     public double? DeltaY { get; init; }
     public bool Committing { get; init; }
     public long? TimeoutMs { get; init; }
+    public bool InPlace { get; init; }
 
     public static BrowserAction New(ActionType kind) => new() { Kind = kind };
     public static BrowserAction Commit(ActionType kind) => new() { Kind = kind, Committing = true };

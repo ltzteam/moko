@@ -70,14 +70,12 @@ public sealed class PublicNoteSearchService(
                 // 初始标签页不可观察时按常规导航流程处理
             }
 
-            var freshNavigated = false;
             if (current is null)
             {
-                await RunBrowserActionGuardedAsync(new BrowserAction { Kind = ActionType.Navigate, Url = searchUrl }, new Observation { TabId = request.TabId }, cancellationToken).ConfigureAwait(false);
-                // open -a 导航可能新开标签页：首次轮询不指定 tab_id，锁定新出现的活动标签后再固定 TabId
-                current = await WaitForSearchLayoutAsync(null, label, onlyLayout: true, cancellationToken).ConfigureAwait(false);
+                // 公域搜索在当前目标标签页原地导航（InPlace），避免每次换关键词都新开一个 Chrome 标签页导致后续找不到卡片所在 tab
+                await RunBrowserActionGuardedAsync(new BrowserAction { Kind = ActionType.Navigate, Url = searchUrl, InPlace = true }, new Observation { TabId = request.TabId }, cancellationToken).ConfigureAwait(false);
+                current = await WaitForSearchLayoutAsync(request.TabId, label, onlyLayout: true, cancellationToken).ConfigureAwait(false);
                 tabId = current.TabId ?? request.TabId;
-                freshNavigated = true;
             }
 
             if (ActiveTypeLabel(current) != label)
@@ -95,9 +93,9 @@ public sealed class PublicNoteSearchService(
                 tabId = current.TabId ?? tabId;
             }
 
-            var activeSortLabel = freshNavigated && sort == "general" ? "综合" : "";
-            // 平台刚导航到关键词搜索页默认即综合排序；复用已有搜索页时必须通过筛选面板激活项核验，不能看话题胶囊 active
-            if (sort != "general" || !freshNavigated)
+            var activeSortLabel = "";
+            // 默认 general 绝不主动点开「筛选」面板（避免干扰已打开的搜索列表与未展开面板的结构风险）；仅非综合排序走面板切换与核验
+            if (sort != "general")
             {
                 var applied = await ApplySortAsync(tabId, label, sort, cancellationToken).ConfigureAwait(false);
                 current = applied.Obs;
@@ -333,6 +331,7 @@ public sealed class PublicNoteSearchService(
                 // 面板动画/重载期间观察失败按预算继续轮询
             }
         }
+        await TryEscapeAsync(tabId, ct).ConfigureAwait(false);
         throw new SearchAbortException("sort_panel_not_open", "点击「筛选」后未识别到排序选项列表（展开面板选择器待实机展开校准）。", retryable: true);
     }
 

@@ -62,6 +62,23 @@ public sealed class MacInputController : IInputController
         Run("open", "-a", "Google Chrome", url);
     }
 
+    public void NavigateInPlace(string url, ulong? tabId = null)
+    {
+        if (!url.StartsWith("https://", StringComparison.Ordinal) && !url.StartsWith("http://", StringComparison.Ordinal))
+        {
+            throw new ExecutorException("只允许打开 HTTP(S) 地址");
+        }
+        ActivateChrome();
+        if (tabId is { } tid) ActivateChromeTab(tid);
+        else EnsureChromeFrontmost();
+        // Cmd+L 聚焦并全选地址栏，粘贴目标 URL 后回车，在当前标签页原地导航，避免 open -a 反复新开标签页
+        KeyChord(37, Command);
+        Thread.Sleep(100);
+        PasteText(url);
+        Thread.Sleep(60);
+        KeyPress("Enter");
+    }
+
     public void MoveTo(ScreenPoint point)
     {
         EnsureChromeFrontmost();

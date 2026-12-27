@@ -332,7 +332,7 @@ public sealed class XiaohongshuPublicSearchTests
     }
 
     [Fact]
-    public async Task Search_reused_page_with_general_does_not_trust_topic_tag_active_state()
+    public async Task Search_reused_page_with_general_never_clicks_filter_panel()
     {
         var exec = new FakeEffectExecutor();
         var panelOpen = false;
@@ -371,8 +371,9 @@ public sealed class XiaohongshuPublicSearchTests
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         Assert.True(root.GetProperty("ok").GetBoolean(), root.ToString());
-        Assert.Equal("综合", root.GetProperty("active_sort_label").GetString());
-        Assert.Equal("综合", simSort); // 真实把排序切回了综合，而不是看到话题胶囊「综合」就跳过
+        Assert.Equal("general", root.GetProperty("sort").GetString());
+        Assert.False(panelOpen); // 默认 general 不打开筛选面板，避免干扰列表后续卡片点击
+        Assert.DoesNotContain(exec.Actions, a => a.Kind == ActionType.Click && (a.Target ?? "").StartsWith("xhs.pub_search_filter#", StringComparison.Ordinal));
     }
 
     [Fact]

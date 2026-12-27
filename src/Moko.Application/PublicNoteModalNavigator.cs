@@ -65,35 +65,60 @@ public sealed class PublicNoteModalNavigator(
                 EnsureNoHardBlock(obs, profile);
             }
 
-            // 在当前列表 DOM 中查找目标卡片链接（视口外的卡片先通过有界滚动找出来）
+            // 在当前列表 DOM 中查找目标卡片链接：优先在 DOM 里定位再向目标滚动（支持向上滚回视口上方卡片），
+            // 仅对 DOM 尚未挂载的卡片做有限次发现滚动，避免只向下盲滚永远错过上方目标。
             var clicked = false;
-            for (var scrollTry = 0; scrollTry <= 3; scrollTry++)
+            var discoveryScrolls = 0;
+            for (var step = 0; step < 12; step++)
             {
                 obs = await ObserveListAsync(currentTab, ct).ConfigureAwait(false);
                 EnsureNoHardBlock(obs, profile);
                 currentTab = obs.TabId ?? currentTab;
                 if (HasDetailContainer(obs))
+                {
+                    if (PublicNoteParser.ExtractNoteId(obs.Url) == noteId)
+                        return Success(currentTab, obs);
                     return Fail(currentTab, "unexpected_modal_state", "列表页意外打开未预期的详情弹层，已安全停止。", true);
+                }
 
-                var found = FindCardLink(obs, noteId);
+                var found = FindCardLinkInDom(obs, noteId);
                 if (found is not null)
                 {
                     var (element, idx) = found.Value;
-                    await ClickGuardedAsync(new BrowserAction { Kind = ActionType.Click, Target = $"{element.Key}#{idx}" }, obs with { TabId = currentTab }, ct).ConfigureAwait(false);
-                    clicked = true;
-                    break;
+                    if (!element.Visible)
+                    {
+                        var viewportHeight = obs.Window?.InnerHeight ?? 800;
+                        var centerY = element.Bounds.Y + element.Bounds.Height / 2;
+                        var desired = (int)Math.Round(centerY - viewportHeight * 0.35);
+                        var delta = Math.Clamp(desired, -900, 900);
+                        if (Math.Abs(delta) < 60) delta = delta < 0 ? -90 : 90;
+                        await RunActionGuardedAsync(new BrowserAction { Kind = ActionType.Scroll, DeltaY = delta, Target = FindScrollAnchor(obs) }, obs with { TabId = currentTab }, ct).ConfigureAwait(false);
+                        await _delay(TimeSpan.FromSeconds(0.7), ct).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    try
+                    {
+                        await ClickGuardedAsync(new BrowserAction { Kind = ActionType.Click, Target = $"{element.Key}#{idx}" }, obs with { TabId = currentTab }, ct).ConfigureAwait(false);
+                        clicked = true;
+                        break;
+                    }
+                    catch (ExecutorException ex) when (!ct.IsCancellationRequested)
+                    {
+                        var focusOrTab = ex.Message.Contains("焦点", StringComparison.Ordinal) || ex.Message.Contains("标签", StringComparison.Ordinal) || ex.Message.Contains("接管", StringComparison.Ordinal);
+                        return Fail(currentTab, "open_click_failed", $"点击笔记卡片失败：{ex.Message}", !focusOrTab);
+                    }
                 }
 
-                if (scrollTry < 3)
-                {
-                    var anchor = FindScrollAnchor(obs);
-                    await RunActionGuardedAsync(new BrowserAction { Kind = ActionType.Scroll, DeltaY = 700, Target = anchor }, obs with { TabId = currentTab }, ct).ConfigureAwait(false);
-                    await _delay(TimeSpan.FromSeconds(1.2), ct).ConfigureAwait(false);
-                }
+                if (discoveryScrolls >= 3) break;
+                discoveryScrolls++;
+                var anchor = FindScrollAnchor(obs);
+                await RunActionGuardedAsync(new BrowserAction { Kind = ActionType.Scroll, DeltaY = 700, Target = anchor }, obs with { TabId = currentTab }, ct).ConfigureAwait(false);
+                await _delay(TimeSpan.FromSeconds(1.0), ct).ConfigureAwait(false);
             }
 
             if (!clicked)
-                return Fail(currentTab, "note_card_not_found", $"当前列表页未找到笔记 {noteId} 的可见卡片链接；请先执行搜索或滚动到对应列表位置。", retryable: false);
+                return Fail(currentTab, "note_card_not_found", $"当前列表页 DOM 中未找到笔记 {noteId} 的卡片链接（已有限滚动查找）；请先用 search_public_notes 检索或传入包含该卡片的 tab_id。", retryable: false);
 
             // 等待弹层打开并核对 noteId（兼容 SPA pushState 或整页加载后的 native host 短暂重连）
             for (var attempt = 0; attempt < 8; attempt++)
@@ -194,15 +219,20 @@ public sealed class PublicNoteModalNavigator(
     public static bool HasDetailContainer(Observation obs) =>
         obs.Elements.Any(e => e.Key == "xhs.pub_note_container" && e.Safe);
 
-    private static (ElementSnapshot Element, int Index)? FindCardLink(Observation obs, string noteId)
+    private static (ElementSnapshot Element, int Index)? FindCardLinkInDom(Observation obs, string noteId)
     {
+        (ElementSnapshot Element, int Index)? fallback = null;
         for (var i = 0; i < obs.Elements.Count; i++)
         {
             var e = obs.Elements[i];
-            if (e.Key is not ("xhs.pub_card_cover" or "xhs.pub_card_title") || !e.Safe || !e.Visible || !e.Enabled) continue;
-            if (PublicNoteParser.ExtractNoteId(e.Attributes.GetValueOrDefault("href")) == noteId) return (e, i);
+            if (e.Key is not ("xhs.pub_card_cover" or "xhs.pub_card_title") || !e.Safe || !e.Enabled) continue;
+            if (PublicNoteParser.ExtractNoteId(e.Attributes.GetValueOrDefault("href")) != noteId) continue;
+            // 优先用封面大链接定位与点击；若封面不在当前视口但标题链接已在视口内，也可直接用标题
+            if (e.Key == "xhs.pub_card_cover") return (e, i);
+            if (e.Visible) return (e, i);
+            fallback ??= (e, i);
         }
-        return null;
+        return fallback;
     }
 
     private static int FindCloseIndex(Observation obs)
