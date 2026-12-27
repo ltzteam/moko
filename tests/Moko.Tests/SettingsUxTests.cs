@@ -99,7 +99,8 @@ public sealed class SettingsUxTests
         }
 
         var input = window.GetVisualDescendants().OfType<TextBox>().First(t => t.PasswordChar == '•');
-        var toggle = window.GetVisualDescendants().OfType<ToggleButton>().Single();
+        // 设置页另有公域免确认 CheckBox（同属 ToggleButton），这里精确找密码可见性开关
+        var toggle = window.GetVisualDescendants().OfType<ToggleButton>().Single(t => t.Content is string s && (s == "显示" || s == "隐藏"));
         toggle.IsChecked = true;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal('\0', input.PasswordChar);

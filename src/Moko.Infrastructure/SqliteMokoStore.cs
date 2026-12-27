@@ -49,6 +49,17 @@ public sealed class SqliteMokoStore : IMokoStore
                 CREATE TABLE IF NOT EXISTS note_comment_snapshots(
                     id TEXT PRIMARY KEY,platform_id TEXT NOT NULL,note_id TEXT NOT NULL,account_id TEXT,captured_at TEXT NOT NULL,payload_json TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS idx_note_comments_note ON note_comment_snapshots(platform_id,note_id,captured_at);
+                CREATE TABLE IF NOT EXISTS public_note_snapshots(
+                    id TEXT PRIMARY KEY,platform_id TEXT NOT NULL,note_id TEXT NOT NULL,account_id TEXT,captured_at TEXT NOT NULL,payload_json TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS idx_public_note_snapshots_note ON public_note_snapshots(platform_id,note_id,captured_at);
+                CREATE TABLE IF NOT EXISTS public_note_comment_snapshots(
+                    id TEXT PRIMARY KEY,platform_id TEXT NOT NULL,note_id TEXT NOT NULL,account_id TEXT,captured_at TEXT NOT NULL,payload_json TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS idx_public_note_comments_note ON public_note_comment_snapshots(platform_id,note_id,captured_at);
+                CREATE TABLE IF NOT EXISTS public_interaction_audits(
+                    id TEXT PRIMARY KEY,kind TEXT NOT NULL,note_id TEXT NOT NULL,comment_id TEXT,account_id TEXT,
+                    tab_id INTEGER,confirmation_mode TEXT NOT NULL,result_status TEXT NOT NULL,
+                    before_state TEXT,after_state TEXT,executed_at TEXT NOT NULL,ticket_id TEXT);
+                CREATE INDEX IF NOT EXISTS idx_public_interaction_audit_time ON public_interaction_audits(kind,executed_at);
                 CREATE TABLE IF NOT EXISTS action_tickets(
                     token TEXT PRIMARY KEY,kind TEXT NOT NULL,payload_json TEXT NOT NULL,expires_at TEXT NOT NULL,consumed INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS platform_account_profiles(
@@ -1258,6 +1269,120 @@ public sealed class SqliteMokoStore : IMokoStore
         command.Parameters.AddWithValue("$noteId", noteId);
         var raw = command.ExecuteScalar() as string;
         return string.IsNullOrEmpty(raw) ? [] : JsonSerializer.Deserialize<List<NoteCommentItem>>(raw, JsonOptions) ?? [];
+    }
+
+    public void SavePublicNoteSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, string payloadJson)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO public_note_snapshots(id,platform_id,note_id,account_id,captured_at,payload_json) VALUES($id,$platform,$noteId,$account,$captured,$payload);";
+        command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString());
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$noteId", noteId);
+        command.Parameters.AddWithValue("$account", (object?)accountId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$captured", Text(capturedAt));
+        command.Parameters.AddWithValue("$payload", payloadJson);
+        command.ExecuteNonQuery();
+    }
+
+    public string? GetLatestPublicNoteSnapshot(string platformId, string noteId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT payload_json FROM public_note_snapshots WHERE platform_id=$platform AND note_id=$noteId ORDER BY captured_at DESC, rowid DESC LIMIT 1;";
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$noteId", noteId);
+        return command.ExecuteScalar() as string;
+    }
+
+    public void SavePublicNoteCommentSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, string payloadJson)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO public_note_comment_snapshots(id,platform_id,note_id,account_id,captured_at,payload_json) VALUES($id,$platform,$noteId,$account,$captured,$payload);";
+        command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString());
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$noteId", noteId);
+        command.Parameters.AddWithValue("$account", (object?)accountId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$captured", Text(capturedAt));
+        command.Parameters.AddWithValue("$payload", payloadJson);
+        command.ExecuteNonQuery();
+    }
+
+    public string? GetLatestPublicNoteCommentSnapshot(string platformId, string noteId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT payload_json FROM public_note_comment_snapshots WHERE platform_id=$platform AND note_id=$noteId ORDER BY captured_at DESC, rowid DESC LIMIT 1;";
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$noteId", noteId);
+        return command.ExecuteScalar() as string;
+    }
+
+    public void SavePublicInteractionAudit(PublicInteractionAudit audit)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO public_interaction_audits(id,kind,note_id,comment_id,account_id,tab_id,confirmation_mode,result_status,before_state,after_state,executed_at,ticket_id) VALUES($id,$kind,$noteId,$commentId,$account,$tab,$mode,$status,$before,$after,$executed,$ticket);";
+        command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString());
+        command.Parameters.AddWithValue("$kind", audit.Kind);
+        command.Parameters.AddWithValue("$noteId", audit.NoteId);
+        command.Parameters.AddWithValue("$commentId", (object?)audit.CommentId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$account", (object?)audit.AccountId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$tab", audit.TabId.HasValue ? (object)audit.TabId.Value : DBNull.Value);
+        command.Parameters.AddWithValue("$mode", audit.ConfirmationMode);
+        command.Parameters.AddWithValue("$status", audit.ResultStatus);
+        command.Parameters.AddWithValue("$before", (object?)audit.BeforeState ?? DBNull.Value);
+        command.Parameters.AddWithValue("$after", (object?)audit.AfterState ?? DBNull.Value);
+        command.Parameters.AddWithValue("$executed", Text(audit.ExecutedAt));
+        command.Parameters.AddWithValue("$ticket", (object?)audit.TicketId ?? DBNull.Value);
+        command.ExecuteNonQuery();
+    }
+
+    public int CountPublicInteractionsSince(string kind, string resultStatus, DateTimeOffset since)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM public_interaction_audits WHERE kind=$kind AND result_status=$status AND executed_at >= $since;";
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$status", resultStatus);
+        command.Parameters.AddWithValue("$since", Text(since));
+        return Convert.ToInt32(command.ExecuteScalar() ?? 0);
+    }
+
+    public IReadOnlyList<PublicInteractionAudit> ListRecentPublicInteractionAudits(int limit = 50)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT kind,note_id,comment_id,account_id,tab_id,confirmation_mode,result_status,before_state,after_state,executed_at,ticket_id FROM public_interaction_audits ORDER BY rowid DESC LIMIT $limit;";
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
+        using var reader = command.ExecuteReader();
+        var result = new List<PublicInteractionAudit>();
+        while (reader.Read())
+        {
+            result.Add(new PublicInteractionAudit(
+                reader.GetString(0), reader.GetString(1),
+                reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.IsDBNull(4) ? null : (ulong)reader.GetInt64(4),
+                reader.GetString(5), reader.GetString(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7),
+                reader.IsDBNull(8) ? null : reader.GetString(8),
+                Date(reader, 9),
+                reader.IsDBNull(10) ? null : reader.GetString(10)));
+        }
+        return result;
+    }
+
+    public string? PeekActionTicket(string token, string kind, DateTimeOffset now)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT payload_json FROM action_tickets WHERE token=$token AND kind=$kind AND consumed=0 AND expires_at >= $now;";
+        command.Parameters.AddWithValue("$token", token ?? "");
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$now", Text(now));
+        return command.ExecuteScalar() as string;
     }
 
     public void SaveNoteMetricsSnapshots(IReadOnlyList<NoteMetricsSnapshot> snapshots)

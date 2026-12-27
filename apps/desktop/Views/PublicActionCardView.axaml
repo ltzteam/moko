@@ -1,0 +1,20 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Moko.Desktop.Views.PublicActionCardView">
+  <Border Classes="card" Padding="14,10" Margin="0,4,24,0">
+    <StackPanel Spacing="8">
+      <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+      <TextBlock Text="{Binding TargetSummary}" Classes="secondary" FontSize="12" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding ExpiresText}" Classes="caption" TextWrapping="Wrap" />
+      <TextBox IsVisible="{Binding EditableText}" Text="{Binding InputText}" AcceptsReturn="True" TextWrapping="Wrap"
+               MinHeight="56" MaxHeight="120" MaxLength="500" Watermark="输入公开评论内容（发送前仍需确认）" />
+      <Border IsVisible="{Binding HasStatusText}" Classes="status neutral" Padding="8,6" CornerRadius="6">
+        <TextBlock Text="{Binding StatusText}" Classes="status-text" FontSize="12" TextWrapping="Wrap" />
+      </Border>
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+        <Button Content="{Binding CancelButtonText}" Classes="small" Command="{Binding CancelCommand}" IsEnabled="{Binding !Busy}" />
+        <Button Content="确认执行" Classes="primary small" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanConfirm}" IsVisible="{Binding CanConfirm}" />
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

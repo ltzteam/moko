@@ -282,6 +282,19 @@ public sealed record PlatformAccountProfile(
 
 public sealed record NoteCommentItem(string CommentId, string Author, string Text, string? LikeText, bool IsAuthor, string? PublishedAt = null);
 
+public sealed record PublicInteractionAudit(
+    string Kind,
+    string NoteId,
+    string? CommentId,
+    string? AccountId,
+    ulong? TabId,
+    string ConfirmationMode,
+    string ResultStatus,
+    string? BeforeState,
+    string? AfterState,
+    DateTimeOffset ExecutedAt,
+    string? TicketId = null);
+
 public sealed record NoteMetricsSnapshot(
     Guid Id,
     string PlatformId,

@@ -64,7 +64,10 @@ public partial class App : Avalonia.Application
             var evidenceStore = new DiagnosticEvidenceStore();
             var primitiveCoordinator = new BrowserPrimitiveCoordinator(transport, executor, cdpSession);
             var sensingService = new PlatformSensingService(platforms, primitiveCoordinator, sharedBrowserGate, cdpSession, evidenceStore: evidenceStore);
-            var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load(), platforms, sensingService);
+            var publicRateLimiter = new PublicInteractionRateLimiter(store);
+            var actionTicketExecutor = new PublicActionTicketExecutor(store, platforms, executor, sharedBrowserGate, publicRateLimiter);
+            var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load(), platforms, sensingService, executor, sharedBrowserGate,
+                isPublicLikeCollectAutoConfirm: () => UiPreferences.LoadPublicLikeCollectNoConfirm(), rateLimiter: publicRateLimiter);
             var runner = new SerialRunner(gate: sharedBrowserGate);
             var taskRunner = new PublishTaskRunner(store, runner, executor, platforms.Adapters);
             _publish = new PublishService(store, taskRunner, platforms);
@@ -78,7 +81,9 @@ public partial class App : Avalonia.Application
 #endif
 
             var interactions = new AvaloniaUserInteractions(window);
-            _workspace = new CreativeWorkspaceViewModel(store, creations, assets, agent, _publish, interactions, platforms: platforms, initialSidebarWidth: UiPreferences.LoadSidebarWidth(), saveSidebarWidth: w => UiPreferences.SaveSidebarWidth(w));
+            _workspace = new CreativeWorkspaceViewModel(store, creations, assets, agent, _publish, interactions, platforms: platforms, initialSidebarWidth: UiPreferences.LoadSidebarWidth(), saveSidebarWidth: w => UiPreferences.SaveSidebarWidth(w),
+                executePublicActionTicket: (token, text, ct) => actionTicketExecutor.ExecuteTicketAsync(token, text, ct),
+                cancelPublicActionTicket: token => actionTicketExecutor.CancelTicket(token));
             _main = new MainViewModel(
                 _workspace,
                 new PublishHistoryViewModel(store, _publish, interactions),

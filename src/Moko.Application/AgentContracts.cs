@@ -38,14 +38,26 @@ public enum AgentEventType
     AssistantUpdated,
     DraftChanged,
     PublishPrepared,
+    PublicActionPrepared,
     Completed,
 }
+
+public sealed record PublicActionCardInfo(
+    string Token,
+    string Kind,
+    string Title,
+    string TargetSummary,
+    string InitialText,
+    bool EditableText,
+    string? AccountId,
+    DateTimeOffset ExpiresAt);
 
 public sealed record AgentEvent(
     AgentEventType Type,
     Guid SessionId,
     string? Text = null,
     CreationDraft? Draft = null,
-    PublishConfirmation? Confirmation = null);
+    PublishConfirmation? Confirmation = null,
+    PublicActionCardInfo? PublicCard = null);
 
 public sealed record AgentTurnResult(Guid SessionId, ChatMessage AssistantMessage);

@@ -112,6 +112,16 @@
           </ComboBox>
         </Grid>
       </Border>
+
+      <Border Classes="card" Padding="20,14" Margin="0,2,0,0">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3" VerticalAlignment="Center" Margin="0,0,16,0">
+            <TextBlock Text="公域点赞/收藏免确认" Classes="h3" />
+            <TextBlock Text="默认每次由 AI 准备点赞/收藏后仍需在界面确认；开启后模型可直接执行（仍受频率与风控护栏约束，公域评论始终需要人工确认）。" Classes="secondary" TextWrapping="Wrap" />
+          </StackPanel>
+          <CheckBox x:Name="PublicLikeCollectNoConfirmCheckBox" Grid.Column="1" Content="开启免确认" IsChecked="{Binding IsPublicLikeCollectNoConfirm}" VerticalAlignment="Center" />
+        </Grid>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

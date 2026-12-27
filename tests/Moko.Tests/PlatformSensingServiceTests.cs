@@ -248,8 +248,9 @@ public sealed class PlatformSensingServiceTests
         Assert.True(scrollItem.RequiresScroll);
         Assert.NotEqual("missing", scrollItem.Status);
 
-        // 非编辑器页面 -> wrong_page 与 not_applicable
-        var otherUrl = "https://www.xiaohongshu.com/explore";
+        // 非适用路由（未声明 PageState 的站内页面） -> wrong_page 与 not_applicable
+        // 注：/explore 自公域感知扩展后已是正式声明的 explore_home 路由，不再属于 wrong_page。
+        var otherUrl = "https://www.xiaohongshu.com/notification";
         transport.Tabs = [new BrowserTabInfo { TabId = 1, Url = otherUrl, Active = true, Status = "complete" }];
         transport.NextObservation = Obs(otherUrl, []);
         var wrong = await service.VerifySelectorsAsync(new VerifySelectorsRequest { TabId = 1, PlatformId = "xiaohongshu", Fresh = true });

@@ -43,12 +43,20 @@ public interface IMokoStore
     void CompletePublish(PublishCompletion completion);
     void SaveActionTicket(string token, string kind, string payloadJson, DateTimeOffset expiresAt);
     string? TryConsumeActionTicket(string token, string kind, DateTimeOffset now);
+    string? PeekActionTicket(string token, string kind, DateTimeOffset now) => null;
+    void SavePublicInteractionAudit(PublicInteractionAudit audit) { }
+    int CountPublicInteractionsSince(string kind, string resultStatus, DateTimeOffset since) => 0;
+    IReadOnlyList<PublicInteractionAudit> ListRecentPublicInteractionAudits(int limit = 50) => [];
     void SaveAccountProfile(PlatformAccountProfile profile);
     PlatformAccountProfile? GetAccountProfile(string platformId, string accountId);
     IReadOnlyList<PlatformAccountProfile> ListAccountProfiles(string platformId);
     void DeleteAccountProfile(string platformId, string accountId);
     void SaveNoteCommentSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, IReadOnlyList<NoteCommentItem> comments);
     IReadOnlyList<NoteCommentItem> GetLatestNoteComments(string platformId, string noteId);
+    void SavePublicNoteSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, string payloadJson) { }
+    string? GetLatestPublicNoteSnapshot(string platformId, string noteId) => null;
+    void SavePublicNoteCommentSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, string payloadJson) { }
+    string? GetLatestPublicNoteCommentSnapshot(string platformId, string noteId) => null;
     void SaveNoteMetricsSnapshots(IReadOnlyList<NoteMetricsSnapshot> snapshots);
     IReadOnlyList<NoteMetricsSnapshot> ListNoteMetricsSnapshots(string platformId, Guid? draftId = null, Guid? creationId = null, string? accountId = null, DateTimeOffset? since = null, int limit = 100);
     PublishTask? GetPublishTask(Guid taskId);
