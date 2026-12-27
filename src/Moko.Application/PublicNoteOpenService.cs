@@ -43,19 +43,32 @@ public sealed class PublicNoteOpenService(
         }
 
         var navigator = new PublicNoteModalNavigator(registry, executor, browserGate, delayAsync);
-        PublicModalOpenResult first;
+        var attempts = new List<PublicModalOpenResult>();
         try
         {
-            if (request.TabId is { } givenTab)
+            if (request.TabId is { } explicitTab)
             {
-                first = await navigator.OpenDetailByNoteIdAsync(givenTab, noteId, ct).ConfigureAwait(false);
+                var r = await navigator.OpenDetailByNoteIdAsync(explicitTab, noteId, ct).ConfigureAwait(false);
+                if (r.Ok || FatalCodes.Contains(r.Code)) return r.Ok ? new PublicNoteOpenResult { Ok = true, NoteId = noteId, TabId = r.TabId, Detail = r.Detail } : FromModalFail(noteId, r);
+                attempts.Add(r);
             }
             else
             {
+                // 未显式指定 tab_id 时：优先尝试该笔记近期搜索所在的标签页，再尝试当前活动标签页，避免错读无关标签
+                var rememberedTab = _searchMemory.TryGetContext(noteId, out _, out var rt) ? rt : null;
+                if (rememberedTab is { } rTab)
+                {
+                    var r1 = await navigator.OpenDetailByNoteIdAsync(rTab, noteId, ct).ConfigureAwait(false);
+                    if (r1.Ok || FatalCodes.Contains(r1.Code)) return r1.Ok ? new PublicNoteOpenResult { Ok = true, NoteId = noteId, TabId = r1.TabId, Detail = r1.Detail } : FromModalFail(noteId, r1);
+                    attempts.Add(r1);
+                }
                 var initial = await navigator.ObserveListAsync(null, ct).ConfigureAwait(false);
-                if (initial.TabId is not { } resolvedTab)
-                    return Fail(noteId, null, "observe_failed", "无法确定当前可观察标签页的 tab_id，请显式传入 tab_id。", true);
-                first = await navigator.OpenDetailByNoteIdAsync(resolvedTab, noteId, ct).ConfigureAwait(false);
+                if (initial.TabId is { } activeTab && attempts.All(a => a.TabId != activeTab))
+                {
+                    var r2 = await navigator.OpenDetailByNoteIdAsync(activeTab, noteId, ct).ConfigureAwait(false);
+                    if (r2.Ok || FatalCodes.Contains(r2.Code)) return r2.Ok ? new PublicNoteOpenResult { Ok = true, NoteId = noteId, TabId = r2.TabId, Detail = r2.Detail } : FromModalFail(noteId, r2);
+                    attempts.Add(r2);
+                }
             }
         }
         catch (PublicNoteModalNavigator.ModalStepException ex)
@@ -71,6 +84,11 @@ public sealed class PublicNoteOpenService(
             return Fail(noteId, request.TabId, "observation_timeout", "打开公域详情超时。", true);
         }
 
+        if (attempts.Count == 0) return Fail(noteId, request.TabId, "observe_failed", "未找到可操作的公域列表标签页，请显式传入 tab_id。", true);
+        var first = attempts[^1];
+        if (first.Code != "note_card_not_found" || FatalCodes.Contains(first.Code))
+            return FromModalFail(noteId, first);
+
         if (first.Ok && first.Detail is not null)
             return new PublicNoteOpenResult { Ok = true, NoteId = noteId, TabId = first.TabId, Detail = first.Detail };
 
@@ -78,9 +96,9 @@ public sealed class PublicNoteOpenService(
             return FromModalFail(noteId, first);
 
         // 当前列表找不到卡片：若近期搜索见过该 noteId，用受控搜索重新定位列表后再尝试一次卡片点击。
-        if (_searchMemory.TryGetContext(noteId, out var keyword, out var rememberedTabId))
+        if (_searchMemory.TryGetContext(noteId, out var keyword, out var memTabId))
         {
-            var searchTab = request.TabId ?? rememberedTabId ?? (first.TabId != 0 ? first.TabId : null);
+            var searchTab = request.TabId ?? memTabId ?? (attempts.Count > 0 && attempts[0].TabId != 0 ? attempts[0].TabId : (first.TabId != 0 ? first.TabId : (ulong?)null));
             var search = await new PublicNoteSearchService(registry, executor, browserGate, delayAsync, _searchMemory)
                 .SearchAsync(new PublicSearchRequest
                 {
@@ -88,8 +106,8 @@ public sealed class PublicNoteOpenService(
                     Type = "all",
                     Sort = "general",
                     TabId = searchTab,
-                    Limit = 50,
-                    MaxScrolls = 3,
+                    Limit = 30,
+                    MaxScrolls = 1,
                 }, ct).ConfigureAwait(false);
 
             if (search.Ok && search.TabId is { } resolvedSearchTab)
@@ -127,7 +145,7 @@ public sealed class PublicNoteOpenService(
         }
 
         return Fail(noteId, first.TabId != 0 ? first.TabId : request.TabId, "note_card_not_found",
-            $"当前列表页未找到笔记 {noteId} 的可见卡片，且近期没有包含该笔记的搜索记录。请先调用 search_public_notes 用相关关键词检索到该笔记，或先在 Chrome 中打开包含该卡片的列表页。", false);
+            $"当前列表 DOM 中未找到笔记 {noteId} 的卡片，且近期没有包含该笔记的搜索记录。请先调用 search_public_notes 用相关关键词检索到该笔记，或先在 Chrome 中打开包含该卡片的列表页。", false);
     }
 
     private static string Truncate(string? m) => string.IsNullOrEmpty(m) ? "浏览器观察或点击执行失败" : m.Length <= 200 ? m : m[..200];

@@ -114,6 +114,7 @@ public sealed class PublicNoteCollectService(
         var budget = TimeSpan.FromSeconds(targets.Count * 25);
         var startedAt = _clock();
         var consecutiveExecErrors = 0;
+        var consecutiveOpenFailures = 0;
 
         for (var i = 0; i < targets.Count; i++)
         {
@@ -140,7 +141,21 @@ public sealed class PublicNoteCollectService(
                 var open = await navigator.OpenDetailByNoteIdAsync(tabId, targetId, ct).ConfigureAwait(false);
                 if (!open.Ok || open.Detail is null)
                 {
+                    consecutiveOpenFailures++;
                     skipped.Add(new PublicCollectSkipItem { NoteId = targetId, ReasonCode = open.Code, Message = open.Message });
+                    if (consecutiveOpenFailures >= 3)
+                    {
+                        return new PublicCollectResult
+                        {
+                            Ok = collected.Count > 0,
+                            Partial = collected.Count > 0,
+                            TabId = open.TabId != 0 ? open.TabId : tabId,
+                            RequestedCount = targets.Count,
+                            Collected = collected,
+                            FailedOrSkipped = skipped,
+                            Error = new SensingErrorInfo { Code = "repeated_open_failed", Message = $"连续 3 篇笔记均未能打开详情（最近原因：{open.Message}），已停止继续向下滚动尝试剩余目标；请先确认列表标签页与目标卡片位置后重试。", Retryable = false },
+                        };
+                    }
                     if (FatalCodes.Contains(open.Code))
                     {
                         return new PublicCollectResult
@@ -168,6 +183,7 @@ public sealed class PublicNoteCollectService(
                     comments = parsed.Threads;
                 }
 
+                consecutiveOpenFailures = 0;
                 collected.Add(new PublicCollectedItem { NoteId = targetId, Detail = detail, Comments = comments });
 
                 var closed = await navigator.CloseModalAsync(tabId, ct).ConfigureAwait(false);

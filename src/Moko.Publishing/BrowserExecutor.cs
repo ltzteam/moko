@@ -15,6 +15,7 @@ public interface IInputController
     void EnsureChromeTabActive(ulong tabId);
     void ActivateChromeTab(ulong tabId);
     void OpenUrl(string url);
+    void NavigateInPlace(string url, ulong? tabId = null) => OpenUrl(url);
     void MoveTo(ScreenPoint point);
     void Click(ScreenPoint point);
     void ClickCurrent();
@@ -224,6 +225,12 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
             {
                 await Task.Run(() => input.ActivateChromeTab(uploadedTabId), CancellationToken.None).ConfigureAwait(false);
             }
+            return;
+        }
+
+        if (action.Kind == ActionType.Navigate && action.InPlace)
+        {
+            await Task.Run(() => input.NavigateInPlace(Require(action.Url), observation.TabId), cancellationToken).ConfigureAwait(false);
             return;
         }
 
