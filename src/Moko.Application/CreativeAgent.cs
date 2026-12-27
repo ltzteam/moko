@@ -8,7 +8,7 @@ namespace Moko.Application;
 
 public sealed class CreativeAgent(IMokoStore store, CreationService creations, IChatModel model, string creativeSkill, PlatformRegistry? platforms = null, IPlatformSensingService? sensing = null, IEffectExecutor? executor = null, SemaphoreSlim? publicBrowserGate = null, Func<bool>? isPublicLikeCollectAutoConfirm = null, PublicInteractionRateLimiter? rateLimiter = null)
 {
-    private const int MaxToolRounds = 8;
+    private const int MaxToolRounds = 16;
 
     public async Task<AgentTurnResult> SendAsync(AgentRequest request, Func<AgentEvent, Task> onEvent, CancellationToken cancellationToken)
     {
@@ -67,6 +67,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
             isPublicLikeCollectAutoConfirm: isPublicLikeCollectAutoConfirm, rateLimiter: rateLimiter);
         var response = new StringBuilder();
         var pendingRound = new StringBuilder();
+        var toolTrace = new List<(string Name, string Summary)>();
 
         try
         {
@@ -75,7 +76,9 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
                 var roundText = pendingRound;
                 roundText.Clear();
                 var calls = new List<ModelToolCall>();
-                var modelRequest = new ChatModelRequest("claude-opus-5-5", BuildSystemPrompt(session.Id), messages, tools.ToolDefinitions);
+                var isFinalBudgetRound = round == MaxToolRounds - 1;
+                var modelRequest = new ChatModelRequest("claude-opus-5-5", BuildSystemPrompt(session.Id), messages,
+                    isFinalBudgetRound ? Array.Empty<ModelToolDefinition>() : tools.ToolDefinitions);
                 await foreach (var item in model.StreamAsync(modelRequest, cancellationToken).ConfigureAwait(false))
                 {
                     switch (item)
@@ -85,7 +88,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
                             await onEvent(new AgentEvent(AgentEventType.AssistantUpdated, session.Id, response.ToString() + roundText, MessageId: assistant.Id)).ConfigureAwait(false);
                             break;
                         case ToolCallDelta call:
-                            calls.Add(call.Call);
+                            if (!isFinalBudgetRound) calls.Add(call.Call);
                             break;
                     }
                 }
@@ -97,7 +100,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
 
                 if (calls.Count == 0)
                 {
-                    assistant = store.UpdateMessage(assistant.Id, response.ToString(), "{}", MessageStatus.Complete);
+                    assistant = store.UpdateMessage(assistant.Id, response.ToString(), BuildAssistantJson(toolTrace), MessageStatus.Complete);
                     await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content, MessageId: assistant.Id)).ConfigureAwait(false);
                     return new AgentTurnResult(session.Id, assistant);
                 }
@@ -107,6 +110,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
                 foreach (var call in calls)
                 {
                     var result = await tools.ExecuteAsync(call, cancellationToken).ConfigureAwait(false);
+                    toolTrace.Add((call.Name, SummarizeToolResult(result)));
                     messages.Add(new ModelMessage("user", result, ToolCallId: call.Id, ToolName: call.Name));
                     if (call.Name is "create_draft" or "update_draft" or "set_draft_assets" or "upsert_platform_variant")
                     {
@@ -128,11 +132,14 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
                     }
                 }
             }
-            throw new InvalidOperationException("本轮工具调用次数过多，请缩小修改范围后重试");
+            var fallbackText = response.Length > 0 ? response.ToString() : "工具调研步骤已完成较多轮次，但尚未生成确认卡；请回复「继续准备确认卡」我将直接基于已定位的笔记准备。";
+            assistant = store.UpdateMessage(assistant.Id, fallbackText, BuildAssistantJson(toolTrace), MessageStatus.Complete);
+            await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content, MessageId: assistant.Id)).ConfigureAwait(false);
+            return new AgentTurnResult(session.Id, assistant);
         }
         catch (OperationCanceledException)
         {
-            assistant = store.UpdateMessage(assistant.Id, JoinPartial(response, pendingRound), "{}", MessageStatus.Stopped);
+            assistant = store.UpdateMessage(assistant.Id, JoinPartial(response, pendingRound), BuildAssistantJson(toolTrace), MessageStatus.Stopped);
             await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content, MessageId: assistant.Id)).ConfigureAwait(false);
             return new AgentTurnResult(session.Id, assistant);
         }
@@ -142,7 +149,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
             var failureText = string.IsNullOrWhiteSpace(partial)
                 ? $"生成失败：{error.Message}"
                 : $"{partial}\n\n生成失败：{error.Message}";
-            assistant = store.UpdateMessage(assistant.Id, failureText, "{}", MessageStatus.Failed);
+            assistant = store.UpdateMessage(assistant.Id, failureText, BuildAssistantJson(toolTrace), MessageStatus.Failed);
             await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content, MessageId: assistant.Id)).ConfigureAwait(false);
             throw;
         }
@@ -164,6 +171,51 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
 
     private static string JoinPartial(StringBuilder completed, StringBuilder pending) =>
         pending.Length == 0 ? completed.ToString() : completed.Length == 0 ? pending.ToString() : completed + "\n\n" + pending;
+
+    private static string BuildAssistantJson(List<(string Name, string Summary)> trace) =>
+        trace.Count == 0
+            ? "{}"
+            : JsonSerializer.Serialize(new { tool_trace = trace.TakeLast(24).Select(t => new { tool = t.Name, summary = t.Summary }).ToArray() });
+
+    private static string SummarizeToolResult(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return Trim(raw, 600);
+
+            var compact = new Dictionary<string, object?>();
+            foreach (var key in new[] { "ok", "status", "keyword", "sort", "active_sort_label", "tab_id", "note_id", "account_id", "title", "stop_reason" })
+            {
+                if (root.TryGetProperty(key, out var v) && v.ValueKind is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
+                    compact[key] = JsonSerializer.Deserialize<object>(v.GetRawText());
+            }
+            if (root.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.Object)
+            {
+                var code = err.TryGetProperty("code", out var c) ? c.GetString() : null;
+                var msg = err.TryGetProperty("message", out var m) ? m.GetString() : null;
+                compact["error"] = $"{code}: {Trim(msg, 200)}";
+            }
+            if (root.TryGetProperty("notes", out var notes) && notes.ValueKind == JsonValueKind.Array)
+            {
+                var list = new List<string>();
+                foreach (var n in notes.EnumerateArray().Take(15))
+                {
+                    var id = n.TryGetProperty("note_id", out var ni) ? ni.GetString() : "";
+                    var title = n.TryGetProperty("title", out var nt) ? nt.GetString() : "";
+                    var like = n.TryGetProperty("like_count_text", out var nl) ? nl.GetString() : null;
+                    list.Add($"{id}《{Trim(title, 40)}》赞{like}");
+                }
+                if (list.Count > 0) compact["notes"] = string.Join("; ", list);
+            }
+            return Trim(JsonSerializer.Serialize(compact), 1800);
+        }
+        catch (JsonException) { return Trim(raw, 600); }
+    }
+
+    private static string Trim(string? s, int max) => string.IsNullOrEmpty(s) ? "" : s.Length <= max ? s : s[..max] + "…";
 
     private List<ModelMessage> BuildModelMessages(Guid sessionId, Guid excludeMessageId) => store.ListMessages(sessionId)
         .Where(message => message.Id != excludeMessageId && message.Role != ChatRole.Tool && message.Status == MessageStatus.Complete)
@@ -228,7 +280,29 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
 
     private static string ModelText(ChatMessage message)
     {
-        if (message.Role != ChatRole.User) return message.Content;
+        if (message.Role != ChatRole.User)
+        {
+            if (string.IsNullOrWhiteSpace(message.ContentJson) || message.ContentJson == "{}") return message.Content;
+            try
+            {
+                using var doc = JsonDocument.Parse(message.ContentJson);
+                if (doc.RootElement.TryGetProperty("tool_trace", out var trace) && trace.ValueKind == JsonValueKind.Array && trace.GetArrayLength() > 0)
+                {
+                    var sb = new StringBuilder(message.Content);
+                    sb.Append("\n\n[本回合工具结果摘要（含 note_id/tab_id/account_id，供后续指令直接引用）]");
+                    foreach (var item in trace.EnumerateArray().TakeLast(24))
+                    {
+                        var tool = item.TryGetProperty("tool", out var tn) ? tn.GetString() : "tool";
+                        var summary = item.TryGetProperty("summary", out var sm) ? sm.GetString() : "";
+                        sb.Append("\n- ").Append(tool).Append(": ").Append(summary);
+                    }
+                    var textOut = sb.ToString();
+                    return textOut.Length <= 8000 ? textOut : textOut[..8000];
+                }
+            }
+            catch (JsonException) { }
+            return message.Content;
+        }
         try
         {
             using var document = JsonDocument.Parse(message.ContentJson);

@@ -275,7 +275,10 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
         var fresh = await transport.ObserveAsync(current.Query, cancellationToken).ConfigureAwait(false);
         var (freshElement, _) = TargetElement(fresh, target);
         var freshCenter = BrowserGeometry.ElementCenterOnScreen(freshElement, fresh.Window ?? throw new ExecutorException("页面观察缺少窗口信息"));
-        if (element.Text != freshElement.Text || element.Role != freshElement.Role ||
+        var origHref = element.Attributes.GetValueOrDefault("href");
+        var freshHref = freshElement.Attributes.GetValueOrDefault("href");
+        var hrefChanged = !string.IsNullOrEmpty(origHref) && !string.Equals(origHref, freshHref, StringComparison.Ordinal);
+        if (hrefChanged || element.Text != freshElement.Text || element.Role != freshElement.Role ||
             Math.Abs(center.X - freshCenter.X) > 1 || Math.Abs(center.Y - freshCenter.Y) > 1)
         {
             throw new ExecutorException("鼠标移动后发布目标已变化", true);

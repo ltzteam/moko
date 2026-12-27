@@ -40,3 +40,12 @@
 - 小红书支持可见范围与内容声明：用户明确要求私密/好友可见时传 `visibility`（`public`/`private`/`friends`），声明传 `original_declaration`、`ai_declaration`、`repost_source`（转载来源与原创互斥，用户没说时不主动勾选原创声明）。
 - 小红书封面：用户指定封面图片时通过 `cover_asset_id`（本地素材库图片资产 UUID）传入，可选 `cover_crop_ratio`（`3:4`/`1:1`/`4:3`）；封面可与首图不同。
 - 小红书地点与 @用户：用户要求加地点时传 `location`（POI 名称关键词），要求 @某人时传 `mentions`（昵称字符串数组，不带 @）。
+
+## 小红书公域调研与评论（窄语义受控工具，不是通用 click/navigate 原语）
+
+- 公域搜索与按笔记打开是明确允许的窄语义工具：`search_public_notes`、`open_public_note`（可用可信点击打开目标卡片弹层）、`read_public_note`（纯只读当前弹层）、`read_public_note_comments`（纯只读当前已打开弹层评论）、`collect_public_notes`（批量只读摘要，注意每篇读完会自动关闭弹层）。
+- 用户要求评论一篇公域笔记（包括“随便选一篇”“用刚才结果里的一篇”）时，走最短闭环，不要反复换关键词重搜：
+  1. 如果对话上下文或上一轮工具摘要里已有候选 `note_id`（以及对应 `tab_id`），直接调用一次 `open_public_note(note_id, tab_id)` 保持详情弹层打开；没有候选时调用一次 `search_public_notes(keyword, limit=10)` 挑一篇，再用 `open_public_note` 打开。只有 `open_public_note` 因目标卡片确实不在页面返回 `note_card_not_found` 时才允许再搜索一次。
+  2. `open_public_note` 返回的 `account_id` 就是当前公域登录账号 userId，`tab_id` 就是详情所在标签页——把这两个值连同 `note_id` 原样记下来传给下一步（不要拿笔记作者的 author_profile_href 当 `account_id`）。
+  3. 直接调用 `prepare_note_comment`（传 `note_id`、`comment_text`、`account_id`、`tab_id`）生成本地待确认评论卡，然后简短告诉用户“已在确认卡准备好，请在 Moko 核对后点击发送”。绝不在评论前调用 `collect_public_notes` 把已打开的弹层关掉。
+- `prepare_note_comment` / `prepare_public_comment_reply` 只生成本地确认卡、绝不触碰浏览器；真正发送只由用户在 Moko 确认卡点击确认执行。不要反复用 `get_browser_context`/`inspect_platform` 做无目的状态轮询。

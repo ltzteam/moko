@@ -400,8 +400,10 @@ public sealed class XiaohongshuPublicSearchTests
     {
         var exec = new FakeEffectExecutor();
         var panelOpen = false;
+        var simUrl = "https://www.xiaohongshu.com/search_result?keyword=x&type=51";
         exec.OnExecuteAsync = (action, _) =>
         {
+            if (action.Kind == ActionType.Navigate) simUrl = action.Url + "&type=51";
             if (action.Kind == ActionType.Click && (action.Target ?? "").StartsWith("xhs.pub_search_filter#", StringComparison.Ordinal)) panelOpen = true;
             else if (action.Kind == ActionType.Click && (action.Target ?? "").StartsWith("xhs.pub_search_sort_option#", StringComparison.Ordinal)) panelOpen = false;
             else if (action.Kind == ActionType.KeyPress) panelOpen = false;
@@ -410,7 +412,7 @@ public sealed class XiaohongshuPublicSearchTests
         exec.OnObserve = q =>
         {
             // 模拟平台没有真正切换排序：激活标签恒为「综合」
-            var obs = BuildListObs("https://www.xiaohongshu.com/search_result?keyword=x&type=51", 3, "全部", 10);
+            var obs = BuildListObs(simUrl, 3, "全部", 10);
             AddSortElements(obs, "综合", panelOpen);
             return obs;
         };
@@ -459,7 +461,7 @@ public sealed class XiaohongshuPublicSearchTests
         ulong simTab = 5;
         exec.OnExecuteAsync = (action, _) =>
         {
-            if (action.Kind == ActionType.Navigate) { simUrl = "https://www.xiaohongshu.com/search_result?keyword=x&type=51"; simTab = 99; }
+            if (action.Kind == ActionType.Navigate) { simUrl = action.Url + "&type=51"; simTab = 5; }
             // Scroll 不增加任何新卡片
             return Task.CompletedTask;
         };
@@ -476,15 +478,20 @@ public sealed class XiaohongshuPublicSearchTests
         Assert.Equal("no_more_items", res.GetProperty("stop_reason").GetString());
         Assert.Equal(1, res.GetProperty("scrolled_count").GetInt32()); // 第一次滚动无新增就提前停止
 
-        // 2. 导航后先落到用户刚切走的非搜索页 Tab 555，随后搜索页 Tab 99 出现 -> 绝不钉到 555
+        // 2. InPlace 原地导航钉在请求 tab 5：即使其他 tab（如用户切到的 555 或别的搜索页 99）出现搜索内容，也不改钉到它们，且等 tab 5 自己的新关键词 URL 生效
         exec.Actions.Clear();
         exec.Observations.Clear();
-        var poll = 0;
+        var pollsOn5 = 0;
         exec.OnObserve = q =>
         {
-            poll++;
-            if (poll <= 2) return BuildListObs(poll == 1 ? "https://www.xiaohongshu.com/explore" : "https://www.xiaohongshu.com/explore", poll == 1 ? (ulong)5 : 555UL, "全部", 20);
-            return BuildListObs("https://www.xiaohongshu.com/search_result?keyword=x&type=51", 99, "全部", 20);
+            if (q.TabId == 5)
+            {
+                pollsOn5++;
+                var url5 = pollsOn5 < 3 ? "https://www.xiaohongshu.com/explore" : $"https://www.xiaohongshu.com/search_result?keyword={Uri.EscapeDataString("不同关键词2")}&type=51";
+                return BuildListObs(url5, 5, "全部", 20);
+            }
+            // 其他标签页（用户切到前台 555 或历史搜索页 99）持续展示其它搜索内容，也绝不能被钉上
+            return BuildListObs("https://www.xiaohongshu.com/search_result?keyword=other&type=51", 99, "全部", 20);
         };
         exec.OnExecuteAsync = (_, _) => Task.CompletedTask;
         var res2 = JsonDocument.Parse(await tools.ExecuteAsync(new ModelToolCall("pin", "search_public_notes", new JsonObject
@@ -495,9 +502,6 @@ public sealed class XiaohongshuPublicSearchTests
             ["max_scrolls"] = 0,
         }), CancellationToken.None)).RootElement;
         Assert.True(res2.GetProperty("ok").GetBoolean(), res2.ToString());
-        Assert.Equal((ulong)99, res2.GetProperty("tab_id").GetUInt64());
-        var pinnedQueries = exec.Observations.Where(q => q.TabId is not null && q.TabId != 5).ToList();
-        Assert.All(pinnedQueries, q => Assert.Equal((ulong)99, q.TabId));
-        Assert.DoesNotContain(exec.Observations, q => q.TabId == 555);
+        Assert.Equal((ulong)5, res2.GetProperty("tab_id").GetUInt64());
     }
 }

@@ -74,7 +74,7 @@ public sealed class PublicNoteSearchService(
             {
                 // 公域搜索在当前目标标签页原地导航（InPlace），避免每次换关键词都新开一个 Chrome 标签页导致后续找不到卡片所在 tab
                 await RunBrowserActionGuardedAsync(new BrowserAction { Kind = ActionType.Navigate, Url = searchUrl, InPlace = true }, new Observation { TabId = request.TabId }, cancellationToken).ConfigureAwait(false);
-                current = await WaitForSearchLayoutAsync(request.TabId, label, onlyLayout: true, cancellationToken).ConfigureAwait(false);
+                current = await WaitForSearchLayoutAsync(request.TabId, label, onlyLayout: true, keyword, cancellationToken).ConfigureAwait(false);
                 tabId = current.TabId ?? request.TabId;
             }
 
@@ -89,7 +89,7 @@ public sealed class PublicNoteSearchService(
                 await RunBrowserActionGuardedAsync(
                     new BrowserAction { Kind = ActionType.Click, Target = $"{match.e.Key}#{match.idx}" },
                     fresh with { TabId = fresh.TabId ?? tabId }, cancellationToken).ConfigureAwait(false);
-                current = await WaitForSearchLayoutAsync(fresh.TabId ?? tabId, label, onlyLayout: false, cancellationToken).ConfigureAwait(false);
+                current = await WaitForSearchLayoutAsync(fresh.TabId ?? tabId, label, onlyLayout: false, keyword, cancellationToken).ConfigureAwait(false);
                 tabId = current.TabId ?? tabId;
             }
 
@@ -190,7 +190,7 @@ public sealed class PublicNoteSearchService(
         }
     }
 
-    private async Task<Observation> WaitForSearchLayoutAsync(ulong? initialTabId, string label, bool onlyLayout, CancellationToken ct)
+    private async Task<Observation> WaitForSearchLayoutAsync(ulong? initialTabId, string label, bool onlyLayout, string? expectedKeyword, CancellationToken ct)
     {
         var profile = registry.TryGetSensingProfile("xiaohongshu");
         ulong? pinned = initialTabId;
@@ -205,7 +205,8 @@ public sealed class PublicNoteSearchService(
                 EnsureNoHardBlock(obs, profile);
                 // 只有确认是搜索页才钉定 TabId（且仅在未指定初始 TabId 时发现模式生效），避免用户切前台标签后钉错页面
                 if (initialTabId is null && IsSearchPage(obs) && obs.TabId is { } tid) pinned = tid;
-                if (IsSearchPage(obs) && obs.Elements.Any(e => e.Key == "xhs.pub_search_layout" && e.Safe))
+                if (IsSearchPage(obs) && obs.Elements.Any(e => e.Key == "xhs.pub_search_layout" && e.Safe)
+                    && (expectedKeyword is null || SameKeyword(obs.Url, expectedKeyword)))
                 {
                     if (onlyLayout || ActiveTypeLabel(obs) == label) return obs;
                 }
