@@ -97,6 +97,8 @@ make fixture
   - 数据表为 `.note-data-container tbody tr`（tab 分隔列序：笔记信息 / 曝光 / 观看 / 封面点击率 / 点赞 / 评论 / 收藏 / 涨粉 / 分享…，DOM 无 noteId 时保留 `title` 入库而不伪造 noteId）；经典话题项为 `.classic-topics-container .panel-container`（`.title` 话题名 + `.notes-num`「N万人参与 · N次浏览」）。
 - 新增入库真实样本：`fixtures/captures/xiaohongshu/live_note_manager.json`、`live_comment_manager.json`、`live_data_analytics.json`、`live_topic_inspiration.json`、`live_compose_editor.json`（均已人工核对 `expected`、`environment=production`，并通过 `replay` 与 `XiaohongshuLiveCalibrationTests` 回归）。此外 `moko-probe probe` 修复了 `attributes` 透传，`ObservationRedactor` 修复了 storage JSON 超 200 字符被硬截断成非法 JSON 导致 `account.read` 误判的问题。
 
+> 公域 Explore 感知底座（PRD #64，Issue #65）：`selectors.json` 已新增 `xhs.pub_*` 公域只读选择器（均经 `moko-probe` 在真实登录态只读校准）。`SensingProfile` 新增 `explore_home`（`/explore` 无详情容器）、`explore_search`（`search_result` 无详情容器）、`explore_note_detail`（DOM 含 `#noteContainer`；因弹层背后常驻背景列表卡片且 URL 随弹层 pushState 变化，详情态一律以 `#noteContainer` 存在判定，详情选择器必须加 `#noteContainer` 作用域）。`BlockRules` 把可见 `.login-container` 登录弹窗判为 `login_required`、验证码容器判为 `captcha_or_challenge`、`/404/sec_` 安全跳转判为 `risk_redirect`；`ProtectedCommit` 已纳入公域关注按钮 `.follow-button` 与公域评论发送 `.btn.submit`。注意裸 `/explore/{noteId}`（无 `xsec_token`）实测会跳安全 404，公域读取与互动一律通过点击列表卡片打开详情或读取当前已打开弹层；www 域 localStorage 无 creator 的 `USER_INFO_FOR_BIZ`，当前账号 userId 由 `PublicAccountIdentity` 从左侧导航「我」链接 `/user/profile/{userId}` 解析。
+
 > 未完成项（保持 `fixture_status: synthetic_live_capture_pending`）：上述仅为**只读校准与离线回放**，尚未在真实账号上人工端到端跑通并验收一次真实图文/视频发布、视频上传转码态（`.transcoding` 等）实机样本与自定义封面上传/比例弹窗实机态。上线前仍需在 `make dev` 下按本规程人工完成真实发布验收后再决定是否更新 `fixture_status`。
 
 ### 开发期探针 CLI（仅 Debug，面向研发而非模型）

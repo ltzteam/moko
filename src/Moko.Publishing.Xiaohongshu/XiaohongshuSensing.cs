@@ -32,9 +32,10 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
         ],
         BlockRules =
         [
-            new BlockRule { Code = "login_required", Message = "当前页面需要登录后才能继续，请先登录小红书创作平台。", UrlIncludes = ["/login"] },
+            new BlockRule { Code = "login_required", Message = "当前页面弹出小红书登录窗口，请先人工登录后再继续。", SelectorKeys = ["xhs.pub_login_modal"] },
+            new BlockRule { Code = "login_required", Message = "当前页面需要登录后才能继续，请先登录小红书。", UrlIncludes = ["/login"] },
             new BlockRule { Code = "risk_redirect", Message = "页面疑似跳转至风控/异常页，请人工检查页面状态。", UrlIncludes = ["/404", "risk_redirect", "err_code"] },
-            new BlockRule { Code = "captcha_or_challenge", Message = "页面出现验证码或安全验证，需要人工完成验证。", CheckObservationChallenge = true },
+            new BlockRule { Code = "captcha_or_challenge", Message = "页面出现验证码或安全验证，需要人工完成验证。", SelectorKeys = ["xhs.guard_captcha"], CheckObservationChallenge = true },
         ],
         PageStates =
         [
@@ -47,6 +48,10 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             new PageStateRule { Id = "topic_inspiration", Label = "创作灵感/热点话题", Priority = 75, UrlIncludes = "inspiration" },
             new PageStateRule { Id = "note_management", Label = "笔记管理列表", Priority = 71, UrlIncludes = "/new/note-manager" },
             new PageStateRule { Id = "note_management", Label = "笔记管理列表", Priority = 70, UrlIncludes = "notemanage" },
+            // 公域详情弹层优先级高于搜索/首页（弹层打开时背景仍挂载列表卡片且 URL 带 /explore 或 search_result）
+            new PageStateRule { Id = "explore_note_detail", Label = "公域笔记详情", Priority = 69, RequiredSelectorKeys = ["xhs.pub_note_container"], ForbiddenSelectorKeys = ["xhs.video_file"] },
+            new PageStateRule { Id = "explore_search", Label = "公域搜索结果", Priority = 68, UrlIncludes = "search_result", ForbiddenSelectorKeys = ["xhs.pub_note_container"] },
+            new PageStateRule { Id = "explore_home", Label = "公域发现页", Priority = 66, UrlIncludes = "/explore", ForbiddenSelectorKeys = ["xhs.pub_note_container"] },
             new PageStateRule { Id = "compose_video_editor", Label = "视频发布编辑器", Priority = 60, UrlIncludes = "target=video" },
             new PageStateRule { Id = "compose_video_editor", Label = "视频发布编辑器", Priority = 55, RequiredSelectorKeys = ["xhs.title", "xhs.video_file"] },
             new PageStateRule { Id = "compose_editor", Label = "图文发布编辑器", Priority = 50, UrlIncludes = "/publish", ForbiddenSelectorKeys = ["xhs.video_file"] },
@@ -55,6 +60,58 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
         EditorReadySelectorKeys = ["xhs.title", "xhs.body"],
         Features =
         [
+            new PlatformFeatureDefinition
+            {
+                Id = "notes.public_detail.read", DisplayName = "公域笔记详情只读", Category = "notes",
+                Description = "在当前已打开的公域笔记详情弹层只读标题、正文、话题、作者与赞藏数据；不自动导航或打开帖子。",
+                EntryUrl = "https://www.xiaohongshu.com/explore", ApplicablePageStateIds = ["explore_note_detail"],
+                RequiredControlSelectorKeys = ["xhs.pub_note_title"],
+                OptionalControlSelectorKeys = ["xhs.pub_note_desc", "xhs.pub_note_like"],
+                ReadbackSelectorKeys = ["xhs.pub_note_title", "xhs.pub_note_desc"],
+            },
+            new PlatformFeatureDefinition
+            {
+                Id = "comments.public.read", DisplayName = "公域评论只读读取", Category = "comments",
+                Description = "在当前已打开的公域笔记详情弹层只读已挂载评论；无评论或未展开回复属正常状态。",
+                EntryUrl = "https://www.xiaohongshu.com/explore", ApplicablePageStateIds = ["explore_note_detail"],
+                OptionalControlSelectorKeys = ["xhs.pub_comment_thread", "xhs.pub_comment_item"],
+                ReadbackSelectorKeys = ["xhs.pub_comment_body"],
+                OnDemandTrigger = true,
+            },
+            new PlatformFeatureDefinition
+            {
+                Id = "feed.public.read", DisplayName = "公域发现页列表只读", Category = "notes",
+                Description = "在公域发现页只读当前已加载的卡片列表；卡片仅在列表页加载后触发。",
+                EntryUrl = "https://www.xiaohongshu.com/explore", ApplicablePageStateIds = ["explore_home"],
+                OptionalControlSelectorKeys = ["xhs.pub_feed_card"],
+                ReadbackSelectorKeys = ["xhs.pub_card_title"],
+                OnDemandTrigger = true,
+            },
+            new PlatformFeatureDefinition
+            {
+                Id = "search.public", DisplayName = "公域关键词搜索", Category = "notes",
+                Description = "按关键词导航到搜索页并读取结果卡片（驱动型工具，会导航与有限滚动）；筛选标签用于确认结果已加载。",
+                EntryUrl = "https://www.xiaohongshu.com/search_result", ApplicablePageStateIds = ["explore_search"],
+                RequiredControlSelectorKeys = ["xhs.pub_search_layout"],
+                OptionalControlSelectorKeys = ["xhs.pub_feed_card", "xhs.pub_search_type_active"],
+                ReadbackSelectorKeys = ["xhs.pub_search_type_active"],
+            },
+            new PlatformFeatureDefinition
+            {
+                Id = "interaction.public.like_collect", DisplayName = "公域点赞与收藏（受控确认）", Category = "interaction",
+                Description = "模型窄语义工具发起，默认需人工确认卡，开启免确认设置后仍受频率与回读护栏约束；不由诊断实验室直点。",
+                EntryUrl = "https://www.xiaohongshu.com/explore", ApplicablePageStateIds = ["explore_note_detail"],
+                RequiredControlSelectorKeys = ["xhs.pub_note_like", "xhs.pub_note_collect"],
+                ReadbackSelectorKeys = ["xhs.pub_note_like_count", "xhs.pub_note_collect_count"],
+            },
+            new PlatformFeatureDefinition
+            {
+                Id = "interaction.public.comment", DisplayName = "公域评论与回评（强制人工确认）", Category = "interaction",
+                Description = "模型只生成待确认草稿，用户确认票据后在公域详情弹层填写并提交，强制人工确认不可关闭。",
+                EntryUrl = "https://www.xiaohongshu.com/explore", ApplicablePageStateIds = ["explore_note_detail"],
+                RequiredControlSelectorKeys = ["xhs.pub_comment_input", "xhs.pub_comment_submit"],
+                ReadbackSelectorKeys = ["xhs.pub_comment_input"],
+            },
             new PlatformFeatureDefinition
             {
                 Id = "comments.read", DisplayName = "评论只读读取", Category = "comments",
@@ -221,8 +278,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
                 ReadbackSelectorKeys = ["xhs.body", "xhs.topic_node"],
             },
         ],
-        ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host"],
-        ProtectedCommitSelectors = ["xhs-publish-btn button.ce-btn.white", ".ce-btn.white", "xhs-publish-btn[is-save-draft=\"true\"]", ".cancel-schedule-btn, [data-cancel-schedule]", ".confirm-modal button.confirm, .confirm-dialog button.confirm", ".comment-reply-submit, .reply-submit-btn", ".comment-reply-input__footer button.d-button-primary"],
+        ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host", "xhs.pub_follow", "xhs.pub_comment_submit"],
+        ProtectedCommitSelectors = ["xhs-publish-btn button.ce-btn.white", ".ce-btn.white", "xhs-publish-btn[is-save-draft=\"true\"]", ".cancel-schedule-btn, [data-cancel-schedule]", ".confirm-modal button.confirm, .confirm-dialog button.confirm", ".comment-reply-submit, .reply-submit-btn", ".comment-reply-input__footer button.d-button-primary", "#noteContainer .follow-button, .follow-button", "#noteContainer .btn.submit"],
         AccountStorageKeys = ["USER_INFO_FOR_BIZ", "USER_INFO", "snsWebPublishCurrentUser"],
     };
 }
