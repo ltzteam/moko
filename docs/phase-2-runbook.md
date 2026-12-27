@@ -83,6 +83,22 @@ make fixture
 - 模型返回的 `page_observation` 均带 `data_trust="untrusted_web_content"`，其中的文本（包括冒充系统指令的文本）只是数据。
 - **`synthetic_live_capture_pending`**：当前小红书与 Twitter `manifest.json` 中 `fixture_status` 仍为 `synthetic_live_capture_pending`，表示 selector 结构与本地高保真 Mock 已验证，但端到端真实线上环境仍需人工实测走查。模型和开发者都不应在未走查前宣称已通过线上 selector 验收。
 
+### 小红书真实页面只读校准记录（已做只读 selector 体检与样本回放，未做真实发布）
+
+已在真实已登录创作者中心账号上通过 `moko-probe` 只读校准 selector、路由与状态机，并落盘脱敏样本（账号 ID/redId/昵称已替换为中性测试值）：
+
+- 规范路由与页面阶段：`笔记管理 = /new/note-manager`（旧 `/creator/notemanage` 会跳转至此）、`评论管理 = /new/comment-manager?noteId=<id>`（`/comment-manage` 是软 404「页面不见了」；普通评论 `commentType=ordinary` 依赖账号 `showCommentManagement` 权限，无权限会跳回笔记管理；精选 tab 下无回复按钮）、`内容分析 = /statistics/data-analysis`、规范笔记灵感 = `/new/inspiration`（`/creator/inspiration` 也可渲染但规范入口为前者）。
+- 编辑器真实机制：
+  - `<xhs-publish-btn>` 为 `attachShadow({mode:"closed"})` 封闭 Shadow DOM，内部 `.ce-btn` 按钮不可被 CSS 命中；发布/暂存均用宿主属性（`submit-text` / `is-save-draft` / `save-text` / `submit-disabled` / `submit-loading`）判定，执行器投影宿主内按钮坐标。编辑已有笔记页 `/publish/update` 的 `is-save-draft="false"` 且无定时开关与 `.header-draft`（二者仅在新建页出现）；`.header-draft` 只在上传首页挂载。
+  - 开关状态在内层 `.d-switch-simulator` 的 `checked`/`unchecked` token（不可用子串匹配，会把 `unchecked` 当 `checked`）；定时输入框为 `.date-picker-container input`（开关关闭时不渲染，不可误选隐藏 checkbox）；保存草稿成功 toast 为 `.d-toast` 文本「保存成功」，保存后打开的是**浏览器本地草稿抽屉**（非云端草稿箱，`.draft-item` 恢复需点项内文本为「编辑」的 `.btn` 而非「删除」）。
+  - 可见范围触发器 `.permission-card-select`、选项 `.d-popover .custom-option`（选中态类 `--color-primary`）；地点 `.address-card-select`（候选 `.d-popover .option-item`，已挂 chip 读 `.d-select-description` 非空文本，清除图标 `.d-select-suffix-clear` 需 hover 才渲染）；合集入口 `.collection-plugin-wrapper` 打开气泡 `.collection-plugin-popover`（选项 `.item`、新建入口 `.popover-footer`）；AI 声明在 `.declaration-control` 下拉 `.declaration-drop-down .d-option-content`（label「笔记含AI合成内容」，选中后以 `.declaration-control` 文本回读）；原创开关在 `.original-wrapper` 内（开启时先弹协议框 `#originalCheckBox` + 按钮「声明原创」）；转载在声明下拉「内容来源声明 → 来源转载」后弹 `.self-shooting-contain`「来源媒体」输入框。
+  - **图文笔记无独立「选择非首图作封面且保持图片顺序」的表单弹窗**（封面插件 `position=Cover` 仅注册给 `Video`；常规图文封面由首图顺序决定），`cover_edit_trigger` 的 `.cover-plugin-preview .cover-edit-entry` 为视频封面部件入口；`compose.cover` 在纯图文编辑器显示无触发器属真实状态。
+  - 笔记管理列表为 `.note-card` 卡片流（非表格、无 `<a>`），`noteId` 在 `data-impression` JSON 内（前 130 字符内，脱敏截断后仍可正则提取），已发布卡片无状态文字标签（默认已发布）。当前线上卡片操作区没有独立「取消定时」按钮（只有编辑跳 `/publish/update` 与删除弹窗），`ScheduledNoteManager` 保留行内取消入口选择器定位不到时安全停止，绝不把「删除笔记」当「取消定时」误点。评论管理真实评论行为 `article.comment-row[data-comment-id]`，回复框为 contenteditable `.comment-reply-input__field`（`read` 用 `auto` 而非 `value`）。
+  - 数据表为 `.note-data-container tbody tr`（tab 分隔列序：笔记信息 / 曝光 / 观看 / 封面点击率 / 点赞 / 评论 / 收藏 / 涨粉 / 分享…，DOM 无 noteId 时保留 `title` 入库而不伪造 noteId）；经典话题项为 `.classic-topics-container .panel-container`（`.title` 话题名 + `.notes-num`「N万人参与 · N次浏览」）。
+- 新增入库真实样本：`fixtures/captures/xiaohongshu/live_note_manager.json`、`live_comment_manager.json`、`live_data_analytics.json`、`live_topic_inspiration.json`、`live_compose_editor.json`（均已人工核对 `expected`、`environment=production`，并通过 `replay` 与 `XiaohongshuLiveCalibrationTests` 回归）。此外 `moko-probe probe` 修复了 `attributes` 透传，`ObservationRedactor` 修复了 storage JSON 超 200 字符被硬截断成非法 JSON 导致 `account.read` 误判的问题。
+
+> 未完成项（保持 `fixture_status: synthetic_live_capture_pending`）：上述仅为**只读校准与离线回放**，尚未在真实账号上人工端到端跑通并验收一次真实图文/视频发布、视频上传转码态（`.transcoding` 等）实机样本与自定义封面上传/比例弹窗实机态。上线前仍需在 `make dev` 下按本规程人工完成真实发布验收后再决定是否更新 `fixture_status`。
+
 ### 开发期探针 CLI（仅 Debug，面向研发而非模型）
 
 - Debug 模式下桌面端额外监听 `~/Library/Application Support/com.moko.app/avalonia/dev-probe.sock`（0600，与 Chrome Native Messaging 的 `native.sock` 隔离，多实例不抢占；`MOKO_DEV_PROBE=0` 可关闭，`MOKO_DEV_PROBE_SOCKET` 可覆盖路径）。Release 构建编译期不包含该监听。

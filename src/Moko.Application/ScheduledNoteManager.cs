@@ -15,7 +15,7 @@ public sealed record CancelScheduleResult(bool Ok, string Code, string Message);
 /// <summary>取消平台定时任务的非模型执行门：单次确认 token 绑定笔记/账号/时间快照，二次弹窗核对目标后才点击确认。</summary>
 public sealed class ScheduledNoteManager
 {
-    private const string ManageUrl = "https://creator.xiaohongshu.com/creator/notemanage";
+    private const string ManageUrl = "https://creator.xiaohongshu.com/new/note-manager";
     private readonly IReadOnlyList<SelectorQuery> _selectors;
     private readonly Func<DateTimeOffset> _clock;
     private readonly object _sync = new();
@@ -176,7 +176,7 @@ public sealed class ScheduledNoteManager
 
     private static List<ElementSnapshot> MatchRows(Observation obs, string noteId) =>
         obs.Elements.Where(e => e.Key == "xhs.note_row" && e.Safe &&
-            (e.Attributes.GetValueOrDefault("data-note-id") == noteId || NoteManagementParser.ExtractNoteId(e.Attributes.GetValueOrDefault("href")) == noteId)).ToList();
+            (e.Attributes.GetValueOrDefault("data-note-id") == noteId || NoteManagementParser.ExtractNoteIdFromElement(e) == noteId)).ToList();
 
     private static bool BelongsToRow(ElementSnapshot button, ElementSnapshot row, string noteId)
     {

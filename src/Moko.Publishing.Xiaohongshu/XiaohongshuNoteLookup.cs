@@ -8,7 +8,7 @@ public sealed record XiaohongshuNoteMatch(string NoteId, string Url, string Audi
 /// <summary>小红书笔记管理列表的只读解析与回填匹配：只接受账号一致且唯一确定（按 note_id 去重）的候选。</summary>
 public static partial class XiaohongshuNoteLookup
 {
-    public const string NoteManagementUrl = "https://creator.xiaohongshu.com/creator/notemanage";
+    public const string NoteManagementUrl = "https://creator.xiaohongshu.com/new/note-manager";
     public const string NoteManagementPageStateId = "note_management";
 
     private static readonly string[] AccountKeys = ["USER_INFO_FOR_BIZ", "USER_INFO", "snsWebPublishCurrentUser"];
@@ -45,9 +45,11 @@ public static partial class XiaohongshuNoteLookup
             var compactRow = Compact(text);
             if (!compactRow.Contains(probe, StringComparison.Ordinal)) continue;
 
-            var noteId = ExtractNoteId(node.Attributes.GetValueOrDefault("href")) ?? ExtractNoteId(node.Attributes.GetValueOrDefault("data-note-id"));
+            var noteId = NoteManagementParser.ExtractNoteIdFromElement(node);
             if (noteId is null) continue;
             var audit = ReadAuditStatus(text);
+            if (audit.Status == "unknown" && NoteManagementParser.IsLiveNoteCard(node))
+                audit = ("published", "已发布");
             var url = $"https://www.xiaohongshu.com/explore/{noteId}";
             if (!matches.TryGetValue(noteId, out var list)) matches[noteId] = list = [];
             list.Add(new XiaohongshuNoteMatch(noteId, url, audit.Status, audit.Label, audit.Status == "rejected" ? NoteManagementParser.ExtractRejectReason(text) : null));

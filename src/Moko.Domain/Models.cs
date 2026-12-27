@@ -297,7 +297,8 @@ public sealed record NoteMetricsSnapshot(
     double? Comments,
     double? Shares,
     double? Follows,
-    double? CompletionRate);
+    double? CompletionRate,
+    string? Title = null);
 
 public sealed record PublishTaskOverview(
     PublishTask Task,

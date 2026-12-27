@@ -297,6 +297,40 @@ public sealed class DevProbeTests
     }
 
     [Fact]
+    public void Redact_storage_keeps_long_account_json_valid_so_account_readback_survives()
+    {
+        // 真实线上 USER_INFO_FOR_BIZ 带长头像 URL 和字段，长度远超 200：硬截断会把 JSON 切断丢失 redId。
+        var biz = new JsonObject
+        {
+            ["userId"] = "59e2112400000000000000aa",
+            ["redId"] = "live_red_001",
+            ["userName"] = "capture-user",
+            ["phone"] = "13800138000",
+            ["mobileNumber"] = "13900139000",
+            ["userAvatar"] = "https://sns-avatar-qc.xhscdn.com/avatar/" + new string('a', 180),
+            ["token"] = "should-not-leak",
+            ["extraField"] = new string('x', 300),
+        }.ToJsonString();
+        var obs = new Observation
+        {
+            Storage = new Dictionary<string, string>
+            {
+                ["USER_INFO_FOR_BIZ"] = biz,
+                ["USER_INFO"] = "{\"user\":{\"value\":{\"userId\":\"59e2112400000000000000aa\"}}}",
+                ["snsWebPublishCurrentUser"] = "59e2112400000000000000aa",
+            },
+        };
+        var redacted = ObservationRedactor.Redact(obs);
+        using var parsed = JsonDocument.Parse(redacted.Storage["USER_INFO_FOR_BIZ"]);
+        Assert.Equal("59e2112400000000000000aa", parsed.RootElement.GetProperty("userId").GetString());
+        Assert.Equal("live_red_001", parsed.RootElement.GetProperty("redId").GetString());
+        Assert.Equal("<redacted>", parsed.RootElement.GetProperty("token").GetString());
+        Assert.DoesNotContain("should-not-leak", redacted.Storage["USER_INFO_FOR_BIZ"], StringComparison.Ordinal);
+        Assert.DoesNotContain("13800138000", redacted.Storage["USER_INFO_FOR_BIZ"], StringComparison.Ordinal);
+        Assert.DoesNotContain("13900139000", redacted.Storage["USER_INFO_FOR_BIZ"], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Browser_gate_busy_returns_browser_busy_without_observing()
     {
         var (service, transport, gate, _) = CreateHarness();

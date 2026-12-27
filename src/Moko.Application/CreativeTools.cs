@@ -343,7 +343,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                 var now = DateTimeOffset.UtcNow;
                 store.SaveNoteMetricsSnapshots(read.Items.Select(item => new Moko.Domain.NoteMetricsSnapshot(
                     Guid.NewGuid(), platform, item.NoteId, read.AccountId, null, null, now,
-                    item.Impressions, item.Views, item.Likes, item.Collects, item.Comments, item.Shares, item.Follows, item.CompletionRate)).ToArray());
+                    item.Impressions, item.Views, item.Likes, item.Collects, item.Comments, item.Shares, item.Follows, item.CompletionRate, item.Title)).ToArray());
             }
         }
 
@@ -362,6 +362,7 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                 draft_id = s.DraftId,
                 creation_id = s.CreationId,
                 note_id = s.NoteId,
+                title = s.Title,
                 account_id = s.AccountId,
                 impressions = s.Impressions,
                 views = s.Views,

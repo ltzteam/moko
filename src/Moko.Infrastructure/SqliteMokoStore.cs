@@ -58,6 +58,7 @@ public sealed class SqliteMokoStore : IMokoStore
                 """;
             batchIndex.ExecuteNonQuery();
         }
+        EnsureColumn(connection, "note_metrics_snapshots", "title", "TEXT");
     }
 
     public static string DefaultDatabasePath()
@@ -1268,7 +1269,7 @@ public sealed class SqliteMokoStore : IMokoStore
         {
             var draftId = snapshot.DraftId;
             var creationId = snapshot.CreationId;
-            if (draftId is null || creationId is null)
+            if ((draftId is null || creationId is null) && !string.IsNullOrWhiteSpace(snapshot.NoteId))
             {
                 using var lookup = connection.CreateCommand();
                 lookup.Transaction = transaction;
@@ -1287,8 +1288,8 @@ public sealed class SqliteMokoStore : IMokoStore
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO note_metrics_snapshots(id,platform_id,note_id,account_id,draft_id,creation_id,captured_at,impressions,views,likes,collects,comments,shares,follows,completion_rate)
-                VALUES($id,$platform,$noteId,$account,$draft,$creation,$captured,$imp,$views,$likes,$collects,$comments,$shares,$follows,$completion);
+                INSERT INTO note_metrics_snapshots(id,platform_id,note_id,account_id,draft_id,creation_id,captured_at,impressions,views,likes,collects,comments,shares,follows,completion_rate,title)
+                VALUES($id,$platform,$noteId,$account,$draft,$creation,$captured,$imp,$views,$likes,$collects,$comments,$shares,$follows,$completion,$title);
                 """;
             command.Parameters.AddWithValue("$id", snapshot.Id.ToString());
             command.Parameters.AddWithValue("$platform", snapshot.PlatformId);
@@ -1305,6 +1306,7 @@ public sealed class SqliteMokoStore : IMokoStore
             command.Parameters.AddWithValue("$shares", (object?)snapshot.Shares ?? DBNull.Value);
             command.Parameters.AddWithValue("$follows", (object?)snapshot.Follows ?? DBNull.Value);
             command.Parameters.AddWithValue("$completion", (object?)snapshot.CompletionRate ?? DBNull.Value);
+            command.Parameters.AddWithValue("$title", (object?)snapshot.Title ?? DBNull.Value);
             command.ExecuteNonQuery();
         }
         transaction.Commit();
@@ -1320,7 +1322,7 @@ public sealed class SqliteMokoStore : IMokoStore
         if (creationId is { } c) { clauses.Add("creation_id=$creation"); command.Parameters.AddWithValue("$creation", c.ToString()); }
         if (!string.IsNullOrWhiteSpace(accountId)) { clauses.Add("account_id=$account"); command.Parameters.AddWithValue("$account", accountId); }
         if (since is { } s) { clauses.Add("captured_at >= $since"); command.Parameters.AddWithValue("$since", Text(s)); }
-        command.CommandText = $"SELECT id,platform_id,note_id,account_id,draft_id,creation_id,captured_at,impressions,views,likes,collects,comments,shares,follows,completion_rate FROM note_metrics_snapshots WHERE {string.Join(" AND ", clauses)} ORDER BY captured_at DESC LIMIT $limit;";
+        command.CommandText = $"SELECT id,platform_id,note_id,account_id,draft_id,creation_id,captured_at,impressions,views,likes,collects,comments,shares,follows,completion_rate,title FROM note_metrics_snapshots WHERE {string.Join(" AND ", clauses)} ORDER BY captured_at DESC LIMIT $limit;";
         command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
         using var reader = command.ExecuteReader();
         var result = new List<NoteMetricsSnapshot>();
@@ -1332,7 +1334,8 @@ public sealed class SqliteMokoStore : IMokoStore
                 reader.IsDBNull(3) ? null : reader.GetString(3),
                 reader.IsDBNull(4) ? null : ReadGuid(reader, 4),
                 reader.IsDBNull(5) ? null : ReadGuid(reader, 5),
-                Date(reader, 6), Num(7), Num(8), Num(9), Num(10), Num(11), Num(12), Num(13), Num(14)));
+                Date(reader, 6), Num(7), Num(8), Num(9), Num(10), Num(11), Num(12), Num(13), Num(14),
+                reader.IsDBNull(15) ? null : reader.GetString(15)));
         }
         return result;
     }

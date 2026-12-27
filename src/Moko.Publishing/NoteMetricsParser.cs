@@ -12,9 +12,10 @@ public sealed record ParsedNoteMetrics(
     double? Comments,
     double? Shares,
     double? Follows,
-    double? CompletionRate);
+    double? CompletionRate,
+    string? Title = null);
 
-/// <summary>数据中心笔记指标行解析：支持千分位、万/亿、百分号与「-」缺失值（缺失存 null 而非 0）。</summary>
+/// <summary>数据中心笔记指标行解析：支持千分位、万/亿、百分号与「-」缺失值（缺失存 null 而非 0），兼容线上固定列序表格与合成属性行。</summary>
 public static partial class NoteMetricsParser
 {
     public static double? ParseNumber(string? raw)
@@ -44,6 +45,30 @@ public static partial class NoteMetricsParser
         {
             var noteId = node.Attributes.GetValueOrDefault("data-note-id");
             if (string.IsNullOrWhiteSpace(noteId)) noteId = NoteManagementParser.ExtractNoteId(node.Attributes.GetValueOrDefault("href"));
+
+            var fullText = string.IsNullOrEmpty(node.Value) ? (node.Text ?? "") : node.Value;
+            var cells = fullText.Split('\t').Select(c => c.Trim()).ToArray();
+            if (string.IsNullOrWhiteSpace(noteId) && cells.Length >= 9 && cells[0].Contains("发布于", StringComparison.Ordinal))
+            {
+                // 线上内容分析表格列序：笔记基础信息 | 曝光 | 观看 | 封面点击率 | 点赞 | 评论 | 收藏 | 涨粉 | 分享 | 人均观看时长 | 弹幕 | 操作
+                // 行内 DOM 无 noteId/href 时保留行标题用于人工/AI 对照，不编造 noteId。
+                var titleRaw = cells[0].Split("发布于")[0].Trim();
+                var titleLines = titleRaw.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var title = titleLines.LastOrDefault() ?? titleRaw;
+                result.Add(new ParsedNoteMetrics(
+                    "",
+                    ParseNumber(cells[1]),
+                    ParseNumber(cells[2]),
+                    ParseNumber(cells[4]),
+                    ParseNumber(cells[6]),
+                    ParseNumber(cells[5]),
+                    ParseNumber(cells[8]),
+                    ParseNumber(cells[7]),
+                    null,
+                    title.Length > 120 ? title[..120] : title));
+                continue;
+            }
+
             if (string.IsNullOrWhiteSpace(noteId)) continue;
             result.Add(new ParsedNoteMetrics(
                 noteId,

@@ -41,10 +41,11 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 90, RequiredSelectorKeys = ["xhs.success"] },
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 89, PageStateFlag = "published" },
             new PageStateRule { Id = "published", Label = "发布成功", Priority = 88, PageStateFlag = "submission_succeeded" },
-            new PageStateRule { Id = "note_comments", Label = "笔记评论管理", Priority = 74, UrlIncludes = "comment-manage" },
+            new PageStateRule { Id = "note_comments", Label = "笔记评论管理", Priority = 74, UrlIncludes = "comment-manager" },
             new PageStateRule { Id = "data_analytics", Label = "数据中心/笔记数据", Priority = 72, UrlIncludes = "data-analysis" },
             new PageStateRule { Id = "data_analytics", Label = "数据中心/笔记数据", Priority = 71, UrlIncludes = "/statistics" },
             new PageStateRule { Id = "topic_inspiration", Label = "创作灵感/热点话题", Priority = 75, UrlIncludes = "inspiration" },
+            new PageStateRule { Id = "note_management", Label = "笔记管理列表", Priority = 71, UrlIncludes = "/new/note-manager" },
             new PageStateRule { Id = "note_management", Label = "笔记管理列表", Priority = 70, UrlIncludes = "notemanage" },
             new PageStateRule { Id = "compose_video_editor", Label = "视频发布编辑器", Priority = 60, UrlIncludes = "target=video" },
             new PageStateRule { Id = "compose_video_editor", Label = "视频发布编辑器", Priority = 55, RequiredSelectorKeys = ["xhs.title", "xhs.video_file"] },
@@ -58,7 +59,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             {
                 Id = "comments.read", DisplayName = "评论只读读取", Category = "comments",
                 Description = "在评论管理页只读读取评论列表；无评论时报告未触发而非选择器损坏。",
-                EntryUrl = "https://creator.xiaohongshu.com/comment-manage", ApplicablePageStateIds = ["note_comments"],
+                EntryUrl = "https://creator.xiaohongshu.com/new/comment-manager", ApplicablePageStateIds = ["note_comments"],
                 OptionalControlSelectorKeys = ["xhs.comment_row"],
                 ReadbackSelectorKeys = ["xhs.comment_row"],
                 OnDemandTrigger = true,
@@ -179,7 +180,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             {
                 Id = "inspiration.read", DisplayName = "创作灵感热点读取", Category = "topics",
                 Description = "在创作灵感页面只读读取热点话题与热度列表。",
-                EntryUrl = "https://creator.xiaohongshu.com/creator/inspiration", ApplicablePageStateIds = ["topic_inspiration"],
+                EntryUrl = "https://creator.xiaohongshu.com/new/inspiration", ApplicablePageStateIds = ["topic_inspiration"],
                 OptionalControlSelectorKeys = ["xhs.inspiration_item"],
                 ReadbackSelectorKeys = ["xhs.inspiration_item"],
             },
@@ -221,7 +222,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             },
         ],
         ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host"],
-        ProtectedCommitSelectors = ["xhs-publish-btn button.ce-btn.white", ".ce-btn.white", ".cancel-schedule-btn, [data-cancel-schedule]", ".confirm-modal button.confirm, .confirm-dialog button.confirm", ".comment-reply-submit, .reply-submit-btn"],
+        ProtectedCommitSelectors = ["xhs-publish-btn button.ce-btn.white", ".ce-btn.white", "xhs-publish-btn[is-save-draft=\"true\"]", ".cancel-schedule-btn, [data-cancel-schedule]", ".confirm-modal button.confirm, .confirm-dialog button.confirm", ".comment-reply-submit, .reply-submit-btn", ".comment-reply-input__footer button.d-button-primary"],
         AccountStorageKeys = ["USER_INFO_FOR_BIZ", "USER_INFO", "snsWebPublishCurrentUser"],
     };
 }

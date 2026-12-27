@@ -48,7 +48,11 @@ make probe ARGS="probe --css '.d-input input' --key title --css '.tiptap[content
 make probe ARGS="probe --file src/Moko.Publishing.Xiaohongshu/selectors.json --platform xiaohongshu"
 ```
 
-输出包含 `match_count` / `safe_count` / `visible_count` / `enabled_count` / `unique_visible` / 前 3 个样例摘要，以及 `protected_overlap`（是否撞上平台保护提交 selector）。
+输出包含 `match_count` / `safe_count` / `visible_count` / `enabled_count` / `unique_visible` / 前 8 个样例摘要，以及 `protected_overlap`（是否撞上平台保护提交 selector）。通过 `--file` 传入的对象若带 `attributes` 数组会透传给 content script 回读指定属性（如 `class`、`placeholder`、`data-impression`）。
+
+> 真机排障提示：
+> - 单页整页导航后 Native Host 可能有几秒重连窗口，遇到 `observe_failed`（Native host 已断开）间隔 4–5 秒重试即可，勿高频连发。
+> - 避免在巨型页面上用 `.container [class]` 等超宽后代选择器：全量命中元素的 `innerText` 会使 `observe` 返回体超过 Native Messaging 单帧上限并触发 Native Host 重启。请用精确类名选择器（多选 `exclude` 排除隐藏副本），并注意 `probe` 的 `visible` 仅统计当前视口内元素（视口下方控件 `visible_count` 为 0 不代表未挂载，看 `match_count`）。
 
 ### 3. AX 树快照（需会话 CDP 开关）
 

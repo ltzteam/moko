@@ -38,7 +38,10 @@ make probe ARGS="doctor"
 | `dev_probe_not_running` / `dev_probe_unreachable` | 桌面 Debug 端未启动或探针未监听 | 请用户（或后台）启动 `make dev`；确认没有设 `MOKO_DEV_PROBE=0`；不要自己去连 `native.sock` |
 | `extension_native_connected: fail` | 扩展没连当前桌面进程的 socket | 请用户在 `chrome://extensions` 重载一次「Moko Observer」；确认只运行一个 Moko 桌面实例 |
 | `content_script_injected: fail` | 标签页未注入脚本（重载扩展不补注入旧标签） | 请用户在 Chrome 里手动刷新（⌘R）目标平台标签页；不要绕过 |
+| 命令返回 `observe_failed`（Native host 已断开） | 刚整页导航后 native host 正在重启重连，或上一次 `probe` 命中元素过多导致返回体超 Native Messaging 单帧上限 | 间隔 4–5 秒重试；若是宽选择器（如 `.box [class]`）引起，改用精确类名并减小单批选择器数，不要在几秒内连续重发 |
 | `browser_gate` 忙 / 命令返回 `browser_busy` | 正式任务正在占用浏览器 | 告知用户稍后再试，不要循环高频重试 |
+
+> 试算读属性与视口注意：`probe --file` 对象里的 `attributes`（如 `["class","placeholder"]`）会透传回读到样例 `attributes`（最多 8 条样例）；`visible_count` / `unique_visible` 只统计当前视口内元素，首屏下方的控件用 `match_count` 判断 DOM 是否已挂载。Closed Shadow DOM（如 `<xhs-publish-btn>`，`attachShadow({mode:"closed"})`）内部按钮不可被 CSS 命中，应改用宿主属性 selector（如 `xhs-publish-btn[submit-text]`）。
 
 ### Step 2：锁定 tab_id（防止串标签页）
 ```bash

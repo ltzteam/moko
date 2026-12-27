@@ -52,6 +52,7 @@ public sealed record NoteMetricItem
     public double? Shares { get; init; }
     public double? Follows { get; init; }
     public double? CompletionRate { get; init; }
+    public string? Title { get; init; }
 }
 
 public sealed record NoteMetricsReadResult

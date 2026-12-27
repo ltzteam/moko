@@ -54,6 +54,7 @@ public sealed partial class PlatformSensingService
                     Shares = m.Shares,
                     Follows = m.Follows,
                     CompletionRate = m.CompletionRate,
+                    Title = m.Title,
                 }).ToArray();
                 return new NoteMetricsReadResult { Ok = true, PlatformId = request.Platform, TabId = obs.TabId ?? request.TabId, AccountId = accountId, Items = items };
             }

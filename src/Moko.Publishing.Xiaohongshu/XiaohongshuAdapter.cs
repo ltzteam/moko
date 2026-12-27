@@ -634,7 +634,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (index > 0)
         {
             var appendControls = SafeNodes(observation, "xhs.append_upload", true)
-                .Where(node => (node.Text ?? "").Contains("上传", StringComparison.Ordinal)).ToArray();
+                .Where(node => (node.Text ?? "").Contains("上传", StringComparison.Ordinal) || HasClassToken(node, "entry")).ToArray();
             if (appendControls.Length > 1) return Human(state, "追加图片上传按钮不唯一");
             target = appendControls.Length == 1
                 ? IndexedTarget(observation, "xhs.append_upload", appendControls[0])
@@ -1056,7 +1056,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
             var byAttr = items.Where(item => item.Attributes.GetValueOrDefault("data-cover-index") == coverIndex.ToString()).ToList();
             var candidate = byAttr.Count == 1 ? byAttr[0] : byAttr.Count == 0 ? items.ElementAtOrDefault(coverIndex) : null;
             if (candidate is null) return Human(state, "封面候选缩略图数量不足或不唯一，无法定位目标图片");
-            if (!IsOptionSelected(candidate))
+            if (!IsCoverCandidateSelected(candidate))
             {
                 var pickAttempts = Number(state, "cover_pick_attempts");
                 if (pickAttempts >= 3) return Human(state, "点击封面候选后未进入选中状态");
@@ -1084,10 +1084,10 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (ratio.Length > 0)
         {
             var ratioNodes = SafeNodes(observation, "xhs.cover_ratio_option", true)
-                .Where(node => (node.Attributes.GetValueOrDefault("data-cover-ratio") ?? node.Text?.Trim()) == ratio).ToArray();
+                .Where(node => (node.Attributes.GetValueOrDefault("data-cover-ratio") ?? (node.Text ?? "").Trim().Replace("\n", "", StringComparison.Ordinal)) == ratio).ToArray();
             if (ratioNodes.Length > 1) return Human(state, "封面比例选项不唯一");
             if (ratioNodes.Length == 0) return WaitOr(state, "cover", 250, 10);
-            if (!IsOptionSelected(ratioNodes[0]))
+            if (!IsOptionSelected(ratioNodes[0], allowActiveToken: true))
             {
                 var ratioAttempts = Number(state, "cover_ratio_attempts");
                 if (ratioAttempts >= 3) return Human(state, "封面比例选择后未生效");
@@ -1098,6 +1098,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
         var confirm = Unique(observation, "xhs.cover_confirm", true);
         if (confirm is null) return Human(state, "封面确认按钮当前不可用，已停止");
+        state.Data["cover_modal_confirmed"] = true;
         return Act(state, "cover_verify", new BrowserAction { Kind = ActionType.Click, Target = "xhs.cover_confirm", Committing = false });
     }
 
@@ -1122,12 +1123,19 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (current is null) return false;
         var coverIndex = IntData(state, "cover_asset_index");
         var indexAttr = current.Attributes.GetValueOrDefault("data-cover-index");
+        // 真实页面没有 data-cover-index 属性：封面弹窗已关闭且已执行过确认时，以弹窗关闭 + 封面预览容器仍存在作为回退回读。
+        if (indexAttr is null)
+        {
+            return BoolData(state, "cover_modal_confirmed");
+        }
         if (coverIndex >= 0 && indexAttr != coverIndex.ToString()) return false;
         var ratio = Text(state, "cover_crop_ratio");
         var ratioAttr = current.Attributes.GetValueOrDefault("data-cover-ratio");
         if (ratio.Length > 0 && !string.IsNullOrWhiteSpace(ratioAttr) && ratioAttr != ratio) return false;
         return true;
     }
+
+    private static bool IsCoverCandidateSelected(ElementSnapshot node) => IsOptionSelected(node, allowActiveToken: true);
 
     private static bool HasCollection(AdapterState state) => Text(state, "collection_name").Length > 0;
 
@@ -1137,9 +1145,24 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     {
         if (BoolData(state, "clear_location"))
         {
-            var attachedChips = SafeNodes(observation, "xhs.location_chip", false);
-            if (attachedChips.Count == 0) return Act(state, NextOptionStageAfter(state, "location"), Wait(0));
+            var attachedChips = SafeNodes(observation, "xhs.location_chip", false).Where(c => !string.IsNullOrWhiteSpace(c.Text)).ToArray();
+            if (attachedChips.Length == 0) return Act(state, NextOptionStageAfter(state, "location"), Wait(0));
             var removeBtn = Unique(observation, "xhs.location_remove", true);
+            if (removeBtn is null)
+            {
+                // 线上 clearable 清除图标仅在鼠标悬停到 select 上时渲染：先 hover 触发器再读清除按钮。
+                var locTrigger = SafeNodes(observation, "xhs.location_add_trigger", false).FirstOrDefault();
+                if (locTrigger is not null && locTrigger.Visible && Number(state, "location_hover_attempts") < 4)
+                {
+                    state.Data["location_hover_attempts"] = Number(state, "location_hover_attempts") + 1;
+                    return Act(state, "location", new BrowserAction { Kind = ActionType.Hover, Target = "xhs.location_add_trigger", DurationMs = 350 });
+                }
+                if (locTrigger is not null && !locTrigger.Visible && Number(state, "location_hover_attempts") < 8)
+                {
+                    state.Data["location_hover_attempts"] = Number(state, "location_hover_attempts") + 1;
+                    return Act(state, "location", new BrowserAction { Kind = ActionType.Scroll, DeltaY = 300 });
+                }
+            }
             if (removeBtn is null) return Human(state, "已挂地点未找到唯一可点击的移除控件");
             if (Number(state, "location_chip_clear_attempts") >= 4) return Human(state, "多次移除后地点标签仍存在");
             state.Data["location_chip_clear_attempts"] = Number(state, "location_chip_clear_attempts") + 1;
@@ -1147,7 +1170,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         }
         var expected = Text(state, "location_name");
         if (expected.Length == 0) return Act(state, NextOptionStageAfter(state, "location"), Wait(0));
-        var chips = SafeNodes(observation, "xhs.location_chip", false).ToArray();
+        var chips = SafeNodes(observation, "xhs.location_chip", false).Where(c => !string.IsNullOrWhiteSpace(c.Text)).ToArray();
         if (chips.Any(chip => (chip.Text ?? "").Contains(expected, StringComparison.Ordinal)))
             return Act(state, NextOptionStageAfter(state, "location"), Wait(0));
         if (chips.Length > 0) return Human(state, "页面已挂其他地点，未覆盖，需人工核对");
@@ -1155,10 +1178,12 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         var input = Unique(observation, "xhs.location_search_input", true);
         if (input is null)
         {
-            var trigger = Unique(observation, "xhs.location_add_trigger", true);
+            var trigger = SafeNodes(observation, "xhs.location_add_trigger", false).FirstOrDefault();
             if (trigger is null) return Human(state, "未找到添加地点入口按钮");
             if (Number(state, "attempts") >= 6) return Human(state, "地点搜索面板未能打开");
             state.Data["attempts"] = Number(state, "attempts") + 1;
+            if (!trigger.Visible)
+                return Act(state, "location", new BrowserAction { Kind = ActionType.Scroll, DeltaY = 300 });
             return Act(state, "location", new BrowserAction { Kind = ActionType.Click, Target = "xhs.location_add_trigger" });
         }
 
@@ -1283,10 +1308,12 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
     private static AdapterDecision ClickCollectionTrigger(AdapterState state, Observation observation)
     {
-        var trigger = Unique(observation, "xhs.collection_trigger", true);
+        var trigger = SafeNodes(observation, "xhs.collection_trigger", false).FirstOrDefault();
         if (trigger is null) return Human(state, "未找到选择合集入口");
         if (Number(state, "attempts") >= 6) return Human(state, "合集选择面板未能打开");
         state.Data["attempts"] = Number(state, "attempts") + 1;
+        if (!trigger.Visible)
+            return Act(state, "collection", new BrowserAction { Kind = ActionType.Scroll, DeltaY = 300 });
         return Act(state, "collection", new BrowserAction { Kind = ActionType.Click, Target = "xhs.collection_trigger" });
     }
 
@@ -1359,10 +1386,13 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         // 弹层未展开或已收起：先看触发器摘要是否已符合预期
         if (trigger is not null && MatchesVisibilityLabel(trigger.Text, expected))
             return Act(state, NextOptionStageAfter(state, "visibility"), Wait(0));
+        trigger ??= SafeNodes(observation, "xhs.visibility_trigger", false).FirstOrDefault();
         if (trigger is not null)
         {
             if (Number(state, "attempts") >= 8) return Human(state, "无法打开或确认可见范围选择弹层");
             state.Data["attempts"] = Number(state, "attempts") + 1;
+            if (!trigger.Visible)
+                return Act(state, "visibility", new BrowserAction { Kind = ActionType.Scroll, DeltaY = 300 });
             return Act(state, "visibility", new BrowserAction { Kind = ActionType.Click, Target = "xhs.visibility_trigger" });
         }
         return Human(state, "页面未找到可见范围设置控件，已停止提交");
@@ -1370,9 +1400,12 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
 
     private static AdapterDecision DeclarationsStep(AdapterState state, Observation observation)
     {
+        var nextStep = NextOptionStageAfter(state, "declarations");
+        var realControl = observation.Elements.FirstOrDefault(e => e.Key == "xhs.declaration_control" && e.Safe);
+        if (realControl is not null) return RealDeclarationsStep(state, observation, realControl, nextStep);
+
         if (Unique(observation, "xhs.declaration_confirm", true) is not null)
             return Act(state, "declarations", new BrowserAction { Kind = ActionType.Click, Target = "xhs.declaration_confirm", Committing = false });
-        var nextStep = NextOptionStageAfter(state, "declarations");
         if (BoolData(state, "original_declaration"))
         {
             var switches = SafeNodes(observation, "xhs.original_switch", true).ToArray();
@@ -1424,8 +1457,100 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         return Act(state, nextStep, Wait(0));
     }
 
+    /// <summary>真实小红书创作页的内容声明结构：AI 声明与转载来源走下拉选择（选中后下拉收起、以触发器文本回读），转载会弹「来源媒体」输入框。</summary>
+    private static AdapterDecision RealDeclarationsStep(AdapterState state, Observation observation, ElementSnapshot control, string nextStep)
+    {
+        if (BoolData(state, "original_declaration"))
+        {
+            if (SafeNodes(observation, "xhs.original_agree_checkbox", true).FirstOrDefault() is { } agreeBox)
+            {
+                if (Number(state, "original_agree_attempts") >= 8) return Human(state, "原创声明协议勾选后确认按钮未就绪");
+                state.Data["original_agree_attempts"] = Number(state, "original_agree_attempts") + 1;
+                return Act(state, "declarations", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.original_agree_checkbox", agreeBox), Committing = false });
+            }
+
+            var switches = SafeNodes(observation, "xhs.original_switch", true).ToArray();
+            if (switches.Length != 1) return Human(state, "原创声明开关不可用或不唯一");
+            var isOn = ReadSwitchOn(switches[0]);
+            if (isOn is null) return Human(state, "原创声明开关状态无法确认");
+            if (!isOn.Value)
+            {
+                if (Number(state, "original_switch_attempts") >= 6) return Human(state, "原创声明勾选后状态未生效");
+                state.Data["original_switch_attempts"] = Number(state, "original_switch_attempts") + 1;
+                return Act(state, "declarations", new BrowserAction { Kind = ActionType.Click, Target = "xhs.original_switch", Committing = false });
+            }
+        }
+
+        if (BoolData(state, "ai_declaration") && !(control.Text ?? "").Contains("AI", StringComparison.OrdinalIgnoreCase))
+        {
+            var visibleOptions = SafeNodes(observation, "xhs.ai_declaration_option", true)
+                .Where(node => (node.Text ?? "").Contains("AI", StringComparison.OrdinalIgnoreCase) || (node.Text ?? "").Contains("人工智能", StringComparison.Ordinal)).ToArray();
+            if (visibleOptions.Length > 1) return Human(state, "AI 生成内容声明选项不唯一");
+            if (visibleOptions.Length == 1)
+            {
+                if (Number(state, "ai_option_attempts") >= 5) return Human(state, "AI 生成内容声明勾选后未生效");
+                state.Data["ai_option_attempts"] = Number(state, "ai_option_attempts") + 1;
+                return Act(state, "declarations", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.ai_declaration_option", visibleOptions[0]), Committing = false });
+            }
+            return OpenDeclarationDropdown(state, observation, "AI 生成内容声明下拉未能打开");
+        }
+
+        var repost = Text(state, "repost_source");
+        if (repost.Length > 0)
+        {
+            var input = Unique(observation, "xhs.repost_input", true);
+            if (input is not null)
+            {
+                if (!string.Equals(input.Value, repost, StringComparison.Ordinal))
+                {
+                    if (Number(state, "repost_paste_attempts") >= 5) return Human(state, "转载来源写入后回读不符");
+                    state.Data["repost_paste_attempts"] = Number(state, "repost_paste_attempts") + 1;
+                    return Act(state, "declarations", new BrowserAction { Kind = ActionType.PasteText, Target = "xhs.repost_input", Text = repost, Committing = false });
+                }
+                var modalConfirm = Unique(observation, "xhs.declaration_confirm", true);
+                if (modalConfirm is null) return WaitOr(state, "declarations", 300, 10);
+                state.Data["repost_confirmed_value"] = repost;
+                return Act(state, "declarations", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.declaration_confirm", modalConfirm), Committing = false });
+            }
+
+            if (!string.Equals(Text(state, "repost_confirmed_value"), repost, StringComparison.Ordinal))
+            {
+                var visibleOptions = SafeNodes(observation, "xhs.ai_declaration_option", true).ToArray();
+                var repostLeaf = visibleOptions.Where(o => (o.Text ?? "").Contains("来源转载", StringComparison.Ordinal)).ToArray();
+                if (repostLeaf.Length == 1)
+                {
+                    if (Number(state, "repost_menu_attempts") >= 8) return Human(state, "来源转载子菜单点击未生效");
+                    state.Data["repost_menu_attempts"] = Number(state, "repost_menu_attempts") + 1;
+                    return Act(state, "declarations", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.ai_declaration_option", repostLeaf[0]), Committing = false });
+                }
+                var sourceMenu = visibleOptions.Where(o => (o.Text ?? "").Contains("内容来源声明", StringComparison.Ordinal)).ToArray();
+                if (sourceMenu.Length == 1)
+                {
+                    if (Number(state, "repost_menu_attempts") >= 8) return Human(state, "内容来源声明菜单点击未生效");
+                    state.Data["repost_menu_attempts"] = Number(state, "repost_menu_attempts") + 1;
+                    return Act(state, "declarations", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.ai_declaration_option", sourceMenu[0]), Committing = false });
+                }
+                return OpenDeclarationDropdown(state, observation, "转载来源选择下拉未能打开");
+            }
+        }
+
+        return Act(state, nextStep, Wait(0));
+    }
+
+    private static AdapterDecision OpenDeclarationDropdown(AdapterState state, Observation observation, string failureMessage)
+    {
+        if (Number(state, "decl_dropdown_attempts") >= 8) return Human(state, failureMessage);
+        state.Data["decl_dropdown_attempts"] = Number(state, "decl_dropdown_attempts") + 1;
+        var trigger = SafeNodes(observation, "xhs.declaration_add_trigger", false).FirstOrDefault();
+        if (trigger is null) return Human(state, "未找到内容类型声明入口");
+        if (!trigger.Visible)
+            return Act(state, "declarations", new BrowserAction { Kind = ActionType.Scroll, DeltaY = 250 });
+        return Act(state, "declarations", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.declaration_add_trigger", trigger), Committing = false });
+    }
+
     private static AdapterDecision? EnsureVisibilityAndDeclarationsMatch(AdapterState state, Observation observation)
     {
+        var realControl = observation.Elements.FirstOrDefault(e => e.Key == "xhs.declaration_control" && e.Safe);
         if (HasVisibility(state))
         {
             var expected = Text(state, "visibility");
@@ -1442,21 +1567,46 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         }
         if (BoolData(state, "ai_declaration"))
         {
-            var selectedCount = SafeNodes(observation, "xhs.ai_declaration_option", false)
-                .Count(node => ((node.Text ?? "").Contains("AI", StringComparison.OrdinalIgnoreCase) || (node.Text ?? "").Contains("人工智能", StringComparison.Ordinal)) && IsOptionSelected(node));
-            if (selectedCount != 1) return Human(state, "提交前 AI 生成内容声明未生效");
+            if (realControl is not null)
+            {
+                if (!(realControl.Text ?? "").Contains("AI", StringComparison.OrdinalIgnoreCase))
+                    return Human(state, "提交前 AI 生成内容声明未生效");
+            }
+            else
+            {
+                var selectedCount = SafeNodes(observation, "xhs.ai_declaration_option", false)
+                    .Count(node => ((node.Text ?? "").Contains("AI", StringComparison.OrdinalIgnoreCase) || (node.Text ?? "").Contains("人工智能", StringComparison.Ordinal)) && IsOptionSelected(node));
+                if (selectedCount != 1) return Human(state, "提交前 AI 生成内容声明未生效");
+            }
         }
         var repost = Text(state, "repost_source");
-        if (repost.Length > 0 && Unique(observation, "xhs.repost_input", false)?.Value != repost)
-            return Human(state, "提交前转载来源与目标不符");
+        if (repost.Length > 0)
+        {
+            var repostMatched = realControl is not null
+                ? (string.Equals(Text(state, "repost_confirmed_value"), repost, StringComparison.Ordinal) &&
+                   !observation.Elements.Any(e => e.Key == "xhs.repost_input" && e.Safe && e.Visible)) ||
+                  string.Equals(Unique(observation, "xhs.repost_input", false)?.Value, repost, StringComparison.Ordinal)
+                : string.Equals(Unique(observation, "xhs.repost_input", false)?.Value, repost, StringComparison.Ordinal);
+            if (!repostMatched) return Human(state, "提交前转载来源与目标不符");
+        }
         return null;
     }
 
-    private static bool IsOptionSelected(ElementSnapshot node)
+    private static bool IsOptionSelected(ElementSnapshot node, bool allowActiveToken = false)
     {
         if (node.Attributes.GetValueOrDefault("aria-checked") == "true") return true;
-        var cls = node.Attributes.GetValueOrDefault("class") ?? "";
-        return cls.Contains("selected", StringComparison.OrdinalIgnoreCase) || cls.Contains("checked", StringComparison.OrdinalIgnoreCase);
+        if (node.Attributes.GetValueOrDefault("data-checked") == "true") return true;
+        // 必须按空格分词匹配 token：真实开关关态类名为 unchecked，子串 Contains("checked") 会把关态误判为开。
+        return HasClassToken(node, "checked", "selected", "is-checked", "is-selected", "--color-primary") ||
+            (allowActiveToken && HasClassToken(node, "active", "is-active"));
+    }
+
+    private static bool HasClassToken(ElementSnapshot node, params string[] tokens)
+    {
+        var cls = node.Attributes.GetValueOrDefault("class");
+        if (string.IsNullOrWhiteSpace(cls)) return false;
+        var parts = cls.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return tokens.Any(t => parts.Contains(t, StringComparer.OrdinalIgnoreCase));
     }
 
     private static bool MatchesVisibilityLabel(string? text, string visibility)
@@ -1541,7 +1691,16 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     private static AdapterDecision SaveDraftReview(AdapterState state, Observation observation)
     {
         var save = Unique(observation, "xhs.save_draft", true);
-        if (save is null || save.Role != "button" || save.Text?.Trim() is not ("暂存离开" or "保存草稿" or "保存为草稿"))
+        if (save is null) return Human(state, "未找到唯一且身份明确的保存草稿按钮，已停止");
+        if (save.Attributes.ContainsKey("save-text") || save.Role != "button")
+        {
+            // 真实页面按钮位于 closed shadow 内：宿主 xhs-publish-btn 的 save-text 属性标识暂存文案，坐标点击由执行器投影到左侧白按钮。
+            var hostSaveText = (save.Attributes.GetValueOrDefault("save-text") ?? "").Trim();
+            if (hostSaveText is not ("暂存离开" or "保存草稿" or "保存为草稿"))
+                return Human(state, "未找到唯一且身份明确的保存草稿按钮，已停止");
+            return Act(state, "save_draft_confirm", new BrowserAction { Kind = ActionType.Click, Target = "xhs.save_draft", Committing = false });
+        }
+        if (save.Text?.Trim() is not ("暂存离开" or "保存草稿" or "保存为草稿"))
             return Human(state, "未找到唯一且身份明确的保存草稿按钮，已停止");
         // 非最终发布提交：Committing=false，绝不写入最终提交防重标记。
         return Act(state, "save_draft_confirm", new BrowserAction { Kind = ActionType.Click, Target = "xhs.save_draft", Committing = false });
@@ -1551,7 +1710,8 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
     {
         var toast = Unique(observation, "xhs.draft_saved", true);
         var toastText = toast?.Text?.Trim() ?? "";
-        if (toastText.Contains("草稿", StringComparison.Ordinal) && (toastText.Contains("成功", StringComparison.Ordinal) || toastText.Contains("已保存", StringComparison.Ordinal)))
+        if ((toastText.Contains("草稿", StringComparison.Ordinal) && (toastText.Contains("成功", StringComparison.Ordinal) || toastText.Contains("已保存", StringComparison.Ordinal))) ||
+            toastText.Contains("保存成功", StringComparison.Ordinal))
         {
             return AdapterDecision.Succeeded(state, "已保存到小红书平台草稿箱（未发布）");
         }
@@ -1594,7 +1754,17 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         if (matching.Length > 1) return Human(state, "草稿箱中匹配草稿不唯一，无法确定恢复目标");
         if (matching.Length == 0) return WaitOr(state, "restore_open", 400, 15);
         var item = matching[0];
-        return Act(state, "restore_verify", new BrowserAction { Kind = ActionType.Click, Target = IndexedTarget(observation, "xhs.draft_box_item", item), Committing = false });
+        // 线上草稿项整行无 click 回调，恢复入口是项内文本为「编辑」的按钮（同项还有「删除」，必须精确区分）。
+        var rowRect = item.Bounds;
+        var editButtons = SafeNodes(observation, "xhs.draft_box_edit", true)
+            .Where(b => (b.Text ?? "").Trim() == "编辑" &&
+                        b.Bounds.X >= rowRect.X - 2 && b.Bounds.X + b.Bounds.Width <= rowRect.X + rowRect.Width + 2 &&
+                        b.Bounds.Y >= rowRect.Y - 2 && b.Bounds.Y + b.Bounds.Height <= rowRect.Y + rowRect.Height + 2)
+            .ToList();
+        var restoreTarget = editButtons.Count == 1
+            ? IndexedTarget(observation, "xhs.draft_box_edit", editButtons[0])
+            : IndexedTarget(observation, "xhs.draft_box_item", item);
+        return Act(state, "restore_verify", new BrowserAction { Kind = ActionType.Click, Target = restoreTarget, Committing = false });
     }
 
     private static AdapterDecision RestoreVerifyStep(AdapterState state, Observation observation)
@@ -1700,8 +1870,9 @@ public sealed partial class XiaohongshuAdapter : IPlatformAdapter, IPlatformTarg
         var aria = (node.Attributes.GetValueOrDefault("aria-checked") ?? node.Attributes.GetValueOrDefault("data-checked"))?.Trim().ToLowerInvariant();
         if (aria == "true") return true;
         if (aria == "false") return false;
+        if (HasClassToken(node, "unchecked")) return false;
+        if (HasClassToken(node, "checked")) return true;
         var cls = node.Attributes.GetValueOrDefault("class") ?? "";
-        if (cls.Contains("checked", StringComparison.OrdinalIgnoreCase)) return true;
         return cls.Contains("switch", StringComparison.OrdinalIgnoreCase) ? false : null;
     }
 

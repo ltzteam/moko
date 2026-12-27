@@ -14,7 +14,7 @@ public sealed record CommentActionResult(bool Ok, string Code, string Message);
 /// <summary>评论回复的强确认执行门：单次 token 快照绑定，输入回读一致才提交，且单次执行提交按钮至多点击一次。</summary>
 public sealed class NoteCommentManager
 {
-    private const string EntryUrl = "https://creator.xiaohongshu.com/comment-manage";
+    private const string EntryUrlBase = "https://creator.xiaohongshu.com/new/comment-manager";
     private readonly IReadOnlyList<SelectorQuery> _selectors;
     private readonly Func<DateTimeOffset> _clock;
     private readonly object _sync = new();
@@ -88,7 +88,8 @@ public sealed class NoteCommentManager
 
         try
         {
-            await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Navigate, Url = EntryUrl }, new Observation(), cancellationToken).ConfigureAwait(false);
+            var replyEntryUrl = $"{EntryUrlBase}?noteId={Uri.EscapeDataString(snapshot.NoteId)}&commentType=ordinary";
+            await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Navigate, Url = replyEntryUrl }, new Observation(), cancellationToken).ConfigureAwait(false);
             ulong? pinnedTabId = null;
             var submitClicked = false;
             var triggerClicked = false;
