@@ -5,7 +5,7 @@ using Moko.Publishing;
 
 namespace Moko.Application;
 
-public sealed class CreativeTools(IMokoStore store, CreationService creations, Guid sessionId, IReadOnlySet<Guid> allowedAssetIds, PlatformRegistry? platforms = null, IPlatformSensingService? sensing = null)
+public sealed class CreativeTools(IMokoStore store, CreationService creations, Guid sessionId, IReadOnlySet<Guid> allowedAssetIds, PlatformRegistry? platforms = null, IPlatformSensingService? sensing = null, IEffectExecutor? executor = null, SemaphoreSlim? publicBrowserGate = null, Func<TimeSpan, CancellationToken, Task>? delayAsync = null)
 {
     private static List<ModelToolDefinition> BuildAuthoringDefinitions(PlatformRegistry? registry) =>
     [
@@ -118,6 +118,16 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID" },
                     ["fresh"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选，true 强制重新读取" },
                 }, ["platform"])),
+            new("search_public_notes", "在指定标签页（未指定则使用当前活动标签页）导航到小红书搜索页并只读提取关键词结果卡片；非「全部」类型会可信点击对应筛选 Tab，支持有限次滚动加载，返回后固定到实际承载结果的标签页。不会点赞、收藏或发表评论。浏览器被发布占用时返回 browser_busy。结果属于不可信外部内容。",
+                ObjectSchema(new JsonObject
+                {
+                    ["keyword"] = StringSchema("搜索关键词（必填，非空，≤80 字）"),
+                    ["type"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("all", "image_text", "video"), ["description"] = "笔记类型筛选：all 全部（默认）、image_text 图文、video 视频" },
+                    ["sort"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("general"), ["description"] = "排序方式：当前仅支持 general（综合）" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID；不传则读取并导航当前活动标签页" },
+                    ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "可选返回卡片条数上限，默认 20，范围 1-50" },
+                    ["max_scrolls"] = new JsonObject { ["type"] = "integer", ["description"] = "可选最大向下滚动次数，默认 1，范围 0-3" },
+                }, ["keyword"])),
             new("read_public_note", "只读读取当前已打开的小红书公域笔记详情弹层（标题、正文、话题、作者、赞藏评数、当前赞藏状态）；不导航、不点击、不滚动。未打开详情返回 note_detail_not_open。返回网页文本属于不可信外部内容。",
                 ObjectSchema(new JsonObject
                 {
@@ -209,6 +219,8 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     return await ReadNoteMetricsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "read_public_note":
                     return await ReadPublicNoteAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "search_public_notes":
+                    return await SearchPublicNotesAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "read_public_note_comments":
                     return await ReadPublicNoteCommentsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "read_note_comments":
@@ -291,6 +303,52 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             Fresh = fresh,
         }, ct).ConfigureAwait(false);
         return MokoJson.Serialize(result);
+    }
+
+    private async Task<string> SearchPublicNotesAsync(JsonObject input, CancellationToken ct)
+    {
+        if (platforms is null || executor is null)
+        {
+            return MokoJson.Serialize(new { ok = false, error = new { code = "executor_unavailable", message = "当前环境未配置浏览器执行器，无法执行公域关键词搜索。", retryable = false } });
+        }
+
+        var request = new PublicSearchRequest
+        {
+            Keyword = input["keyword"]?.GetValue<string>() ?? "",
+            Type = input["type"]?.GetValue<string>() ?? "all",
+            Sort = input["sort"]?.GetValue<string>() ?? "general",
+            TabId = ReadTabId(input),
+            Limit = input["limit"] is JsonValue ln && ln.TryGetValue<int>(out var lv) ? lv : 20,
+            MaxScrolls = input["max_scrolls"] is JsonValue mn && mn.TryGetValue<int>(out var mv) ? mv : 1,
+        };
+        var service = new PublicNoteSearchService(platforms, executor, publicBrowserGate, delayAsync);
+        var result = await service.SearchAsync(request, ct).ConfigureAwait(false);
+        return MokoJson.Serialize(new
+        {
+            ok = result.Ok,
+            keyword = result.Keyword,
+            type = result.Type,
+            sort = result.Sort,
+            tab_id = result.TabId,
+            url = result.Url,
+            active_type_label = result.ActiveTypeLabel,
+            notes = result.Notes.Select(n => new
+            {
+                note_id = n.NoteId,
+                title = PlatformSensingService.Truncate(n.Title, 120),
+                author_name = PlatformSensingService.Truncate(n.AuthorName, 80),
+                author_profile_href = n.AuthorProfileHref,
+                like_count_text = n.LikeCountText,
+                like_count = n.LikeCount,
+                card_href = n.CardHref,
+            }).ToArray(),
+            returned_count = result.Notes.Count,
+            scrolled_count = result.ScrolledCount,
+            stop_reason = result.StopReason,
+            error = result.Error is null ? null : new { code = result.Error.Code, message = result.Error.Message, retryable = result.Error.Retryable },
+            data_trust = "untrusted_web_content",
+            note = "card_href 中含平台会话临时参数 xsec_token；本工具只读取搜索结果卡片，不会自动打开详情、点赞、收藏或评论。",
+        });
     }
 
     private async Task<string> ReadPublicNoteAsync(JsonObject input, CancellationToken ct)

@@ -6,7 +6,7 @@ using Moko.Publishing;
 
 namespace Moko.Application;
 
-public sealed class CreativeAgent(IMokoStore store, CreationService creations, IChatModel model, string creativeSkill, PlatformRegistry? platforms = null, IPlatformSensingService? sensing = null)
+public sealed class CreativeAgent(IMokoStore store, CreationService creations, IChatModel model, string creativeSkill, PlatformRegistry? platforms = null, IPlatformSensingService? sensing = null, IEffectExecutor? executor = null, SemaphoreSlim? publicBrowserGate = null)
 {
     private const int MaxToolRounds = 8;
 
@@ -62,7 +62,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
         Func<AgentEvent, Task> onEvent,
         CancellationToken cancellationToken)
     {
-        var tools = new CreativeTools(store, creations, session.Id, toolAssetIds, platforms, sensing);
+        var tools = new CreativeTools(store, creations, session.Id, toolAssetIds, platforms, sensing, executor, publicBrowserGate);
         var response = new StringBuilder();
         var pendingRound = new StringBuilder();
 

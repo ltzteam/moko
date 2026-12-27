@@ -64,7 +64,7 @@ public partial class App : Avalonia.Application
             var evidenceStore = new DiagnosticEvidenceStore();
             var primitiveCoordinator = new BrowserPrimitiveCoordinator(transport, executor, cdpSession);
             var sensingService = new PlatformSensingService(platforms, primitiveCoordinator, sharedBrowserGate, cdpSession, evidenceStore: evidenceStore);
-            var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load(), platforms, sensingService);
+            var agent = new CreativeAgent(store, creations, model, CreativeSkill.Load(), platforms, sensingService, executor, sharedBrowserGate);
             var runner = new SerialRunner(gate: sharedBrowserGate);
             var taskRunner = new PublishTaskRunner(store, runner, executor, platforms.Adapters);
             _publish = new PublishService(store, taskRunner, platforms);
