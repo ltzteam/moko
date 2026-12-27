@@ -228,10 +228,17 @@ public partial class ConversationView : UserControl
             _ = HandlePasteAsync();
             return;
         }
+        if (e.Key is Key.ImeProcessed || IsImeComposing()) return;
         if (e.Key == Key.Enter && (e.KeyModifiers & KeyModifiers.Shift) == 0)
         {
             e.Handled = true;
             if (_viewModel is { } workspace) workspace.SendCommand.Execute(null);
         }
+    }
+
+    private bool IsImeComposing()
+    {
+        var presenter = ComposerBox.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.TextPresenter>().FirstOrDefault();
+        return presenter is not null && presenter.GetValue(Avalonia.Controls.Presenters.TextPresenter.PreeditTextProperty) is string preedit && preedit.Length > 0;
     }
 }
