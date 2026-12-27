@@ -196,15 +196,18 @@ function hitTest(message) {
       const item = snapshot(element, 0, query);
       return item.visible && item.enabled && item.safe;
     });
-  if (indexed !== null) candidates = candidates.filter(({ index }) => index === indexed);
-  if (candidates.length !== 1) return false;
-  const { element, query } = candidates[0];
+  const exact = indexed === null ? candidates : candidates.filter(({ index }) => index === indexed);
+  // 同一查询里其他 selector 匹配数变化会挪动扁平 index；若该 key 恰好只有一个可用元素则兜底到唯一候选，
+  // 最终仍严格通过下方 bounds 与 elementFromPoint 包含关系校验，不会点错元素。
+  const chosen = exact.length === 1 ? exact : (candidates.length === 1 ? candidates : []);
+  if (chosen.length !== 1) return false;
+  const { element, query } = chosen[0];
   const item = snapshot(element, 0, query);
   const x = Number(message.point?.x);
   const y = Number(message.point?.y);
   if (!Number.isFinite(x) || !Number.isFinite(y) ||
-      x < item.bounds.x || x > item.bounds.x + item.bounds.width ||
-      y < item.bounds.y || y > item.bounds.y + item.bounds.height) return false;
+      x < item.bounds.x - 1 || x > item.bounds.x + item.bounds.width + 1 ||
+      y < item.bounds.y - 1 || y > item.bounds.y + item.bounds.height + 1) return false;
   const hit = deepElementFromPoint(x, y);
   return hit ? composedContains(element, hit) : false;
 }

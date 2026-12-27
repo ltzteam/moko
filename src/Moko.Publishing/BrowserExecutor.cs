@@ -255,20 +255,59 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
     {
         EnsureTargetTab(observation);
         var current = await EnsureComfortablyVisibleAsync(observation, target, cancellationToken).ConfigureAwait(false);
-        var (element, point) = RandomTargetElement(current, target);
+        var isCommentInput = target.Split('#')[0] == "xhs.pub_comment_input";
+        var (element, point) = PickClickTarget(current, target, preferCenter: isCommentInput);
         var center = BrowserGeometry.ElementCenterOnScreen(element, current.Window ?? throw new ExecutorException("页面观察缺少窗口信息"));
-        await VerifyHitAsync(current, target, point, cancellationToken).ConfigureAwait(false);
+
+        // 命中检查绝不绕过：首次未命中（弹层入场动画、布局抖动或周边浮层）时短暂等待后以可视中心点重验一次；仍失败则拒绝点击。
+        if (!await TryVerifyHitAsync(current, target, point, cancellationToken).ConfigureAwait(false))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(220), cancellationToken).ConfigureAwait(false);
+            current = await transport.ObserveAsync(current.Query, cancellationToken).ConfigureAwait(false);
+            (element, point) = PickClickTarget(current, target, preferCenter: true);
+            if (!await TryVerifyHitAsync(current, target, point, cancellationToken).ConfigureAwait(false))
+                throw new ExecutorException("目标命中检查失败", true);
+        }
         await Task.Run(() => input.MoveTo(point), CancellationToken.None).ConfigureAwait(false);
 
         var fresh = await transport.ObserveAsync(current.Query, cancellationToken).ConfigureAwait(false);
-        var (freshElement, freshCenter) = TargetElement(fresh, target);
+        var (freshElement, _) = TargetElement(fresh, target);
+        var freshCenter = BrowserGeometry.ElementCenterOnScreen(freshElement, fresh.Window ?? throw new ExecutorException("页面观察缺少窗口信息"));
         if (element.Text != freshElement.Text || element.Role != freshElement.Role ||
             Math.Abs(center.X - freshCenter.X) > 1 || Math.Abs(center.Y - freshCenter.Y) > 1)
         {
             throw new ExecutorException("鼠标移动后发布目标已变化", true);
         }
-        await VerifyHitAsync(fresh, target, point, cancellationToken).ConfigureAwait(false);
+        if (!await TryVerifyHitAsync(fresh, target, point, cancellationToken).ConfigureAwait(false))
+        {
+            // 移鼠标后触发 hover 浮层导致命中点变化：重新以目标可视中心点核验，通过后才点击
+            await Task.Delay(TimeSpan.FromMilliseconds(160), cancellationToken).ConfigureAwait(false);
+            fresh = await transport.ObserveAsync(current.Query, cancellationToken).ConfigureAwait(false);
+            var (freshRetry, retryPoint) = PickClickTarget(fresh, target, preferCenter: true);
+            if (!await TryVerifyHitAsync(fresh, target, retryPoint, cancellationToken).ConfigureAwait(false))
+                throw new ExecutorException("目标命中检查失败", true);
+        }
         await Task.Run(input.ClickCurrent, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private (ElementSnapshot Element, ScreenPoint Point) PickClickTarget(Observation obs, string target, bool preferCenter)
+    {
+        if (!preferCenter) return RandomTargetElement(obs, target);
+        var element = TargetElement(obs, target).Element;
+        return (element, BrowserGeometry.VisibleElementCenterOnScreen(element, obs.Window ?? throw new ExecutorException("页面观察缺少窗口信息")));
+    }
+
+    private async Task<bool> TryVerifyHitAsync(Observation obs, string target, ScreenPoint point, CancellationToken ct)
+    {
+        try
+        {
+            await VerifyHitAsync(obs, target, point, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (ExecutorException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     private async Task VerifyTextTargetAsync(string target, Observation observation, CancellationToken cancellationToken)
@@ -288,6 +327,9 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
         {
             var (element, point) = TargetElement(current, target);
             var window = current.Window ?? throw new ExecutorException("页面观察缺少窗口信息");
+            // 小红书详情页评论输入框吸底（中心常在视口 90% 高度处），已完整可见时绝不滚背景 feed 去追舒适区
+            if (target.Split('#')[0] == "xhs.pub_comment_input" &&
+                element.Bounds.Y >= 0 && element.Bounds.Y + element.Bounds.Height <= window.InnerHeight) return current;
             var center = element.Bounds.Y + element.Bounds.Height / 2;
             var visibleTop = Math.Max(0, element.Bounds.Y);
             var visibleBottom = Math.Min(window.InnerHeight, element.Bounds.Y + element.Bounds.Height);
