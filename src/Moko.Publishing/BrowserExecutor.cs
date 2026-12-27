@@ -245,6 +245,8 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
         {
             input.ActivateChrome();
             if (tabId is { } tid) input.ActivateChromeTab(tid);
+            // open -a / 标签切换为异步生效，给刚提到前台的标签留出首帧绘制时间，避免拿旧布局去验 elementFromPoint
+            Thread.Sleep(250);
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -259,14 +261,14 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
         var (element, point) = PickClickTarget(current, target, preferCenter: isCommentInput);
         var center = BrowserGeometry.ElementCenterOnScreen(element, current.Window ?? throw new ExecutorException("页面观察缺少窗口信息"));
 
-        // 命中检查绝不绕过：首次未命中（弹层入场动画、布局抖动或周边浮层）时短暂等待后以可视中心点重验一次；仍失败则拒绝点击。
-        if (!await TryVerifyHitAsync(current, target, point, cancellationToken).ConfigureAwait(false))
+        // 命中检查绝不绕过：hit=false 时短暂等待后以可视中心点重验；桥接异常原样透出，绝不伪装成命中未通过。
+        if (!await VerifyHitResultAsync(current, target, point, cancellationToken).ConfigureAwait(false))
         {
             await Task.Delay(TimeSpan.FromMilliseconds(220), cancellationToken).ConfigureAwait(false);
             current = await transport.ObserveAsync(current.Query, cancellationToken).ConfigureAwait(false);
             (element, point) = PickClickTarget(current, target, preferCenter: true);
-            if (!await TryVerifyHitAsync(current, target, point, cancellationToken).ConfigureAwait(false))
-                throw new ExecutorException("目标命中检查失败", true);
+            if (!await VerifyHitResultAsync(current, target, point, cancellationToken).ConfigureAwait(false))
+                throw new ExecutorException(BuildHitMissMessage(target, current, point), true);
         }
         await Task.Run(() => input.MoveTo(point), CancellationToken.None).ConfigureAwait(false);
 
@@ -278,16 +280,25 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
         {
             throw new ExecutorException("鼠标移动后发布目标已变化", true);
         }
-        if (!await TryVerifyHitAsync(fresh, target, point, cancellationToken).ConfigureAwait(false))
+        if (!await VerifyHitResultAsync(fresh, target, point, cancellationToken).ConfigureAwait(false))
         {
             // 移鼠标后触发 hover 浮层导致命中点变化：重新以目标可视中心点核验，通过后才点击
             await Task.Delay(TimeSpan.FromMilliseconds(160), cancellationToken).ConfigureAwait(false);
             fresh = await transport.ObserveAsync(current.Query, cancellationToken).ConfigureAwait(false);
-            var (freshRetry, retryPoint) = PickClickTarget(fresh, target, preferCenter: true);
-            if (!await TryVerifyHitAsync(fresh, target, retryPoint, cancellationToken).ConfigureAwait(false))
-                throw new ExecutorException("目标命中检查失败", true);
+            (freshElement, point) = PickClickTarget(fresh, target, preferCenter: true);
+            if (!await VerifyHitResultAsync(fresh, target, point, cancellationToken).ConfigureAwait(false))
+                throw new ExecutorException(BuildHitMissMessage(target, fresh, point), true);
         }
         await Task.Run(input.ClickCurrent, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private static string BuildHitMissMessage(string target, Observation obs, ScreenPoint point)
+    {
+        var baseKey = target.Split('#')[0];
+        var el = obs.Elements.FirstOrDefault(e => e.Key == baseKey);
+        var boundsText = el is null ? "not_found" : $"{el.Bounds.X:0.#},{el.Bounds.Y:0.#} {el.Bounds.Width:0.#}x{el.Bounds.Height:0.#}";
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"目标命中检查失败（target={target}，point=({point.X:0.#},{point.Y:0.#})，elementBounds={boundsText}，innerHeight={obs.Window?.InnerHeight ?? 0:0.#}）");
     }
 
     private (ElementSnapshot Element, ScreenPoint Point) PickClickTarget(Observation obs, string target, bool preferCenter)
@@ -297,17 +308,11 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
         return (element, BrowserGeometry.VisibleElementCenterOnScreen(element, obs.Window ?? throw new ExecutorException("页面观察缺少窗口信息")));
     }
 
-    private async Task<bool> TryVerifyHitAsync(Observation obs, string target, ScreenPoint point, CancellationToken ct)
+    private async Task<bool> VerifyHitResultAsync(Observation obs, string target, ScreenPoint point, CancellationToken ct)
     {
-        try
-        {
-            await VerifyHitAsync(obs, target, point, ct).ConfigureAwait(false);
-            return true;
-        }
-        catch (ExecutorException) when (!ct.IsCancellationRequested)
-        {
-            return false;
-        }
+        var window = obs.Window ?? throw new ExecutorException("页面观察缺少窗口信息");
+        var viewportPoint = BrowserGeometry.ScreenToViewport(point, window);
+        return await transport.VerifyTargetAsync(obs.Query, target, viewportPoint.X, viewportPoint.Y, ct).ConfigureAwait(false);
     }
 
     private async Task VerifyTextTargetAsync(string target, Observation observation, CancellationToken cancellationToken)
@@ -351,19 +356,6 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
             current = fresh;
         }
         return current;
-    }
-
-    private async Task VerifyHitAsync(Observation observation, string target, ScreenPoint point, CancellationToken cancellationToken)
-    {
-        var window = observation.Window ?? throw new ExecutorException("页面观察缺少窗口信息");
-        var viewportPoint = BrowserGeometry.ScreenToViewport(point, window);
-        var hit = await transport.VerifyTargetAsync(
-            observation.Query,
-            target,
-            viewportPoint.X,
-            viewportPoint.Y,
-            cancellationToken).ConfigureAwait(false);
-        if (!hit) throw new ExecutorException("目标命中检查失败", true);
     }
 
     private void EnsureTargetTab(Observation observation)

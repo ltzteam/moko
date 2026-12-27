@@ -63,6 +63,7 @@ public sealed class CommentInputHitTests
     {
         public Queue<bool>? HitResults { get; init; }
         public bool AlwaysMiss { get; init; }
+        public Exception? ThrowOnVerify { get; init; }
         public int VerifyCalls { get; private set; }
         public bool IsConnected => true;
         public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken)
@@ -73,6 +74,7 @@ public sealed class CommentInputHitTests
         public Task<bool> VerifyTargetAsync(ObservationQuery query, string target, double x, double y, CancellationToken cancellationToken)
         {
             VerifyCalls++;
+            if (ThrowOnVerify is not null) throw ThrowOnVerify;
             if (AlwaysMiss) return Task.FromResult(false);
             return Task.FromResult(HitResults is { Count: > 0 } ? HitResults.Dequeue() : true);
         }
@@ -96,5 +98,23 @@ public sealed class CommentInputHitTests
         public void RestoreClipboardAfterPaste() { }
         public void Scroll(int deltaY) => Calls.Add($"Scroll:{deltaY}");
         public void SelectFiles(IReadOnlyList<string> paths) { }
+    }
+
+    [Fact]
+    public async Task Bridge_exception_during_hit_check_is_propagated_not_masked_as_hit_miss()
+    {
+        var input = new RecordingInput();
+        var transport = new StubTransport(BottomDockedInput(), input)
+        {
+            ThrowOnVerify = new ExecutorException("目标检查失败：hit_test 消息通道超时", true),
+        };
+        var executor = new BrowserExecutor(transport, input);
+
+        var ex = await Assert.ThrowsAsync<ExecutorException>(() =>
+            executor.ExecuteAsync(new BrowserAction { Kind = ActionType.PasteText, Target = "xhs.pub_comment_input#1", Text = "不应输入" }, BottomDockedInput(), CancellationToken.None));
+
+        Assert.Contains("hit_test 消息通道超时", ex.Message);
+        Assert.DoesNotContain("ClickCurrent", input.Calls);
+        Assert.DoesNotContain(input.Calls, c => c.StartsWith("Paste:", StringComparison.Ordinal));
     }
 }

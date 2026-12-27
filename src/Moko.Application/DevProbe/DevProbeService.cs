@@ -43,9 +43,10 @@ public sealed class DevProbeService(
                 "tabs" => await TabsAsync(cancellationToken).ConfigureAwait(false),
                 "ax" => await AxAsync(parameters, cancellationToken).ConfigureAwait(false),
                 "probe" => await ProbeAsync(parameters, cancellationToken).ConfigureAwait(false),
+                "hit" => await HitAsync(parameters, cancellationToken).ConfigureAwait(false),
                 "health" => await HealthAsync(parameters, cancellationToken).ConfigureAwait(false),
                 "capture" => await CaptureAsync(parameters, cancellationToken).ConfigureAwait(false),
-                _ => throw new DevProbeException("unknown_command", $"未知的开发探针命令：{command}", "支持：doctor、tabs、ax、probe、health、capture。"),
+                _ => throw new DevProbeException("unknown_command", $"未知的开发探针命令：{command}", "支持：doctor、tabs、ax、probe、hit、health、capture。"),
             };
             return DevProbeProtocol.BuildResponse(requestId, true, result);
         }
@@ -346,6 +347,49 @@ public sealed class DevProbeService(
             if (text.Contains(filter, StringComparison.OrdinalIgnoreCase)) return true;
         }
         return false;
+    }
+
+    /// <summary>只读回读一次扩展 hit_test（elementFromPoint 包含判定）的真实结果与桥接异常，供研发定位命中问题。</summary>
+    private async Task<JsonObject> HitAsync(JsonObject parameters, CancellationToken ct)
+    {
+        EnsureConnected();
+        var target = parameters["target"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(target)) throw new DevProbeException("invalid_params", "hit 需要提供 target（如 key 或 key#flatIndex）。");
+        var xNode = parameters["x"]; var yNode = parameters["y"];
+        var x = xNode?.GetValue<double>() ?? double.NaN;
+        var y = yNode?.GetValue<double>() ?? double.NaN;
+
+        var queries = new List<SelectorQuery>();
+        if (parameters["selectors"] is JsonArray arr)
+        {
+            foreach (var item in arr)
+            {
+                if (item is not JsonObject obj) continue;
+                List<string>? attrs = null;
+                if (obj["attributes"] is JsonArray aarr)
+                    attrs = aarr.Select(a => a?.GetValue<string>() ?? "").Where(s => s.Length > 0).ToList();
+                queries.Add(new SelectorQuery
+                {
+                    Key = obj["key"]?.GetValue<string>() ?? "",
+                    Selector = obj["selector"]?.GetValue<string>() ?? "",
+                    Attributes = attrs ?? [],
+                    Exclude = obj["exclude"]?.GetValue<string>(),
+                    Read = ReadRule.Auto,
+                });
+            }
+        }
+
+        var tabId = ReadNullableULong(parameters, "tab_id");
+        var query = new ObservationQuery { TabId = tabId, Selectors = queries, StorageKeys = [] };
+        try
+        {
+            var hit = await _transport.VerifyTargetAsync(query, target, x, y, ct).ConfigureAwait(false);
+            return new JsonObject { ["hit"] = hit, ["target"] = target, ["x"] = x, ["y"] = y };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new JsonObject { ["hit"] = false, ["bridge_exception"] = ex.GetType().Name, ["bridge_message"] = ex.Message, ["target"] = target, ["x"] = x, ["y"] = y };
+        }
     }
 
     private async Task<JsonObject> ProbeAsync(JsonObject parameters, CancellationToken ct)

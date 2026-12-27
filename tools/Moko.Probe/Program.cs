@@ -55,6 +55,7 @@ internal static class Program
             case "tabs":
             case "ax":
             case "probe":
+            case "hit":
             case "health":
             case "capture":
                 break;
@@ -114,6 +115,30 @@ internal static class Program
             case "doctor":
             case "tabs":
                 return p;
+
+            case "hit":
+                {
+                    p["target"] = options.Get("target") ?? throw new DevProbeException("missing_target", "hit 需要 --target <key 或 key#index>。");
+                    if (double.TryParse(options.Get("x"), out var hx)) p["x"] = hx;
+                    if (double.TryParse(options.Get("y"), out var hy)) p["y"] = hy;
+                    SetULongIfPresent(p, "tab_id", options.Get("tab"));
+                    if (options.Get("file") is { } hitFile)
+                    {
+                        if (!File.Exists(hitFile)) throw new DevProbeException("file_not_found", $"selector 文件不存在：{hitFile}");
+                        p["selectors"] = JsonNode.Parse(File.ReadAllText(hitFile));
+                    }
+                    else if (options.CssList.Count > 0)
+                    {
+                        JsonArray sels = [];
+                        for (var i = 0; i < options.CssList.Count; i++)
+                        {
+                            var k = i < options.KeyList.Count && options.KeyList[i] is { Length: > 0 } kk ? options.KeyList[i]! : $"k{i}";
+                            sels.Add(new JsonObject { ["key"] = k, ["selector"] = options.CssList[i] });
+                        }
+                        p["selectors"] = sels;
+                    }
+                    return p;
+                }
 
             case "ax":
                 SetULongIfPresent(p, "tab_id", options.Get("tab"));
@@ -302,6 +327,9 @@ internal static class Program
         var obj = resultNode as JsonObject;
         switch (command)
         {
+            case "hit" when obj is not null:
+                Console.WriteLine(obj.ToJsonString());
+                break;
             case "doctor" when obj is not null:
                 Console.WriteLine($"{(obj["overall_ok"]?.GetValue<bool>() == true ? "[整体就绪]" : "[存在问题]")} CDP 会话开关={(obj["cdp_enabled"]?.GetValue<bool>() == true ? "开" : "关")}");
                 foreach (var item in (obj["checks"] as JsonArray ?? []).OfType<JsonObject>())
@@ -382,7 +410,9 @@ internal static class Program
               ax [--tab ID] [--filter 文本] [--limit N] [--all] [--max-nodes N] [--scope @eX]
                                                       AX 无障碍树快照（需会话 CDP 开关开启），输出嵌套展开的 @e ref 列表
               probe (--css <css> [--key <名>])... [--tab ID] [--platform ID]
-                    或 probe --file <selectors.json>  只读试算候选 CSS（命中/可见/可用/唯一/保护目标重叠），无需 CDP
+                    或 probe --file <selectors.json>   只读试算候选 CSS（命中/可见/可用/唯一/保护目标重叠），无需 CDP
+              hit --target <key#index> --x <px> --y <px> [--file <selectors.json>]
+                                                      只读回读 hit_test（elementFromPoint 包含判定）真实结果，不移动鼠标不写 DOM
               health [--platform ID] [--tab ID] [--fresh]
                                                       调用共享 L1 感知服务输出功能可用性与 selector 体检摘要
               capture --scenario <名称> [--platform ID] [--tab ID] [--out 路径] [--note 说明]
@@ -428,7 +458,7 @@ internal static class Program
         var valueFlags = new HashSet<string>(StringComparer.Ordinal)
         {
             "socket", "timeout", "tab", "filter", "limit", "max-nodes", "max-depth", "scope",
-            "file", "platform", "out", "note", "scenario",
+            "file", "platform", "out", "note", "scenario", "target", "x", "y",
         };
         var plainFlags = new HashSet<string>(StringComparer.Ordinal) { "json", "all", "fresh", "verbose" };
 
