@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text;
+using System.Text.Json;
 using Avalonia.Threading;
 using Avalonia;
 using Avalonia.Controls;
@@ -374,6 +375,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         if (string.IsNullOrWhiteSpace(Composer) && _pendingEntries.Count == 0) return;
 
         var text = Composer;
+        var sentEntries = _pendingEntries.ToList();
         var request = new AgentRequest(CurrentSessionId, text,
             _pendingEntries.Where(item => item.Reference is not null).Select(item => item.Reference!).ToArray(),
             _pendingEntries.Where(item => item.Asset is not null).Select(item => item.Asset!.Id).ToArray());
@@ -382,7 +384,10 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             : text;
 
         // 乐观即时上屏：不等本地草稿保存或模型响应就展示用户气泡并清空输入框（参考 Paseo 提交流程）
-        var optimistic = new MessageItemViewModel(Guid.NewGuid(), displayText, true, "你", "", null);
+        var optimistic = new MessageItemViewModel(Guid.NewGuid(), displayText, true, "你", "", null)
+        {
+            AttachmentText = SummarizeSentAttachments(sentEntries),
+        };
         _optimisticUserItems.Add(optimistic);
         Messages.Add(optimistic);
         Composer = "";
@@ -396,10 +401,11 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         {
             RemoveOptimisticUserItem(optimistic);
             if (string.IsNullOrWhiteSpace(Composer)) Composer = text;
+            RestorePendingEntries(sentEntries);
             return;
         }
 
-        await RunTurnSerializedAsync(ct => _agent.SendAsync(request, OnAgentEventAsync, ct), restoreComposerOnError: text, clearComposerEntries: false, optimisticUser: optimistic);
+        await RunTurnSerializedAsync(ct => _agent.SendAsync(request, OnAgentEventAsync, ct), restoreComposerOnError: text, clearComposerEntries: false, optimisticUser: optimistic, restoreEntries: sentEntries);
     }
 
     private Task RunAgentTurnAsync(AgentRequest request, string? restoreComposerOnError = null, bool clearComposerEntries = true) =>
@@ -415,7 +421,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         foreach (var queued in _queuedTurnCts) queued.Cancel();
     }
 
-    private async Task RunTurnSerializedAsync(Func<CancellationToken, Task> turnBody, string? restoreComposerOnError, bool clearComposerEntries, MessageItemViewModel? optimisticUser = null)
+    private async Task RunTurnSerializedAsync(Func<CancellationToken, Task> turnBody, string? restoreComposerOnError, bool clearComposerEntries, MessageItemViewModel? optimisticUser = null, IReadOnlyList<PendingChatEntry>? restoreEntries = null)
     {
         var turnCts = new CancellationTokenSource();
         _queuedTurnCts.Add(turnCts);
@@ -447,6 +453,12 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
                 }
                 catch (Exception error)
                 {
+                    // 若本轮尚未把用户消息写入 store，失败回滚：移除未落库乐观气泡并还原输入与附件 chip
+                    if (optimisticUser is not null && _optimisticUserItems.Contains(optimisticUser))
+                    {
+                        RemoveOptimisticUserItem(optimisticUser);
+                        RestorePendingEntries(restoreEntries);
+                    }
                     if (restoreComposerOnError is not null && string.IsNullOrWhiteSpace(Composer)) Composer = restoreComposerOnError;
                     SetStatus(error.Message, "error");
                 }
@@ -674,7 +686,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [RelayCommand]
     private async Task AddChatImagesAsync()
     {
-        var paths = await _interactions.PickImagesAsync();
+        var paths = await _interactions.PickChatMediaAsync();
         await AttachImageFilesAsync(paths);
     }
 
@@ -771,6 +783,15 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             try
             {
                 if (new FileInfo(path).Length > maxBytes) { errors.Add($"{Path.GetFileName(path)}：单个视频不能超过 {maxBytes / (1024 * 1024)} MiB"); continue; }
+                if (cap.MaxVideoDurationSeconds > 0 || cap.MinVideoDurationSeconds > 0)
+                {
+                    if (Moko.Publishing.Xiaohongshu.Mp4DurationReader.TryReadSeconds(path) is { } seconds &&
+                        (seconds < cap.MinVideoDurationSeconds || seconds > cap.MaxVideoDurationSeconds))
+                    {
+                        errors.Add($"{Path.GetFileName(path)}：视频时长需在 {cap.MinVideoDurationSeconds:0}-{cap.MaxVideoDurationSeconds:0} 秒之间");
+                        continue;
+                    }
+                }
             }
             catch (Exception ex) { errors.Add($"{Path.GetFileName(path)}：{ex.Message}"); continue; }
             validPaths.Add(path);
@@ -1738,6 +1759,45 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         _lastStreamUserBubble = null;
     }
 
+    private static string SummarizeSentAttachments(IReadOnlyList<PendingChatEntry> entries)
+    {
+        var names = entries.Select(e => e.DisplayName ?? e.Asset?.OriginalName ?? e.Reference?.FileName)
+            .Where(n => !string.IsNullOrWhiteSpace(n)).Take(4).ToArray();
+        return names.Length == 0 ? "" : string.Join(" · ", names);
+    }
+
+    private void RestorePendingEntries(IReadOnlyList<PendingChatEntry>? entries)
+    {
+        if (entries is null || entries.Count == 0) return;
+        var missing = entries.Where(e => _pendingEntries.All(x => x.Key != e.Key)).ToList();
+        if (missing.Count == 0) return;
+        _pendingEntries.InsertRange(0, missing);
+        RebuildPendingChips();
+    }
+
+    private string ExtractStoredAttachmentSummary(string? contentJson)
+    {
+        if (string.IsNullOrWhiteSpace(contentJson)) return "";
+        try
+        {
+            using var doc = JsonDocument.Parse(contentJson);
+            var names = new List<string>();
+            if (doc.RootElement.TryGetProperty("references", out var refs) && refs.ValueKind == JsonValueKind.Array)
+                foreach (var r in refs.EnumerateArray())
+                    if (r.GetString() is { Length: > 0 } rf) names.Add(rf);
+
+            if (doc.RootElement.TryGetProperty("asset_ids", out var ids) && ids.ValueKind == JsonValueKind.Array)
+            {
+                var guids = ids.EnumerateArray().Select(x => x.GetString()).Select(s => Guid.TryParse(s, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).ToArray();
+                if (guids.Length > 0)
+                    names.AddRange(_store.GetAssets(guids).Select(a => a.OriginalName));
+            }
+            return names.Count == 0 ? "" : string.Join(" · ", names.Take(4));
+        }
+        catch (JsonException) { return ""; }
+        catch (InvalidOperationException) { return ""; }
+    }
+
     private void RemoveOptimisticUserItem(MessageItemViewModel optimistic)
     {
         _optimisticUserItems.Remove(optimistic);
@@ -1754,7 +1814,10 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         {
             _optimisticUserItems.Remove(optimistic);
             var index = Messages.IndexOf(optimistic);
-            var official = new MessageItemViewModel(messageId, string.IsNullOrEmpty(text) ? optimistic.Content : text, true, "你", "", null);
+            var official = new MessageItemViewModel(messageId, string.IsNullOrEmpty(text) ? optimistic.Content : text, true, "你", "", null)
+            {
+                AttachmentText = optimistic.AttachmentText,
+            };
             Messages[index] = official;
             _lastStreamUserBubble = official;
             return;
@@ -1803,6 +1866,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
                 {
                     current.Content = next.Content;
                     current.Status = next.Status;
+                    current.AttachmentText = next.AttachmentText;
                 }
                 else
                 {
@@ -1897,7 +1961,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     {
         var status = message.Status switch { MessageStatus.Failed => "失败", MessageStatus.Stopped => "已停止", MessageStatus.Streaming => "生成中", _ => "" };
         var canRetry = message.Role == ChatRole.Assistant && message.Status is MessageStatus.Failed or MessageStatus.Stopped;
-        return new MessageItemViewModel(message.Id, message.Content, message.Role == ChatRole.User, message.Role == ChatRole.User ? "你" : "Moko", status, canRetry ? RetryMessageAsync : null);
+        var item = new MessageItemViewModel(message.Id, message.Content, message.Role == ChatRole.User, message.Role == ChatRole.User ? "你" : "Moko", status, canRetry ? RetryMessageAsync : null);
+        if (message.Role == ChatRole.User) item.AttachmentText = ExtractStoredAttachmentSummary(message.ContentJson);
+        return item;
     }
 
 

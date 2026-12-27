@@ -58,9 +58,17 @@ public sealed class PublicNoteOpenService(
                 first = await navigator.OpenDetailByNoteIdAsync(resolvedTab, noteId, ct).ConfigureAwait(false);
             }
         }
-        catch (Exception ex) when (ex is ExecutorException || ex is OperationCanceledException && !ct.IsCancellationRequested || ex.GetType().Name == "ModalStepException")
+        catch (PublicNoteModalNavigator.ModalStepException ex)
         {
-            return FromException(noteId, request.TabId, ex);
+            return Fail(noteId, request.TabId, ex.Code, ex.Message, ex.Retryable);
+        }
+        catch (ExecutorException ex)
+        {
+            return Fail(noteId, request.TabId, "observe_failed", Truncate(ex.Message), true);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Fail(noteId, request.TabId, "observation_timeout", "打开公域详情超时。", true);
         }
 
         if (first.Ok && first.Detail is not null)
@@ -70,9 +78,9 @@ public sealed class PublicNoteOpenService(
             return FromModalFail(noteId, first);
 
         // 当前列表找不到卡片：若近期搜索见过该 noteId，用受控搜索重新定位列表后再尝试一次卡片点击。
-        if (_searchMemory.TryGetKeyword(noteId, out var keyword))
+        if (_searchMemory.TryGetContext(noteId, out var keyword, out var rememberedTabId))
         {
-            var searchTab = first.TabId != 0 ? first.TabId : request.TabId;
+            var searchTab = request.TabId ?? rememberedTabId ?? (first.TabId != 0 ? first.TabId : null);
             var search = await new PublicNoteSearchService(registry, executor, browserGate, delayAsync, _searchMemory)
                 .SearchAsync(new PublicSearchRequest
                 {
@@ -91,9 +99,17 @@ public sealed class PublicNoteOpenService(
                 {
                     retry = await navigator.OpenDetailByNoteIdAsync(resolvedSearchTab, noteId, ct).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is ExecutorException || ex is OperationCanceledException && !ct.IsCancellationRequested || ex.GetType().Name == "ModalStepException")
+                catch (PublicNoteModalNavigator.ModalStepException ex)
                 {
-                    return FromException(noteId, searchTab, ex);
+                    return Fail(noteId, searchTab, ex.Code, ex.Message, ex.Retryable);
+                }
+                catch (ExecutorException ex)
+                {
+                    return Fail(noteId, searchTab, "observe_failed", Truncate(ex.Message), true);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    return Fail(noteId, searchTab, "observation_timeout", "打开公域详情超时。", true);
                 }
 
                 if (retry.Ok && retry.Detail is not null)
@@ -114,14 +130,7 @@ public sealed class PublicNoteOpenService(
             $"当前列表页未找到笔记 {noteId} 的可见卡片，且近期没有包含该笔记的搜索记录。请先调用 search_public_notes 用相关关键词检索到该笔记，或先在 Chrome 中打开包含该卡片的列表页。", false);
     }
 
-    private static PublicNoteOpenResult FromException(string noteId, ulong? tabId, Exception ex)
-    {
-        if (ex is PublicNoteModalNavigator.ModalStepException step)
-            return Fail(noteId, tabId, step.Code, step.Message, step.Retryable);
-        if (ex is OperationCanceledException)
-            return Fail(noteId, tabId, "observation_timeout", "打开公域详情超时。", true);
-        return Fail(noteId, tabId, "observe_failed", "浏览器观察或点击执行失败：" + (ex.Message.Length > 200 ? ex.Message[..200] : ex.Message), true);
-    }
+    private static string Truncate(string? m) => string.IsNullOrEmpty(m) ? "浏览器观察或点击执行失败" : m.Length <= 200 ? m : m[..200];
 
     private static PublicNoteOpenResult FromModalFail(string noteId, PublicModalOpenResult m) =>
         Fail(noteId, m.TabId != 0 ? m.TabId : null, string.IsNullOrWhiteSpace(m.Code) ? "open_failed" : m.Code, m.Message, m.Code == "browser_busy" || m.Code == "note_open_timeout" || m.Code == "modal_close_failed");

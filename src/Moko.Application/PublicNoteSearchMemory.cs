@@ -10,10 +10,11 @@ public sealed class PublicNoteSearchMemory
 {
     public static PublicNoteSearchMemory Shared { get; } = new();
     private const int MaxEntries = 1000;
-    private readonly ConcurrentDictionary<string, string> _keywordsByNoteId = new(StringComparer.Ordinal);
+    private sealed record Entry(string Keyword, ulong? TabId);
+    private readonly ConcurrentDictionary<string, Entry> _keywordsByNoteId = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<string> _insertionOrder = new();
 
-    public void Remember(string keyword, IEnumerable<string> noteIds)
+    public void Remember(string keyword, IEnumerable<string> noteIds, ulong? tabId = null)
     {
         var trimmed = (keyword ?? "").Trim();
         if (trimmed.Length == 0) return;
@@ -21,7 +22,8 @@ public sealed class PublicNoteSearchMemory
         {
             var id = (rawId ?? "").Trim().ToLowerInvariant();
             if (id.Length == 0) continue;
-            if (_keywordsByNoteId.TryAdd(id, trimmed))
+            var entry = new Entry(trimmed, tabId);
+            if (_keywordsByNoteId.TryAdd(id, entry))
             {
                 _insertionOrder.Enqueue(id);
                 while (_insertionOrder.Count > MaxEntries && _insertionOrder.TryDequeue(out var oldest))
@@ -29,14 +31,28 @@ public sealed class PublicNoteSearchMemory
             }
             else
             {
-                _keywordsByNoteId[id] = trimmed;
+                _keywordsByNoteId[id] = entry;
             }
         }
     }
 
     public bool TryGetKeyword(string noteId, out string keyword)
     {
+        var ok = TryGetContext(noteId, out keyword, out _);
+        return ok;
+    }
+
+    public bool TryGetContext(string noteId, out string keyword, out ulong? tabId)
+    {
         var id = (noteId ?? "").Trim().ToLowerInvariant();
-        return _keywordsByNoteId.TryGetValue(id, out keyword!);
+        if (_keywordsByNoteId.TryGetValue(id, out var entry))
+        {
+            keyword = entry.Keyword;
+            tabId = entry.TabId;
+            return true;
+        }
+        keyword = "";
+        tabId = null;
+        return false;
     }
 }

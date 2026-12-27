@@ -263,8 +263,8 @@ public sealed class XiaohongshuPublicSearchTests
     private static void AddSortElements(Observation obs, string activeSort, bool panelOpen)
     {
         obs.Elements.Add(El("xhs.pub_search_filter", 1330, 88, 60, 32, "筛选", cls: "filter"));
-        obs.Elements.Add(El("xhs.pub_search_sort_active", 196, 156, 40, 20, activeSort, cls: "tab active"));
-        obs.Elements.Add(El("xhs.pub_search_sort_tab", 196, 156, 40, 20, activeSort, cls: "tab active"));
+        // 相关搜索话题胶囊常带 active（如「综合」标签），绝不代表排序状态，专门放一个干扰项验证不会被误读
+        obs.Elements.Add(El("xhs.pub_search_type_tab", 300, 160, 40, 20, "综合话题", cls: "tab active"));
         if (!panelOpen) return;
         string[] opts = ["综合", "最新", "最热"];
         for (var i = 0; i < opts.Length; i++)
@@ -297,7 +297,7 @@ public sealed class XiaohongshuPublicSearchTests
                     var clicked = obs.Elements[idx];
                     Assert.Equal("xhs.pub_search_sort_option", clicked.Key);
                     simSort = clicked.Text!;
-                    panelOpen = false;
+                    panelOpen = false; // 点击后平台自动收起筛选面板
                 }
             }
             else if (action.Kind == ActionType.KeyPress) panelOpen = false;
@@ -326,8 +326,72 @@ public sealed class XiaohongshuPublicSearchTests
         Assert.True(root.GetProperty("ok").GetBoolean(), root.ToString());
         Assert.Equal("latest", root.GetProperty("sort").GetString());
         Assert.Equal("最新", root.GetProperty("active_sort_label").GetString());
-        Assert.Contains(exec.Actions, a => a.Kind == ActionType.Click && (a.Target ?? "").StartsWith("xhs.pub_search_filter#", StringComparison.Ordinal));
+        // 应至少两次打开筛选：一次选「最新」，一次展开核验激活选项确实是「最新」
+        Assert.True(exec.Actions.Count(a => a.Kind == ActionType.Click && (a.Target ?? "").StartsWith("xhs.pub_search_filter#", StringComparison.Ordinal)) >= 2);
         Assert.Contains(exec.Actions, a => a.Kind == ActionType.Click && (a.Target ?? "").StartsWith("xhs.pub_search_sort_option#", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Search_reused_page_with_general_does_not_trust_topic_tag_active_state()
+    {
+        var exec = new FakeEffectExecutor();
+        var panelOpen = false;
+        var simSort = "最新"; // 页面此前被用户切成了「最新」
+        exec.OnExecuteAsync = (action, obs) =>
+        {
+            if (action.Kind == ActionType.Click)
+            {
+                var t = action.Target ?? "";
+                if (t.StartsWith("xhs.pub_search_filter#", StringComparison.Ordinal)) panelOpen = true;
+                else if (t.StartsWith("xhs.pub_search_sort_option#", StringComparison.Ordinal))
+                {
+                    simSort = obs.Elements[int.Parse(t.Split('#')[1])].Text!;
+                    panelOpen = false;
+                }
+            }
+            else if (action.Kind == ActionType.KeyPress) panelOpen = false;
+            return Task.CompletedTask;
+        };
+        exec.OnObserve = q =>
+        {
+            var obs = BuildListObs("https://www.xiaohongshu.com/search_result?keyword=%E8%A3%85%E4%BF%AE&type=51", 9, "全部", 10);
+            AddSortElements(obs, simSort, panelOpen);
+            return obs;
+        };
+
+        var (tools, _, _) = CreateTools(exec);
+        var json = await tools.ExecuteAsync(new ModelToolCall("s-reuse", "search_public_notes", new JsonObject
+        {
+            ["keyword"] = "装修",
+            ["sort"] = "general",
+            ["tab_id"] = 9,
+            ["max_scrolls"] = 0,
+        }), CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        Assert.True(root.GetProperty("ok").GetBoolean(), root.ToString());
+        Assert.Equal("综合", root.GetProperty("active_sort_label").GetString());
+        Assert.Equal("综合", simSort); // 真实把排序切回了综合，而不是看到话题胶囊「综合」就跳过
+    }
+
+    [Fact]
+    public async Task Search_stops_immediately_on_initial_hard_block_without_navigating()
+    {
+        var exec = new FakeEffectExecutor();
+        exec.OnObserve = q =>
+        {
+            var obs = BuildListObs("https://www.xiaohongshu.com/explore", 31, "全部", 10);
+            obs.Elements.Add(new ElementSnapshot { Key = "xhs.pub_login_modal", Visible = true, Enabled = true, Safe = true });
+            return obs;
+        };
+        var (tools, _, _) = CreateTools(exec);
+        var json = await tools.ExecuteAsync(new ModelToolCall("s-block", "search_public_notes", new JsonObject { ["keyword"] = "装修" }), CancellationToken.None);
+        using var doc = JsonDocument.Parse(json);
+        Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
+        Assert.Equal("login_required", doc.RootElement.GetProperty("error").GetProperty("code").GetString());
+        Assert.DoesNotContain(exec.Actions, a => a.Kind == ActionType.Navigate);
+        Assert.Empty(exec.Actions);
     }
 
     [Fact]

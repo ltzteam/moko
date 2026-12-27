@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Moko.Application;
@@ -68,5 +69,43 @@ public sealed class ComposerLayoutTests
     {
         public Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken)
             => Task.FromResult(new PublishTaskResult(task.Id, task.PlatformId, PublishTaskStatus.Succeeded, AdapterState.Create("done"), "", [], []));
+    }
+
+    [AvaloniaFact]
+    public async Task Enter_sends_shift_enter_newlines_and_ime_processed_enter_does_not_send()
+    {
+        var (win, _, workspace, box) = CreateShown();
+        box.Focus();
+
+        // Shift+Enter 插入换行，不发送
+        workspace.Composer = "第一行";
+        win.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+        await Task.Delay(50);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains("\n", workspace.Composer);
+        Assert.False(workspace.Busy);
+
+        // IME 选字阶段 Key.ImeProcessed 的 Enter 不发送
+        workspace.Composer = "zhongwen";
+        box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Source = box, Key = Key.ImeProcessed, KeyModifiers = KeyModifiers.None });
+        await Task.Delay(50);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(workspace.Busy);
+        Assert.Equal("zhongwen", workspace.Composer);
+
+        // 正常 Enter 发送并清空输入框
+        box.Focus();
+        win.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        for (var i = 0; i < 100 && workspace.Busy; i++)
+        {
+            await Task.Delay(20);
+            Dispatcher.UIThread.RunJobs();
+        }
+        await Task.Delay(100);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("", workspace.Composer);
+        Assert.False(workspace.IsStatusError, workspace.StatusMessage);
+        Assert.Contains("zhongwen", (await System.Threading.Tasks.Task.FromResult(workspace.Messages.ToList()))[0].Content);
+        win.Close();
     }
 }
