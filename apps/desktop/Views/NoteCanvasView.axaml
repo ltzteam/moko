@@ -152,7 +152,10 @@
               <TextBlock Text="配图" Classes="h3" />
               <TextBlock Text="{Binding AssetCoverHint}" Classes="secondary" />
             </StackPanel>
-            <Button Grid.Column="1" Content="添加图片" Classes="small" Command="{Binding AddDraftImagesCommand}" IsVisible="{Binding IsEditorEditable}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                <Button Content="添加图片" Classes="small" Command="{Binding AddDraftImagesCommand}" IsVisible="{Binding IsEditorEditable}" />
+                <Button Content="添加视频" Classes="small" Command="{Binding AddDraftVideosCommand}" IsVisible="{Binding IsEditorEditable}" IsEnabled="{Binding CanAddVideo}" ToolTip.Tip="{Binding VideoEntryTooltip}" />
+            </StackPanel>
           </Grid>
           <Border Classes="paper" Padding="16" IsVisible="{Binding !HasAssets}">
             <TextBlock Text="{Binding AssetHintText}" Classes="secondary" TextWrapping="Wrap" />
@@ -164,7 +167,13 @@
                 <Border Classes="card" Width="168" Padding="9" Margin="0,0,10,10">
                   <StackPanel Spacing="7">
                     <Border Height="112" CornerRadius="8" ClipToBounds="True" Background="{DynamicResource MistBrush}">
-                      <Image Source="{Binding Image}" Stretch="UniformToFill" />
+                      <Panel>
+                        <Image Source="{Binding Image}" Stretch="UniformToFill" IsVisible="{Binding !IsVideo}" />
+                        <StackPanel IsVisible="{Binding IsVideo}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="4">
+                          <TextBlock Text="▶" FontSize="26" HorizontalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+                          <TextBlock Text="视频" FontSize="11" HorizontalAlignment="Center" Classes="caption" />
+                        </StackPanel>
+                      </Panel>
                     </Border>
                     <TextBlock Text="{Binding PositionText}" Classes="caption" Foreground="{DynamicResource AccentBrush}" />
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Classes="secondary" />
@@ -189,7 +198,7 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <Border Margin="0,0,0,8" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource PaperBrush}" Height="280" MaxWidth="480" HorizontalAlignment="Left">
-                  <Image Source="{Binding Image}" Stretch="Uniform" MaxHeight="280" />
+                  <Panel><Image Source="{Binding Image}" Stretch="Uniform" MaxHeight="280" IsVisible="{Binding !IsVideo}" /><TextBlock Text="▶ 视频预览（发布前请在本地确认视频内容）" IsVisible="{Binding IsVideo}" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource AccentBrush}" /></Panel>
                 </Border>
               </DataTemplate>
             </ItemsControl.ItemTemplate>

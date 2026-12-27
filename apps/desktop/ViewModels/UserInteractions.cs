@@ -8,6 +8,7 @@ public interface IUserInteractions
 {
     Task<bool> ConfirmAsync(string title, string message, string confirmLabel);
     Task<IReadOnlyList<string>> PickImagesAsync();
+    Task<IReadOnlyList<string>> PickVideosAsync() => PickImagesAsync();
     Task<IReadOnlyList<string>> PickDocumentsAsync();
 }
 
@@ -19,7 +20,9 @@ public sealed class AvaloniaUserInteractions(Window owner) : IUserInteractions
         return await dialog.ShowDialog<bool>(owner);
     }
 
-    public async Task<IReadOnlyList<string>> PickImagesAsync() => await PickAsync("选择图片或视频", [new FilePickerFileType("图片 / 视频") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp", "*.mp4", "*.mov"] }]);
+    public async Task<IReadOnlyList<string>> PickImagesAsync() => await PickAsync("选择图片", [new FilePickerFileType("图片") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp"] }]);
+
+    public async Task<IReadOnlyList<string>> PickVideosAsync() => await PickAsync("选择视频", [new FilePickerFileType("视频") { Patterns = ["*.mp4", "*.mov"] }]);
 
     public async Task<IReadOnlyList<string>> PickDocumentsAsync() => await PickAsync("选择参考文档", [new FilePickerFileType("Markdown / 文本") { Patterns = ["*.md", "*.txt"] }]);
 

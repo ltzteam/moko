@@ -92,8 +92,8 @@
                   <Border Width="26" Height="26" CornerRadius="5" Background="{DynamicResource MistBrush}" ClipToBounds="True" IsVisible="{Binding IsImage}">
                     <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
                   </Border>
-                  <Border Width="26" Height="26" CornerRadius="5" Background="{DynamicResource SelectedBrush}" IsVisible="{Binding IsDocument}">
-                    <TextBlock Text="文" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  <Border Width="26" Height="26" CornerRadius="5" Background="{DynamicResource SelectedBrush}" IsVisible="{Binding !IsImage}">
+                    <TextBlock Text="{Binding BadgeText}" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </Border>
                   <TextBlock Text="{Binding Name}" FontSize="12" MaxWidth="160" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                   <Button Classes="chip-remove" Width="20" Height="20" MinHeight="20" Padding="0" Command="{Binding RemoveCommand}" ToolTip.Tip="移除附件"><controls:IconView IconName="close" Width="11" Height="11" /></Button>
@@ -102,13 +102,13 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <TextBox x:Name="ComposerBox" Classes="composer-input" Text="{Binding Composer}" Watermark="输入想法或拖入图片…（Enter 发送 · ⌘L 聚焦）"
+        <TextBox x:Name="ComposerBox" Classes="composer-input" Text="{Binding Composer}" Watermark="输入想法或拖入图片/视频…（Enter 发送 · ⌘L 聚焦）"
                  AcceptsReturn="True" MinHeight="32" MaxHeight="170" TextWrapping="Wrap"
                  ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  BorderThickness="0" Padding="0" Background="Transparent" />
         <Grid ColumnDefinitions="*,Auto">
           <WrapPanel>
-            <Button Content="图片" Classes="small" Command="{Binding AddChatImagesCommand}" Margin="0,0,6,4" ToolTip.Tip="作为本条消息的参考图片发给 AI" />
+            <Button Content="图片/视频" Classes="small" Command="{Binding AddChatImagesCommand}" Margin="0,0,6,4" ToolTip.Tip="添加参考图片或本地视频附件（也可直接拖入）" />
             <Button Content="参考文档" Classes="small" Command="{Binding AddReferencesCommand}" Margin="0,0,6,4" />
             <Button Content="新建创作" Classes="small" Command="{Binding CreateBlankCommand}" IsVisible="{Binding !HasDraft}" Margin="0,0,6,4" ToolTip.Tip="直接新建可编辑草稿，无需预先选择平台；其他平台版本可让 AI 生成或在画布适配" />
           </WrapPanel>
