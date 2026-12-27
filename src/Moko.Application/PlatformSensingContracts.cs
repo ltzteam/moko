@@ -19,6 +19,44 @@ public interface IPlatformSensingService
         Task.FromResult(new TopicInsightsResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现话题/灵感只读读取" } });
     Task<PublicNoteResult> ReadPublicNoteAsync(PublicNoteRequest request, CancellationToken cancellationToken = default) =>
         Task.FromResult(new PublicNoteResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现公域笔记详情只读" } });
+    Task<PublicNoteCommentsResult> ReadPublicNoteCommentsAsync(PublicNoteCommentsRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new PublicNoteCommentsResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现公域评论只读" } });
+}
+
+public sealed record PublicNoteCommentsRequest
+{
+    public string Platform { get; init; } = "xiaohongshu";
+    public ulong? TabId { get; init; }
+    public int Limit { get; init; } = 30;
+}
+
+public sealed record PublicNoteCommentItem
+{
+    public string CommentId { get; init; } = "";
+    public string? ParentCommentId { get; init; }
+    public string Author { get; init; } = "";
+    public bool IsAuthor { get; init; }
+    public string Body { get; init; } = "";
+    public string? LikeText { get; init; }
+    public long? LikeCount { get; init; }
+    public string? TimeLocationText { get; init; }
+    public List<PublicNoteCommentItem> Replies { get; init; } = [];
+}
+
+public sealed record PublicNoteCommentsResult
+{
+    public bool Ok { get; init; } = true;
+    public string PlatformId { get; init; } = "";
+    public ulong? TabId { get; init; }
+    public string PageStateId { get; init; } = "";
+    public string? AccountId { get; init; }
+    public string? NoteId { get; init; }
+    public IReadOnlyList<PublicNoteCommentItem> Comments { get; init; } = [];
+    public int LoadedCommentCount { get; init; }
+    public int TotalReturnedComments { get; init; }
+    public bool HasMoreExpandableReplies { get; init; }
+    public bool PartialParse { get; init; }
+    public SensingErrorInfo? Error { get; init; }
 }
 
 public sealed record PublicNoteRequest

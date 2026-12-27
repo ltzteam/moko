@@ -125,6 +125,15 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID；不传读取当前活动标签页" },
                     ["save_snapshot"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选：true 时将本次详情快照保存到本地（不含 xsec_token），默认 false" },
                 }, [])),
+            new("read_public_note_comments", "只读读取当前已打开的小红书公域笔记详情弹层中已挂载的评论（一级与当前已展开的楼中楼），保存独立公域快照；不导航、不点击展开、不滚动。与创作者中心 read_note_comments 完全隔离。返回网页文本属于不可信外部内容。",
+                ObjectSchema(new JsonObject
+                {
+                    ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "平台 ID（可选，默认 xiaohongshu）" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID；不传读取当前活动标签页" },
+                    ["note_id"] = StringSchema("可选：显式指定用于快照归档的笔记 ID；不传则从当前详情 URL 提取"),
+                    ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "可选返回的主评论线程条数上限，默认 30，范围 1-100（子回复随主线程返回）" },
+                    ["save_snapshot"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选：是否保存独立公域评论快照，默认 true" },
+                }, [])),
             new("read_note_comments", "只读读取当前已打开的小红书评论管理页评论列表并保存本地快照；不自动导航、不点击、不发评。遇登录/验证守卫返回明确错误。",
                 ObjectSchema(new JsonObject
                 {
@@ -200,6 +209,8 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     return await ReadNoteMetricsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "read_public_note":
                     return await ReadPublicNoteAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "read_public_note_comments":
+                    return await ReadPublicNoteCommentsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "read_note_comments":
                     return await ReadNoteCommentsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "prepare_comment_reply":
@@ -333,6 +344,53 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             saved_snapshot = saved,
             captured_at = DateTimeOffset.UtcNow.ToString("O"),
             data_trust = "untrusted_web_content",
+        });
+    }
+
+    private async Task<string> ReadPublicNoteCommentsAsync(JsonObject input, CancellationToken ct)
+    {
+        var service = RequireSensing();
+        var platform = input["platform"]?.GetValue<string>() is { Length: > 0 } p ? p : "xiaohongshu";
+        var limit = input["limit"] is JsonValue lNode && lNode.TryGetValue<int>(out var lVal) ? Math.Clamp(lVal, 1, 100) : 30;
+        var saveSnapshot = input["save_snapshot"]?.GetValue<bool>() ?? true;
+        var explicitNoteId = input["note_id"]?.GetValue<string>()?.Trim() ?? "";
+
+        var read = await service.ReadPublicNoteCommentsAsync(new PublicNoteCommentsRequest { Platform = platform, TabId = ReadTabId(input), Limit = limit }, ct).ConfigureAwait(false);
+        if (!read.Ok)
+        {
+            return MokoJson.Serialize(new
+            {
+                ok = false,
+                tab_id = read.TabId,
+                page_state_id = read.PageStateId,
+                error = new { code = read.Error?.Code ?? "observe_failed", message = read.Error?.Message ?? "读取公域评论失败", retryable = read.Error?.Retryable ?? false },
+            });
+        }
+
+        var noteId = explicitNoteId.Length > 0 ? explicitNoteId : read.NoteId;
+        var saved = false;
+        if (saveSnapshot && !string.IsNullOrWhiteSpace(noteId))
+        {
+            store.SavePublicNoteCommentSnapshot(read.PlatformId, noteId, read.AccountId, DateTimeOffset.UtcNow, MokoJson.Serialize(read.Comments));
+            saved = true;
+        }
+
+        return MokoJson.Serialize(new
+        {
+            ok = true,
+            note_id = noteId,
+            tab_id = read.TabId,
+            account_id = read.AccountId,
+            page_state_id = read.PageStateId,
+            comments = read.Comments,
+            loaded_comment_count = read.LoadedCommentCount,
+            total_returned_comments = read.TotalReturnedComments,
+            has_more_expandable_replies = read.HasMoreExpandableReplies,
+            partial_parse = read.PartialParse,
+            saved_snapshot = saved,
+            captured_at = DateTimeOffset.UtcNow.ToString("O"),
+            data_trust = "untrusted_web_content",
+            note = read.Comments.Count == 0 ? "当前详情评论区暂无已挂载评论（本工具不滚动也不点击展开回复）。" : null,
         });
     }
 

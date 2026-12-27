@@ -52,6 +52,9 @@ public sealed class SqliteMokoStore : IMokoStore
                 CREATE TABLE IF NOT EXISTS public_note_snapshots(
                     id TEXT PRIMARY KEY,platform_id TEXT NOT NULL,note_id TEXT NOT NULL,account_id TEXT,captured_at TEXT NOT NULL,payload_json TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS idx_public_note_snapshots_note ON public_note_snapshots(platform_id,note_id,captured_at);
+                CREATE TABLE IF NOT EXISTS public_note_comment_snapshots(
+                    id TEXT PRIMARY KEY,platform_id TEXT NOT NULL,note_id TEXT NOT NULL,account_id TEXT,captured_at TEXT NOT NULL,payload_json TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS idx_public_note_comments_note ON public_note_comment_snapshots(platform_id,note_id,captured_at);
                 CREATE TABLE IF NOT EXISTS action_tickets(
                     token TEXT PRIMARY KEY,kind TEXT NOT NULL,payload_json TEXT NOT NULL,expires_at TEXT NOT NULL,consumed INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS platform_account_profiles(
@@ -1282,6 +1285,30 @@ public sealed class SqliteMokoStore : IMokoStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT payload_json FROM public_note_snapshots WHERE platform_id=$platform AND note_id=$noteId ORDER BY captured_at DESC, rowid DESC LIMIT 1;";
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$noteId", noteId);
+        return command.ExecuteScalar() as string;
+    }
+
+    public void SavePublicNoteCommentSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, string payloadJson)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO public_note_comment_snapshots(id,platform_id,note_id,account_id,captured_at,payload_json) VALUES($id,$platform,$noteId,$account,$captured,$payload);";
+        command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString());
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$noteId", noteId);
+        command.Parameters.AddWithValue("$account", (object?)accountId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$captured", Text(capturedAt));
+        command.Parameters.AddWithValue("$payload", payloadJson);
+        command.ExecuteNonQuery();
+    }
+
+    public string? GetLatestPublicNoteCommentSnapshot(string platformId, string noteId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT payload_json FROM public_note_comment_snapshots WHERE platform_id=$platform AND note_id=$noteId ORDER BY captured_at DESC, rowid DESC LIMIT 1;";
         command.Parameters.AddWithValue("$platform", platformId);
         command.Parameters.AddWithValue("$noteId", noteId);
         return command.ExecuteScalar() as string;

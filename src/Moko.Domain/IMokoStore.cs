@@ -51,6 +51,8 @@ public interface IMokoStore
     IReadOnlyList<NoteCommentItem> GetLatestNoteComments(string platformId, string noteId);
     void SavePublicNoteSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, string payloadJson) { }
     string? GetLatestPublicNoteSnapshot(string platformId, string noteId) => null;
+    void SavePublicNoteCommentSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, string payloadJson) { }
+    string? GetLatestPublicNoteCommentSnapshot(string platformId, string noteId) => null;
     void SaveNoteMetricsSnapshots(IReadOnlyList<NoteMetricsSnapshot> snapshots);
     IReadOnlyList<NoteMetricsSnapshot> ListNoteMetricsSnapshots(string platformId, Guid? draftId = null, Guid? creationId = null, string? accountId = null, DateTimeOffset? since = null, int limit = 100);
     PublishTask? GetPublishTask(Guid taskId);
