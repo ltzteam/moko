@@ -20,6 +20,7 @@ public sealed record PublicLikeCollectResult
     public string Status { get; init; } = "";
     public string Message { get; init; } = "";
     public bool Changed { get; init; }
+    public int? RetryAfterSeconds { get; init; }
     public ulong? TabId { get; init; }
     public string? NoteId { get; init; }
     public string? AccountId { get; init; }
@@ -104,7 +105,7 @@ public sealed class PublicLikeCollectService(
 
             var rate = _rateLimiter.Check(kind, noteId, request.Enabled, _clock());
             if (!rate.Allowed)
-                return FailAndAudit(kind, noteId, null, userAccount, resolvedTab, request, rate.Code, rate.Message, beforeText);
+                return FailAndAudit(kind, noteId, null, userAccount, resolvedTab, request, rate.Code, rate.Message, beforeText) with { RetryAfterSeconds = rate.RetryAfterSeconds };
 
             // 临界区：直接持门完成最后一次观察核对 + 单次点击 + 回读，避免释放间隙被其他任务改页
             if (!await _browserGate.WaitAsync(0, ct).ConfigureAwait(false))
@@ -114,7 +115,7 @@ public sealed class PublicLikeCollectService(
             {
                 var verifySelectors = registry.GetSelectors("xiaohongshu")
                     .Where(s => s.Key is "xhs.pub_note_container" or "xhs.pub_note_like" or "xhs.pub_note_collect" or "xhs.pub_note_like_use"
-                        or "xhs.pub_note_collect_use" or "xhs.pub_note_like_count" or "xhs.pub_note_collect_count" or "xhs.pub_login_modal" or "xhs.guard_captcha")
+                        or "xhs.pub_note_collect_use" or "xhs.pub_note_like_count" or "xhs.pub_note_collect_count" or "xhs.pub_login_modal" or "xhs.guard_captcha" or "xhs.pub_profile_self_link")
                     .ToArray();
                 var query = new ObservationQuery { TabId = resolvedTab, Selectors = verifySelectors, StorageKeys = [] };
 
@@ -124,6 +125,10 @@ public sealed class PublicLikeCollectService(
                     return FailAndAudit(kind, noteId, null, userAccount, resolvedTab, request, freshBlock.Value.Code, freshBlock.Value.Message, beforeText);
                 if (PublicNoteParser.ExtractNoteId(fresh.Url) != noteId)
                     return FailAndAudit(kind, noteId, null, userAccount, resolvedTab, request, "note_id_mismatch", "执行前详情弹层笔记 ID 发生变化，已中止未点击。", beforeText);
+                var freshAccount = PublicAccountIdentity.ExtractUserId(fresh);
+                if (!string.Equals(freshAccount, userAccount, StringComparison.Ordinal) ||
+                    (!string.IsNullOrWhiteSpace(request.AccountId) && !string.Equals(freshAccount, request.AccountId, StringComparison.Ordinal)))
+                    return FailAndAudit(kind, noteId, null, freshAccount, resolvedTab, request, "account_mismatch", "点击前检测到当前公域登录账号发生变化，已中止未点击。", beforeText);
 
                 var btnKey = kind == "like" ? "xhs.pub_note_like" : "xhs.pub_note_collect";
                 var btnIdx = FindIndex(fresh, btnKey);
@@ -132,6 +137,7 @@ public sealed class PublicLikeCollectService(
 
                 await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Click, Target = $"{btnKey}#{btnIdx}" }, fresh with { TabId = fresh.TabId ?? resolvedTab }, ct).ConfigureAwait(false);
                 await executor.AfterActionAsync(ct).ConfigureAwait(false);
+                _rateLimiter.RecordAttempt(_clock()); // 物理点击已发生即启动 3s 冷却（即使后续回读 unverified）
 
                 bool? after = null;
                 for (var read = 0; read < 2; read++)

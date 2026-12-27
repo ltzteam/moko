@@ -344,6 +344,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     {
         if (sessionId == CurrentSessionId || !await CanLeaveAsync("切换创作")) return;
         ClearPublishNode();
+        PublicActionCards.Clear();
         CurrentSessionId = sessionId;
         IsStarting = false;
         Composer = "";
@@ -868,6 +869,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         Messages.Clear();
         ApplyDraft(copied, true);
         ClearPublishNode();
+        PublicActionCards.Clear();
         RefreshSessions();
     }
 
@@ -1226,7 +1228,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
                 case AgentEventType.PublishPrepared when item.Confirmation is not null && _draft is not null:
                     SetPublishNode(item.Confirmation, false);
                     break;
-                case AgentEventType.PublicActionPrepared when item.PublicCard is not null:
+                case AgentEventType.PublicActionPrepared when item.PublicCard is not null && item.SessionId == CurrentSessionId:
                     AddPublicActionCard(item.PublicCard);
                     break;
                 case AgentEventType.Completed:

@@ -6,6 +6,7 @@ public sealed record PublicNoteCommentParseResult
     public int LoadedCount { get; init; }
     public bool HasMoreExpandable { get; init; }
     public bool PartialParse { get; init; }
+    public int UnattachedRepliesCount { get; init; }
 }
 
 /// <summary>
@@ -35,6 +36,7 @@ public static class PublicNoteCommentParser
         var threads = new List<PublicNoteCommentItem>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var lastMainIncluded = false;
+        var unattached = 0;
 
         for (var i = 0; i < items.Count; i++)
         {
@@ -70,6 +72,7 @@ public static class PublicNoteCommentParser
                         IsAuthor = isAuthor,
                         Body = body,
                         LikeText = string.IsNullOrEmpty(likeText) ? null : likeText,
+                        LikeCountText = string.IsNullOrEmpty(likeText) ? null : likeText,
                         LikeCount = PublicNoteParser.ParseCount(likeText),
                         TimeLocationText = dateOk && !string.IsNullOrWhiteSpace(Text(dates[i])) ? Text(dates[i]).Trim() : null,
                     });
@@ -89,10 +92,12 @@ public static class PublicNoteCommentParser
                         IsAuthor = isAuthor,
                         Body = body,
                         LikeText = string.IsNullOrEmpty(likeText) ? null : likeText,
+                        LikeCountText = string.IsNullOrEmpty(likeText) ? null : likeText,
                         LikeCount = PublicNoteParser.ParseCount(likeText),
                         TimeLocationText = dateOk && !string.IsNullOrWhiteSpace(Text(dates[i])) ? Text(dates[i]).Trim() : null,
                     });
                 }
+                else unattached++;
             }
         }
 
@@ -102,6 +107,7 @@ public static class PublicNoteCommentParser
             LoadedCount = items.Count,
             HasMoreExpandable = observation.Elements.Any(e => e.Key == "xhs.pub_comment_expand" && e.Safe),
             PartialParse = partial,
+            UnattachedRepliesCount = unattached,
         };
     }
 

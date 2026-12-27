@@ -99,8 +99,10 @@ public sealed class PublicNoteSearchService(
 
             Merge(current);
             var scrolled = 0;
+            var noMoreItems = false;
             while (merged.Count < limit && scrolled < maxScrolls)
             {
+                var countBeforeScroll = merged.Count;
                 var beforeScroll = await ObserveGuardedAsync(tabId, cancellationToken).ConfigureAwait(false);
                 EnsureNoHardBlock(beforeScroll, profile);
                 var scrollTarget = FindScrollAnchorTarget(beforeScroll);
@@ -109,6 +111,7 @@ public sealed class PublicNoteSearchService(
                 await _delay(TimeSpan.FromSeconds(1.8), cancellationToken).ConfigureAwait(false);
 
                 // 滚动后有限重试读取（兼容整页或局部重载后的短暂 native host 重连）
+                var mergedThisScroll = false;
                 for (var r = 0; r < 4; r++)
                 {
                     try
@@ -116,6 +119,7 @@ public sealed class PublicNoteSearchService(
                         var after = await ObserveGuardedAsync(tabId, cancellationToken).ConfigureAwait(false);
                         EnsureNoHardBlock(after, profile);
                         Merge(after);
+                        mergedThisScroll = true;
                         current = after;
                         tabId = after.TabId ?? tabId;
                         break;
@@ -125,10 +129,15 @@ public sealed class PublicNoteSearchService(
                         await _delay(TimeSpan.FromSeconds(1.2), cancellationToken).ConfigureAwait(false);
                     }
                 }
+                if (mergedThisScroll && merged.Count == countBeforeScroll)
+                {
+                    noMoreItems = true;
+                    break; // 滚动到底/无新增卡片提前停止
+                }
             }
 
             var finalNotes = merged.Take(limit).ToArray();
-            var stopReason = merged.Count >= limit ? "limit_reached" : scrolled >= maxScrolls ? "max_scrolls_reached" : "no_more_items";
+            var stopReason = merged.Count >= limit ? "limit_reached" : noMoreItems ? "no_more_items" : "max_scrolls_reached";
             return new PublicSearchResult
             {
                 Ok = true,
@@ -178,7 +187,8 @@ public sealed class PublicNoteSearchService(
                 var obs = await ObserveGuardedAsync(pinned, ct).ConfigureAwait(false);
                 last = obs;
                 EnsureNoHardBlock(obs, profile);
-                if (obs.TabId is { } tid) pinned = tid;
+                // 只有确认是搜索页才钉定 TabId（且仅在未指定初始 TabId 时发现模式生效），避免用户切前台标签后钉错页面
+                if (initialTabId is null && IsSearchPage(obs) && obs.TabId is { } tid) pinned = tid;
                 if (IsSearchPage(obs) && obs.Elements.Any(e => e.Key == "xhs.pub_search_layout" && e.Safe))
                 {
                     if (onlyLayout || ActiveTypeLabel(obs) == label) return obs;

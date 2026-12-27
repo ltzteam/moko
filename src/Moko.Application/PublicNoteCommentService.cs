@@ -77,7 +77,7 @@ public sealed partial class PublicNoteCommentService(
 
             // 3. 频率护栏
             var rate = _rateLimiter.Check("comment", noteId, null, _clock());
-            if (!rate.Allowed) return FailAndAudit(req, noteId, tabId, currentAccount, rate.Code, rate.Message);
+            if (!rate.Allowed) return FailAndAudit(req, noteId, tabId, currentAccount, rate.Code, rate.RetryAfterSeconds is { } sec ? $"{rate.Message}（建议约 {sec} 秒后重试，retry_after_seconds={sec}）" : rate.Message);
 
             // 4. 楼中楼：精确找到目标评论行并点它自己的 .reply，确认进入回复态（出现 .btn.cancel）
             if (req.Mode == "reply")
@@ -162,7 +162,7 @@ public sealed partial class PublicNoteCommentService(
                 return (true, "", "");
             }
         }
-        return (false, "reply_button_not_found", "目标评论行内未找到可见的回复按钮，已安全停止。");
+        return (false, "comment_not_visible", "目标评论当前未在可视区域内挂载可见的回复按钮（需先滚动评论区使其可见）；已安全停止未点击。");
     }
 
     private async Task<CommentActionResult> FillAndSubmitLockedAsync(ulong tabId, PublicNoteCommentRequest req, string text, string? accountAtStart, CancellationToken ct)
@@ -186,6 +186,9 @@ public sealed partial class PublicNoteCommentService(
             if (block is not null) throw new CommentStepException(block.Value.Code, block.Value.Message);
             if (PublicNoteParser.ExtractNoteId(fresh.Url) != req.NoteId)
                 throw new CommentStepException("note_id_mismatch", "填写前详情弹层笔记 ID 发生变化，已中止未输入。");
+            var freshAccount = PublicAccountIdentity.ExtractUserId(fresh);
+            if (!string.Equals(freshAccount, req.AccountId.Trim(), StringComparison.Ordinal))
+                throw new CommentStepException("account_mismatch", "填写前检测到当前公域登录账号变化，已中止未输入。");
 
             var inputIdx = FindIndex(fresh, "xhs.pub_comment_input");
             if (inputIdx < 0) throw new CommentStepException("input_not_ready", "未找到可见的评论输入框，已中止。");
@@ -215,11 +218,19 @@ public sealed partial class PublicNoteCommentService(
                 return new CommentActionResult(false, "submit_not_ready", "发送按钮仍为灰置不可用状态，已中止未点击。");
             }
 
+            var verifyAccount = PublicAccountIdentity.ExtractUserId(verify);
+            if (!string.Equals(verifyAccount, req.AccountId.Trim(), StringComparison.Ordinal))
+            {
+                store.SavePublicInteractionAudit(new PublicInteractionAudit("comment", req.NoteId, req.CommentId, verifyAccount, tabId, "manual_ticket", "account_mismatch", null, null, _clock(), req.TicketId));
+                return new CommentActionResult(false, "account_mismatch", "发送前最后一次核对发现登录账号已变化，已中止未提交评论。");
+            }
+
             var normalizedTarget = Normalize(text);
             var beforeMatch = verify.Elements.Count(e => e.Key == "xhs.pub_comment_body" && e.Safe && ContainsNormalized(Text(e), normalizedTarget));
 
             await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Click, Target = $"xhs.pub_comment_submit#{submitIdx}" }, verify with { TabId = verify.TabId ?? tabId }, ct).ConfigureAwait(false);
             await executor.AfterActionAsync(ct).ConfigureAwait(false);
+            _rateLimiter.RecordAttempt(_clock()); // 发送点击已发生即启动 3s 冷却（即使回读 unverified 或失败 toast）
 
             for (var round = 0; round < 4; round++)
             {

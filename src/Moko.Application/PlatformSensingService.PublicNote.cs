@@ -154,6 +154,7 @@ public sealed partial class PlatformSensingService
                     TotalReturnedComments = total,
                     HasMoreExpandableReplies = parsed.HasMoreExpandable,
                     PartialParse = parsed.PartialParse,
+                    UnattachedRepliesCount = parsed.UnattachedRepliesCount,
                 };
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

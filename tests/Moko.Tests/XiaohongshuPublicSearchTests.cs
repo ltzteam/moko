@@ -280,4 +280,55 @@ public sealed class XiaohongshuPublicSearchTests
             gate.Release();
         }
     }
+
+    [Fact]
+    public async Task Search_stops_early_on_no_new_items_and_never_pins_non_search_tab_after_navigation()
+    {
+        // 1. 无新增卡片 -> 提前停止并返回 no_more_items
+        var exec = new FakeEffectExecutor();
+        string simUrl = "https://www.xiaohongshu.com/explore";
+        ulong simTab = 5;
+        exec.OnExecuteAsync = (action, _) =>
+        {
+            if (action.Kind == ActionType.Navigate) { simUrl = "https://www.xiaohongshu.com/search_result?keyword=x&type=51"; simTab = 99; }
+            // Scroll 不增加任何新卡片
+            return Task.CompletedTask;
+        };
+        exec.OnObserve = _ => BuildListObs(simUrl, simTab, "全部", 20);
+        var (tools, _, _) = CreateTools(exec);
+        var res = JsonDocument.Parse(await tools.ExecuteAsync(new ModelToolCall("nm", "search_public_notes", new JsonObject
+        {
+            ["keyword"] = "测试",
+            ["tab_id"] = 5,
+            ["limit"] = 50,
+            ["max_scrolls"] = 3,
+        }), CancellationToken.None)).RootElement;
+        Assert.True(res.GetProperty("ok").GetBoolean());
+        Assert.Equal("no_more_items", res.GetProperty("stop_reason").GetString());
+        Assert.Equal(1, res.GetProperty("scrolled_count").GetInt32()); // 第一次滚动无新增就提前停止
+
+        // 2. 导航后先落到用户刚切走的非搜索页 Tab 555，随后搜索页 Tab 99 出现 -> 绝不钉到 555
+        exec.Actions.Clear();
+        exec.Observations.Clear();
+        var poll = 0;
+        exec.OnObserve = q =>
+        {
+            poll++;
+            if (poll <= 2) return BuildListObs(poll == 1 ? "https://www.xiaohongshu.com/explore" : "https://www.xiaohongshu.com/explore", poll == 1 ? (ulong)5 : 555UL, "全部", 20);
+            return BuildListObs("https://www.xiaohongshu.com/search_result?keyword=x&type=51", 99, "全部", 20);
+        };
+        exec.OnExecuteAsync = (_, _) => Task.CompletedTask;
+        var res2 = JsonDocument.Parse(await tools.ExecuteAsync(new ModelToolCall("pin", "search_public_notes", new JsonObject
+        {
+            ["keyword"] = "不同关键词2",
+            ["tab_id"] = 5,
+            ["limit"] = 10,
+            ["max_scrolls"] = 0,
+        }), CancellationToken.None)).RootElement;
+        Assert.True(res2.GetProperty("ok").GetBoolean(), res2.ToString());
+        Assert.Equal((ulong)99, res2.GetProperty("tab_id").GetUInt64());
+        var pinnedQueries = exec.Observations.Where(q => q.TabId is not null && q.TabId != 5).ToList();
+        Assert.All(pinnedQueries, q => Assert.Equal((ulong)99, q.TabId));
+        Assert.DoesNotContain(exec.Observations, q => q.TabId == 555);
+    }
 }

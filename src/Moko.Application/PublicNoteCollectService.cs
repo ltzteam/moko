@@ -43,8 +43,10 @@ public sealed class PublicNoteCollectService(
     PlatformRegistry registry,
     IEffectExecutor executor,
     SemaphoreSlim? browserGate = null,
-    Func<TimeSpan, CancellationToken, Task>? delayAsync = null)
+    Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
+    Func<DateTimeOffset>? clock = null)
 {
+    private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
     private static readonly HashSet<string> FatalCodes = new(StringComparer.Ordinal)
     {
         "login_required", "captcha_or_challenge", "risk_redirect", "browser_busy",
@@ -107,66 +109,107 @@ public sealed class PublicNoteCollectService(
 
         var collected = new List<PublicCollectedItem>();
         var skipped = new List<PublicCollectSkipItem>();
+        var budget = TimeSpan.FromSeconds(targets.Count * 25);
+        var startedAt = _clock();
+        var consecutiveExecErrors = 0;
 
         for (var i = 0; i < targets.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var targetId = targets[i];
-            var open = await navigator.OpenDetailByNoteIdAsync(tabId, targetId, ct).ConfigureAwait(false);
-            if (!open.Ok || open.Detail is null)
+            if (_clock() - startedAt > budget)
             {
-                skipped.Add(new PublicCollectSkipItem { NoteId = targetId, ReasonCode = open.Code, Message = open.Message });
-                if (FatalCodes.Contains(open.Code))
-                {
-                    return new PublicCollectResult
-                    {
-                        Ok = false,
-                        Partial = collected.Count > 0,
-                        TabId = open.TabId != 0 ? open.TabId : tabId,
-                        RequestedCount = targets.Count,
-                        Collected = collected,
-                        FailedOrSkipped = skipped,
-                        Error = new SensingErrorInfo { Code = open.Code, Message = open.Message, Retryable = open.Code == "browser_busy" },
-                    };
-                }
-                continue;
-            }
-
-            var detail = open.Detail;
-            if (detail.Body.Length > 2000)
-                detail = detail with { Body = detail.Body[..2000], BodyTruncated = true };
-
-            IReadOnlyList<PublicNoteCommentItem>? comments = null;
-            if (request.IncludeComments && open.Observation is not null)
-            {
-                var parsed = PublicNoteCommentParser.Parse(open.Observation, maxComments);
-                comments = parsed.Threads;
-            }
-
-            collected.Add(new PublicCollectedItem { NoteId = targetId, Detail = detail, Comments = comments });
-
-            var closed = await navigator.CloseModalAsync(tabId, ct).ConfigureAwait(false);
-            if (!closed)
-            {
+                foreach (var remaining in targets.Skip(i))
+                    skipped.Add(new PublicCollectSkipItem { NoteId = remaining, ReasonCode = "budget_exceeded", Message = "已达批量采集总时间预算，停止剩余篇目。" });
                 return new PublicCollectResult
                 {
-                    Ok = false,
-                    Partial = collected.Count < targets.Count && collected.Count > 0,
+                    Ok = collected.Count > 0,
+                    Partial = collected.Count > 0 && collected.Count < targets.Count,
                     TabId = tabId,
                     RequestedCount = targets.Count,
                     Collected = collected,
                     FailedOrSkipped = skipped,
-                    ModalStuckOpen = true,
-                    Error = new SensingErrorInfo { Code = "modal_close_failed", Message = "详情弹层无法关闭，已停止剩余采集以防误点背景卡片。" },
+                    Error = new SensingErrorInfo { Code = "budget_exceeded", Message = "已达组合采集总时间预算，已返回已完成部分。", Retryable = true },
                 };
             }
 
-            if (i < targets.Count - 1) await _delay(TimeSpan.FromSeconds(2.0), ct).ConfigureAwait(false);
+            try
+            {
+                var targetId = targets[i];
+                var open = await navigator.OpenDetailByNoteIdAsync(tabId, targetId, ct).ConfigureAwait(false);
+                if (!open.Ok || open.Detail is null)
+                {
+                    skipped.Add(new PublicCollectSkipItem { NoteId = targetId, ReasonCode = open.Code, Message = open.Message });
+                    if (FatalCodes.Contains(open.Code))
+                    {
+                        return new PublicCollectResult
+                        {
+                            Ok = false,
+                            Partial = collected.Count > 0,
+                            TabId = open.TabId != 0 ? open.TabId : tabId,
+                            RequestedCount = targets.Count,
+                            Collected = collected,
+                            FailedOrSkipped = skipped,
+                            Error = new SensingErrorInfo { Code = open.Code, Message = open.Message, Retryable = open.Code == "browser_busy" },
+                        };
+                    }
+                    continue;
+                }
+
+                var detail = open.Detail;
+                if (detail.Body.Length > 2000)
+                    detail = detail with { Body = detail.Body[..2000], BodyTruncated = true };
+
+                IReadOnlyList<PublicNoteCommentItem>? comments = null;
+                if (request.IncludeComments && open.Observation is not null)
+                {
+                    var parsed = PublicNoteCommentParser.Parse(open.Observation, maxComments);
+                    comments = parsed.Threads;
+                }
+
+                collected.Add(new PublicCollectedItem { NoteId = targetId, Detail = detail, Comments = comments });
+
+                var closed = await navigator.CloseModalAsync(tabId, ct).ConfigureAwait(false);
+                if (!closed)
+                {
+                    return new PublicCollectResult
+                    {
+                        Ok = false,
+                        Partial = collected.Count < targets.Count && collected.Count > 0,
+                        TabId = tabId,
+                        RequestedCount = targets.Count,
+                        Collected = collected,
+                        FailedOrSkipped = skipped,
+                        ModalStuckOpen = true,
+                        Error = new SensingErrorInfo { Code = "modal_close_failed", Message = "详情弹层无法关闭，已停止剩余采集以防误点背景卡片。" },
+                    };
+                }
+
+                if (i < targets.Count - 1) await _delay(TimeSpan.FromSeconds(2.0), ct).ConfigureAwait(false);
+            }
+            catch (ExecutorException ex) when (!ct.IsCancellationRequested)
+            {
+                skipped.Add(new PublicCollectSkipItem { NoteId = targets[i], ReasonCode = "observe_failed", Message = ex.Message });
+                consecutiveExecErrors++;
+                if (consecutiveExecErrors >= 3)
+                {
+                    return new PublicCollectResult
+                    {
+                        Ok = collected.Count > 0,
+                        Partial = collected.Count > 0 && collected.Count < targets.Count,
+                        TabId = tabId,
+                        RequestedCount = targets.Count,
+                        Collected = collected,
+                        FailedOrSkipped = skipped,
+                        Error = new SensingErrorInfo { Code = "observe_failed", Message = "连续多次浏览器观察/执行失败，已保留已采集结果并中止。", Retryable = true },
+                    };
+                }
+            }
+            consecutiveExecErrors = 0;
         }
 
         return new PublicCollectResult
         {
-            Ok = true,
+            Ok = collected.Count > 0 || skipped.Count == 0,
             Partial = skipped.Count > 0 && collected.Count > 0,
             TabId = tabId,
             RequestedCount = targets.Count,

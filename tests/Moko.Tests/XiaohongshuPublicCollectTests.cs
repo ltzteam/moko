@@ -270,4 +270,78 @@ public sealed class XiaohongshuPublicCollectTests
         Assert.Equal(10, totalProcessed);
         Assert.Equal(10, clamped.GetProperty("requested_count").GetInt32());
     }
+
+    [Fact]
+    public async Task Collect_all_failed_is_not_ok_and_executor_errors_or_budget_keep_partial_results()
+    {
+        var registry = PlatformCatalog.CreateRegistry();
+
+        // A. 全部卡片缺失 -> ok=false
+        var simA = new ListSim { CardPool = { } };
+        var execA = new FakeEffectExecutor { OnObserve = _ => simA.BuildObs() };
+        var rAllMissing = await new PublicNoteCollectService(registry, execA, new SemaphoreSlim(1, 1), (_, _) => Task.CompletedTask).CollectAsync(
+            new PublicCollectRequest { TabId = 7, NoteIds = new[] { NoteIds[0], NoteIds[1] }, MaxNotes = 5 });
+        Assert.False(rAllMissing.Ok);
+        Assert.Equal(2, rAllMissing.FailedOrSkipped.Count);
+        Assert.Empty(rAllMissing.Collected);
+
+        // B. 预算耗尽：第 1 篇成功后时钟推进超出 targets*25s，剩余进入 skipped(budget_exceeded) 且保留已完成部分
+        var now = DateTimeOffset.UtcNow;
+        var simB = new ListSim();
+        var execB = new FakeEffectExecutor { OnObserve = _ => simB.BuildObs() };
+        execB.OnExecuteAsync = async (action, obs) =>
+        {
+            if (action.Kind == ActionType.Click)
+            {
+                var idx = int.Parse(action.Target!.Split('#')[1]);
+                var el = obs.Elements[idx];
+                if (el.Key is "xhs.pub_card_cover" or "xhs.pub_card_title")
+                {
+                    simB.OpenNoteId = PublicNoteParser.ExtractNoteId(el.Attributes["href"]);
+                    now = now.AddMinutes(10); // 模拟打开首篇花了很久超出总预算
+                }
+                else if (el.Key == "xhs.pub_modal_close") simB.OpenNoteId = null;
+            }
+            else if (action.Kind == ActionType.Scroll) simB.ScrollOffset += (int)(action.DeltaY ?? 0);
+            await Task.CompletedTask;
+        };
+        var rBudget = await new PublicNoteCollectService(registry, execB, new SemaphoreSlim(1, 1), (_, _) => Task.CompletedTask, () => now).CollectAsync(
+            new PublicCollectRequest { TabId = 7, NoteIds = new[] { NoteIds[0], NoteIds[1], NoteIds[2] }, MaxNotes = 3 });
+        Assert.True(rBudget.Partial);
+        Assert.Single(rBudget.Collected);
+        Assert.Contains(rBudget.FailedOrSkipped, s => s.ReasonCode == "budget_exceeded");
+
+        // C. 单篇 ExecutorException 不丢已采集结果：第 2 篇抛异常、第 3 篇正常
+        var simC = new ListSim();
+        var execC = new FakeEffectExecutor { OnObserve = q => simC.BuildObs() };
+        var failOnce = true;
+        execC.OnExecuteAsync = async (action, obs) =>
+        {
+            if (action.Kind == ActionType.Click)
+            {
+                var idx = int.Parse(action.Target!.Split('#')[1]);
+                var el = obs.Elements[idx];
+                if (el.Key is "xhs.pub_card_cover" or "xhs.pub_card_title")
+                {
+                    var id = PublicNoteParser.ExtractNoteId(el.Attributes["href"]);
+                    if (id == NoteIds[1] && failOnce)
+                    {
+                        failOnce = false;
+                        throw new ExecutorException("native host transient disconnect", true);
+                    }
+                    simC.OpenNoteId = id;
+                }
+                else if (el.Key == "xhs.pub_modal_close") simC.OpenNoteId = null;
+            }
+            else if (action.Kind == ActionType.Scroll) simC.ScrollOffset += (int)(action.DeltaY ?? 0);
+            await Task.CompletedTask;
+        };
+        var rPartial = await new PublicNoteCollectService(registry, execC, new SemaphoreSlim(1, 1), (_, _) => Task.CompletedTask).CollectAsync(
+            new PublicCollectRequest { TabId = 7, NoteIds = new[] { NoteIds[0], NoteIds[1], NoteIds[2] }, MaxNotes = 3 });
+        Assert.True(rPartial.Partial, rPartial.Error?.Message);
+        Assert.True(rPartial.Collected.Count == 2, string.Join(" | ", rPartial.FailedOrSkipped.Select(s => s.NoteId + " => " + s.ReasonCode + ":" + s.Message)));
+        Assert.Single(rPartial.FailedOrSkipped);
+        _ = simA;
+    }
+
 }

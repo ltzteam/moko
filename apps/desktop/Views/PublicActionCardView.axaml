@@ -5,6 +5,7 @@
     <StackPanel Spacing="8">
       <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
       <TextBlock Text="{Binding TargetSummary}" Classes="secondary" FontSize="12" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding ExpiresText}" Classes="caption" TextWrapping="Wrap" />
       <TextBox IsVisible="{Binding EditableText}" Text="{Binding InputText}" AcceptsReturn="True" TextWrapping="Wrap"
                MinHeight="56" MaxHeight="120" MaxLength="500" Watermark="输入公开评论内容（发送前仍需确认）" />
       <Border IsVisible="{Binding HasStatusText}" Classes="status neutral" Padding="8,6" CornerRadius="6">

@@ -38,6 +38,7 @@ public sealed record PublicNoteCommentItem
     public bool IsAuthor { get; init; }
     public string Body { get; init; } = "";
     public string? LikeText { get; init; }
+    public string? LikeCountText { get; init; }
     public long? LikeCount { get; init; }
     public string? TimeLocationText { get; init; }
     public List<PublicNoteCommentItem> Replies { get; init; } = [];
@@ -56,6 +57,7 @@ public sealed record PublicNoteCommentsResult
     public int TotalReturnedComments { get; init; }
     public bool HasMoreExpandableReplies { get; init; }
     public bool PartialParse { get; init; }
+    public int UnattachedRepliesCount { get; init; }
     public SensingErrorInfo? Error { get; init; }
 }
 

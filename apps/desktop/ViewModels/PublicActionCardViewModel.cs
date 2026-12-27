@@ -17,6 +17,7 @@ public sealed partial class PublicActionCardViewModel : ViewModelBase
         Token = info.Token;
         Title = info.Title;
         TargetSummary = info.TargetSummary;
+        ExpiresText = $"确认票据有效至 {info.ExpiresAt.ToLocalTime():yyyy-MM-dd HH:mm}（超时自动失效）";
         _inputText = info.InitialText;
         EditableText = info.EditableText;
         _executeAsync = executeAsync;
@@ -26,6 +27,7 @@ public sealed partial class PublicActionCardViewModel : ViewModelBase
     public string Token { get; }
     public string Title { get; }
     public string TargetSummary { get; }
+    public string ExpiresText { get; }
     public bool EditableText { get; }
     public bool CanConfirm => !Busy && !IsTerminal;
     public string CancelButtonText => IsTerminal ? "关闭" : "取消";

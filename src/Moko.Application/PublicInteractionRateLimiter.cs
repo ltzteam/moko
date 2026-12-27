@@ -18,7 +18,7 @@ public static class PublicInteractionLimits
     };
 }
 
-public sealed record PublicRateDecision(bool Allowed, string Code, string Message)
+public sealed record PublicRateDecision(bool Allowed, string Code, string Message, int? RetryAfterSeconds = null)
 {
     public static PublicRateDecision Ok() => new(true, "", "");
 }
@@ -39,13 +39,14 @@ public sealed class PublicInteractionRateLimiter(IMokoStore store)
         {
             if (_lastWriteAt is { } last && at - last < PublicInteractionLimits.MinIntervalBetweenWrites)
             {
-                return new PublicRateDecision(false, "rate_limited", $"距上一次公域互动不足 {PublicInteractionLimits.MinIntervalBetweenWrites.TotalSeconds:0} 秒，请稍后再试。");
+                var retrySec = Math.Max(1, (int)Math.Ceiling((PublicInteractionLimits.MinIntervalBetweenWrites - (at - last)).TotalSeconds));
+                return new PublicRateDecision(false, "rate_limited", $"距上一次公域互动不足 {PublicInteractionLimits.MinIntervalBetweenWrites.TotalSeconds:0} 秒，请稍后再试。", retrySec);
             }
 
             var hourlyQuota = PublicInteractionLimits.HourlyQuotaFor(kind);
             var count = store.CountPublicInteractionsSince(kind, "changed", at.AddHours(-1));
             if (count >= hourlyQuota)
-                return new PublicRateDecision(false, "rate_limited", $"过去一小时内该类公域互动已达安全上限（{hourlyQuota} 次/小时），请稍后再试。");
+                return new PublicRateDecision(false, "rate_limited", $"过去一小时内该类公域互动已达安全上限（{hourlyQuota} 次/小时），请稍后再试。", 600);
 
             if (targetEnabled is { } desired && kind is "like" or "collect")
             {
@@ -59,6 +60,15 @@ public sealed class PublicInteractionRateLimiter(IMokoStore store)
             }
 
             return PublicRateDecision.Ok();
+        }
+    }
+
+    /// <summary>物理点击已发生时调用（即使回读 unverified 也启动最小间隔冷却，防连续试探点击）。</summary>
+    public void RecordAttempt(DateTimeOffset at)
+    {
+        lock (_sync)
+        {
+            if (_lastWriteAt is null || at > _lastWriteAt.Value) _lastWriteAt = at;
         }
     }
 

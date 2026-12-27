@@ -86,6 +86,7 @@ public sealed class PublicActionCardUiTests
             token => cancelled.Add(token));
 
         Assert.True(vm.CanConfirm);
+        Assert.Contains("确认票据有效至", vm.ExpiresText);
         await vm.ConfirmCommand.ExecuteAsync(null);
         Assert.Single(executed);
         Assert.True(vm.IsTerminal);

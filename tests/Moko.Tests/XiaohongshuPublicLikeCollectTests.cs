@@ -22,12 +22,16 @@ public sealed class XiaohongshuPublicLikeCollectTests
         public bool MissingUseIcons;
         public string SidebarUserId = SelfUserId;
         public List<string> ClickedKeys { get; } = [];
+        public int ObserveCount { get; private set; }
+        public Func<int, string>? SidebarUserIdByObserve { get; set; }
 
         public Observation BuildObs()
         {
+            ObserveCount++;
+            var activeUser = SidebarUserIdByObserve?.Invoke(ObserveCount) ?? SidebarUserId;
             var els = new List<ElementSnapshot>
             {
-                El("xhs.pub_profile_self_link", 16, 508, 100, 40, attrs: new() { ["href"] = $"/user/profile/{SidebarUserId}" }),
+                El("xhs.pub_profile_self_link", 16, 508, 100, 40, attrs: new() { ["href"] = $"/user/profile/{activeUser}" }),
                 El("xhs.pub_card_cover", 200, 200, 231, 280, href: $"/search_result/{OpenNote ?? N1}?xsec_token=c0"),
             };
             if (OpenNote is not null)
@@ -251,6 +255,41 @@ public sealed class XiaohongshuPublicLikeCollectTests
             Assert.False(r2.Ok);
             Assert.Equal("unverified", r2.Status);
             Assert.Equal(1, sim2.ClickedKeys.Count(k => k == "xhs.pub_note_like")); // 绝不连点第二次
+        }
+    }
+
+    [Fact]
+    public async Task Unverified_like_still_arms_3s_cooldown_and_account_switch_in_critical_section_is_rejected()
+    {
+        var (service, _, sim, fixture, advance) = CreateService();
+        using (fixture)
+        {
+            sim.LikeNoEffect = true; // 点击物理发生了但 use href 未变 -> unverified
+            var r1 = await service.ExecuteAsync(new PublicLikeCollectRequest { Kind = "like", NoteId = N1, Enabled = true, TabId = 9 });
+            Assert.False(r1.Ok);
+            Assert.Equal("unverified", r1.Status);
+
+            // 立即点另一篇：必须被 3s 最小间隔拦截（并携带 retry_after_seconds）
+            advance(TimeSpan.FromMilliseconds(500));
+            sim.LikeNoEffect = false;
+            sim.OpenNote = N2;
+            sim.Liked = false;
+            var r2 = await service.ExecuteAsync(new PublicLikeCollectRequest { Kind = "like", NoteId = N2, Enabled = true, TabId = 9 });
+            Assert.False(r2.Ok);
+            Assert.Equal("rate_limited", r2.Status);
+            Assert.NotNull(r2.RetryAfterSeconds);
+            Assert.True(r2.RetryAfterSeconds > 0);
+            Assert.Equal(1, sim.ClickedKeys.Count(k => k == "xhs.pub_note_like"));
+
+            // 临界区点击前账号突变 -> account_mismatch 且不点
+            advance(TimeSpan.FromSeconds(5));
+            sim.OpenNote = N3;
+            var baseCount = sim.ObserveCount;
+            sim.SidebarUserIdByObserve = n => n > baseCount + 2 ? "111111111111111111111111" : SelfUserId; // initial + open poll 后切换账号
+            var r3 = await service.ExecuteAsync(new PublicLikeCollectRequest { Kind = "like", NoteId = N3, Enabled = true, TabId = 9 });
+            Assert.False(r3.Ok);
+            Assert.Equal("account_mismatch", r3.Status);
+            Assert.DoesNotContain(N3, sim.ClickedKeys); // 验证 N3 未被点击
         }
     }
 }

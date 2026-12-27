@@ -279,7 +279,7 @@ public sealed partial class XiaohongshuAdapter : IPlatformSensingProvider, IPlat
             },
         ],
         ProtectedCommitSelectorKeys = ["xhs.publish", "xhs.publish_host", "xhs.pub_follow", "xhs.pub_comment_submit"],
-        ProtectedCommitSelectors = ["xhs-publish-btn button.ce-btn.white", ".ce-btn.white", "xhs-publish-btn[is-save-draft=\"true\"]", ".cancel-schedule-btn, [data-cancel-schedule]", ".confirm-modal button.confirm, .confirm-dialog button.confirm", ".comment-reply-submit, .reply-submit-btn", ".comment-reply-input__footer button.d-button-primary", "#noteContainer .follow-button, .follow-button", "#noteContainer .btn.submit"],
+        ProtectedCommitSelectors = ["xhs-publish-btn button.ce-btn.white", ".ce-btn.white", "xhs-publish-btn[is-save-draft=\"true\"]", ".cancel-schedule-btn, [data-cancel-schedule]", ".confirm-modal button.confirm, .confirm-dialog button.confirm", ".comment-reply-submit, .reply-submit-btn", ".comment-reply-input__footer button.d-button-primary"],
         AccountStorageKeys = ["USER_INFO_FOR_BIZ", "USER_INFO", "snsWebPublishCurrentUser"],
     };
 }

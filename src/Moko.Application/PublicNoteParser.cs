@@ -32,11 +32,12 @@ public static partial class PublicNoteParser
         var collectText = FirstValue(observation, "xhs.pub_note_collect_count");
         var chatText = FirstValue(observation, "xhs.pub_note_chat");
 
+        var titleText = (FirstValue(observation, "xhs.pub_note_title") ?? "").Trim();
         return new PublicNoteDetail
         {
             NoteId = noteId,
             Url = noteId is not null ? $"https://www.xiaohongshu.com/explore/{noteId}" : StripQuery(observation.Url),
-            Title = (FirstValue(observation, "xhs.pub_note_title") ?? "").Trim(),
+            Title = titleText,
             Body = body,
             BodyTruncated = bodyTruncated,
             Tags = tags,
@@ -50,7 +51,7 @@ public static partial class PublicNoteParser
             CommentCount = ParseCount(chatText),
             IsLiked = ReadUseState(observation, "xhs.pub_note_like_use", "#liked", "#like_b"),
             IsCollected = ReadUseState(observation, "xhs.pub_note_collect_use", "#collected", "#collect"),
-            MediaKind = observation.Elements.Any(e => e.Key == "xhs.pub_video_player" && e.Safe) ? "video" : "image",
+            MediaKind = observation.Elements.Any(e => e.Key == "xhs.pub_video_player" && e.Safe) ? "video" : (titleText.Length == 0 && body.Length == 0 ? "unknown" : "image"),
             AccountId = PublicAccountIdentity.ExtractUserId(observation),
         };
     }
