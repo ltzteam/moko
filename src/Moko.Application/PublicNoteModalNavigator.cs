@@ -269,7 +269,7 @@ public sealed class PublicNoteModalNavigator(
         Message = message,
     };
 
-    private sealed class ModalStepException(string code, string message, bool retryable) : Exception(message)
+    internal sealed class ModalStepException(string code, string message, bool retryable) : Exception(message)
     {
         public string Code { get; } = code;
         public bool Retryable { get; } = retryable;

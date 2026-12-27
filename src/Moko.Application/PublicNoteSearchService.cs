@@ -10,8 +10,10 @@ public sealed class PublicNoteSearchService(
     PlatformRegistry registry,
     IEffectExecutor executor,
     SemaphoreSlim? browserGate = null,
-    Func<TimeSpan, CancellationToken, Task>? delayAsync = null)
+    Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
+    PublicNoteSearchMemory? searchMemory = null)
 {
+    private readonly PublicNoteSearchMemory _searchMemory = searchMemory ?? PublicNoteSearchMemory.Shared;
     private readonly SemaphoreSlim _browserGate = browserGate ?? new SemaphoreSlim(1, 1);
     private readonly Func<TimeSpan, CancellationToken, Task> _delay = delayAsync ?? ((ts, ct) => Task.Delay(ts, ct));
 
@@ -143,6 +145,7 @@ public sealed class PublicNoteSearchService(
             }
 
             var finalNotes = merged.Take(limit).ToArray();
+            _searchMemory.Remember(keyword, finalNotes.Select(n => n.NoteId));
             var stopReason = merged.Count >= limit ? "limit_reached" : noMoreItems ? "no_more_items" : "max_scrolls_reached";
             return new PublicSearchResult
             {
