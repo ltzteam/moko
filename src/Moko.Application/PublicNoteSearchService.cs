@@ -57,7 +57,9 @@ public sealed class PublicNoteSearchService(
             try
             {
                 var initial = await ObserveGuardedAsync(request.TabId, cancellationToken).ConfigureAwait(false);
-                if (!HasHardBlock(initial, profile) && IsSearchPage(initial) && SameKeyword(initial.Url, keyword) && ActiveTypeLabel(initial) == label && IsSortSatisfied(initial, sort))
+                // 初始观察命中登录/验证码/安全 404 立即熔断，绝不通过跳搜索 URL 绕过风控页
+                EnsureNoHardBlock(initial, profile);
+                if (IsSearchPage(initial) && SameKeyword(initial.Url, keyword) && ActiveTypeLabel(initial) == label)
                 {
                     current = initial;
                     tabId = initial.TabId ?? request.TabId;
@@ -68,12 +70,14 @@ public sealed class PublicNoteSearchService(
                 // 初始标签页不可观察时按常规导航流程处理
             }
 
+            var freshNavigated = false;
             if (current is null)
             {
                 await RunBrowserActionGuardedAsync(new BrowserAction { Kind = ActionType.Navigate, Url = searchUrl }, new Observation { TabId = request.TabId }, cancellationToken).ConfigureAwait(false);
                 // open -a 导航可能新开标签页：首次轮询不指定 tab_id，锁定新出现的活动标签后再固定 TabId
                 current = await WaitForSearchLayoutAsync(null, label, onlyLayout: true, cancellationToken).ConfigureAwait(false);
                 tabId = current.TabId ?? request.TabId;
+                freshNavigated = true;
             }
 
             if (ActiveTypeLabel(current) != label)
@@ -91,10 +95,14 @@ public sealed class PublicNoteSearchService(
                 tabId = current.TabId ?? tabId;
             }
 
-            if (!IsSortSatisfied(current, sort))
+            var activeSortLabel = freshNavigated && sort == "general" ? "综合" : "";
+            // 平台刚导航到关键词搜索页默认即综合排序；复用已有搜索页时必须通过筛选面板激活项核验，不能看话题胶囊 active
+            if (sort != "general" || !freshNavigated)
             {
-                current = await ApplySortAsync(tabId, label, sort, cancellationToken).ConfigureAwait(false);
+                var applied = await ApplySortAsync(tabId, label, sort, cancellationToken).ConfigureAwait(false);
+                current = applied.Obs;
                 tabId = current.TabId ?? tabId;
+                activeSortLabel = applied.VerifiedLabel;
             }
 
             var merged = new List<PublicNoteCardSummary>();
@@ -145,7 +153,7 @@ public sealed class PublicNoteSearchService(
             }
 
             var finalNotes = merged.Take(limit).ToArray();
-            _searchMemory.Remember(keyword, finalNotes.Select(n => n.NoteId));
+            _searchMemory.Remember(keyword, finalNotes.Select(n => n.NoteId), current.TabId ?? tabId);
             var stopReason = merged.Count >= limit ? "limit_reached" : noMoreItems ? "no_more_items" : "max_scrolls_reached";
             return new PublicSearchResult
             {
@@ -159,7 +167,7 @@ public sealed class PublicNoteSearchService(
                 ScrolledCount = scrolled,
                 StopReason = stopReason,
                 ActiveTypeLabel = ActiveTypeLabel(current),
-                ActiveSortLabel = ActiveSortLabel(current),
+                ActiveSortLabel = activeSortLabel,
             };
         }
         catch (SearchAbortException ex)
@@ -242,8 +250,6 @@ public sealed class PublicNoteSearchService(
     private static bool IsSearchPage(Observation obs) =>
         Uri.TryCreate(obs.Url, UriKind.Absolute, out var u) && u.AbsolutePath.Contains("search_result", StringComparison.OrdinalIgnoreCase);
 
-    private static bool HasHardBlock(Observation obs, PlatformSensingProfile? profile) =>
-        profile is not null && PageStateEvaluator.Evaluate(profile, obs.Url, obs, null).Blockers.Any(b => b.Code is "login_required" or "captcha_or_challenge" or "risk_redirect");
 
     private static void EnsureNoHardBlock(Observation obs, PlatformSensingProfile? profile)
     {
@@ -259,95 +265,112 @@ public sealed class PublicNoteSearchService(
         _ => ["综合", "综合排序"],
     };
 
-    private static bool IsSortSatisfied(Observation obs, string sort)
+    private static bool IsSelectedOption(ElementSnapshot e)
     {
-        var active = ActiveSortLabel(obs);
-        if (string.IsNullOrEmpty(active)) return sort == "general";
-        return SortOptionLabels(sort).Any(l => active == l || active.StartsWith(l, StringComparison.Ordinal));
+        var cls = e.Attributes.GetValueOrDefault("class") ?? "";
+        if (cls.Contains("active", StringComparison.OrdinalIgnoreCase) || cls.Contains("selected", StringComparison.OrdinalIgnoreCase)) return true;
+        return string.Equals(e.Attributes.GetValueOrDefault("aria-checked"), "true", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(e.Attributes.GetValueOrDefault("aria-selected"), "true", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string ActiveSortLabel(Observation obs)
+    private static bool HasSortOptions(Observation obs) =>
+        obs.Elements.Any(e => e.Key == "xhs.pub_search_sort_option" && e.Safe && e.Visible);
+
+    private static (int Index, string Label)? FindOption(Observation obs, string sort, bool onlySelected)
     {
-        var node = obs.Elements.FirstOrDefault(e => e.Key == "xhs.pub_search_sort_active" && e.Safe && e.Visible);
-        if (node is not null) return LabelOf(node);
-        var firstTab = obs.Elements.FirstOrDefault(e => e.Key == "xhs.pub_search_sort_tab" && e.Safe && e.Visible);
-        return firstTab is null ? "" : LabelOf(firstTab);
+        foreach (var label in SortOptionLabels(sort))
+        {
+            var candidates = new List<(int Idx, double Area)>();
+            for (var i = 0; i < obs.Elements.Count; i++)
+            {
+                var e = obs.Elements[i];
+                if (e.Key != "xhs.pub_search_sort_option" || !e.Safe || !e.Visible || !e.Enabled) continue;
+                if (onlySelected && !IsSelectedOption(e)) continue;
+                if (!string.Equals(LabelOf(e), label, StringComparison.Ordinal)) continue;
+                candidates.Add((i, e.Bounds.Width * e.Bounds.Height));
+            }
+            if (candidates.Count > 0)
+            {
+                var best = candidates.OrderBy(c => c.Area).First();
+                return (best.Idx, label);
+            }
+        }
+        return null;
     }
 
-    private async Task<Observation> ApplySortAsync(ulong? tabId, string typeLabel, string sort, CancellationToken ct)
+    private async Task<Observation> EnsureFilterPanelOpenAsync(ulong? tabId, Observation current, CancellationToken ct)
     {
         var profile = registry.TryGetSensingProfile("xiaohongshu");
-        var targetLabel = SortOptionLabels(sort)[0];
-        var current = await ObserveGuardedAsync(tabId, ct).ConfigureAwait(false);
-        EnsureNoHardBlock(current, profile);
         tabId = current.TabId ?? tabId;
-        if (IsSortSatisfied(current, sort)) return current;
-
-        var filterIdx = -1;
-        for (var i = 0; i < current.Elements.Count; i++)
+        if (!HasSortOptions(current))
         {
-            var e = current.Elements[i];
-            if (e.Key == "xhs.pub_search_filter" && e.Safe && e.Visible && e.Enabled) { filterIdx = i; break; }
+            var filterIdx = -1;
+            for (var i = 0; i < current.Elements.Count; i++)
+            {
+                var e = current.Elements[i];
+                if (e.Key == "xhs.pub_search_filter" && e.Safe && e.Visible && e.Enabled) { filterIdx = i; break; }
+            }
+            if (filterIdx < 0)
+                throw new SearchAbortException("sort_filter_not_found", "当前搜索页未找到可见的「筛选」入口，无法切换排序。", retryable: true);
+
+            await RunBrowserActionGuardedAsync(
+                new BrowserAction { Kind = ActionType.Click, Target = $"xhs.pub_search_filter#{filterIdx}" },
+                current with { TabId = tabId }, ct).ConfigureAwait(false);
+            await _delay(TimeSpan.FromSeconds(0.7), ct).ConfigureAwait(false);
         }
-        if (filterIdx < 0)
-            throw new SearchAbortException("sort_filter_not_found", "当前搜索页未找到可见的「筛选」入口，无法切换排序。", retryable: true);
 
-        await RunBrowserActionGuardedAsync(
-            new BrowserAction { Kind = ActionType.Click, Target = $"xhs.pub_search_filter#{filterIdx}" },
-            current with { TabId = tabId }, ct).ConfigureAwait(false);
-        await _delay(TimeSpan.FromSeconds(0.7), ct).ConfigureAwait(false);
-
-        var optionLabels = SortOptionLabels(sort);
-        var found = false;
-        ElementSnapshot? chosen = null;
-        var chosenIdx = -1;
-        for (var attempt = 0; attempt < 4 && !found; attempt++)
+        for (var attempt = 0; attempt < 4; attempt++)
         {
             if (attempt > 0) await _delay(TimeSpan.FromSeconds(0.6), ct).ConfigureAwait(false);
             try
             {
                 current = await ObserveGuardedAsync(tabId, ct).ConfigureAwait(false);
                 EnsureNoHardBlock(current, profile);
-                tabId = current.TabId ?? tabId;
+                if (HasSortOptions(current)) return current;
             }
             catch (ExecutorException) when (!ct.IsCancellationRequested)
             {
-                continue;
-            }
-
-            foreach (var label in optionLabels)
-            {
-                var candidates = new List<(int Idx, double Area)>();
-                for (var i = 0; i < current.Elements.Count; i++)
-                {
-                    var e = current.Elements[i];
-                    if (e.Key != "xhs.pub_search_sort_option" || !e.Safe || !e.Visible || !e.Enabled) continue;
-                    var text = LabelOf(e);
-                    if (text != label) continue;
-                    candidates.Add((i, e.Bounds.Width * e.Bounds.Height));
-                }
-                if (candidates.Count == 0) continue;
-                var best = candidates.OrderBy(c => c.Area).First();
-                chosenIdx = best.Idx;
-                chosen = current.Elements[chosenIdx];
-                found = true;
-                break;
+                // 面板动画/重载期间观察失败按预算继续轮询
             }
         }
+        throw new SearchAbortException("sort_panel_not_open", "点击「筛选」后未识别到排序选项列表（展开面板选择器待实机展开校准）。", retryable: true);
+    }
 
-        if (!found || chosen is null)
+    private async Task<(Observation Obs, string VerifiedLabel)> ApplySortAsync(ulong? tabId, string typeLabel, string sort, CancellationToken ct)
+    {
+        var profile = registry.TryGetSensingProfile("xiaohongshu");
+        var targetLabel = SortOptionLabels(sort)[0];
+        var current = await ObserveGuardedAsync(tabId, ct).ConfigureAwait(false);
+        EnsureNoHardBlock(current, profile);
+        tabId = current.TabId ?? tabId;
+        current = await EnsureFilterPanelOpenAsync(tabId, current, ct).ConfigureAwait(false);
+        tabId = current.TabId ?? tabId;
+
+        // 若目标选项在面板内已处于选中态，无需再点，直接关闭面板返回已核验排序
+        var alreadySelected = FindOption(current, sort, onlySelected: true);
+        if (alreadySelected is { } pre && SortOptionLabels(sort).Contains(LabelOf(current.Elements[pre.Index])))
+        {
+            var verifiedPre = LabelOf(current.Elements[pre.Index]);
+            await TryEscapeAsync(tabId, ct).ConfigureAwait(false);
+            return (current, verifiedPre);
+        }
+
+        var target = FindOption(current, sort, onlySelected: false);
+        if (target is null)
         {
             await TryEscapeAsync(tabId, ct).ConfigureAwait(false);
-            throw new SearchAbortException("sort_option_not_found", $"打开筛选后未找到「{targetLabel}」排序选项。", retryable: true);
+            throw new SearchAbortException("sort_option_not_found", $"筛选面板中未找到「{targetLabel}」排序选项。", retryable: true);
         }
 
+        var chosenIdx = target.Value.Index;
         await RunBrowserActionGuardedAsync(
-            new BrowserAction { Kind = ActionType.Click, Target = $"{chosen.Key}#{chosenIdx}" },
+            new BrowserAction { Kind = ActionType.Click, Target = $"{current.Elements[chosenIdx].Key}#{chosenIdx}" },
             current with { TabId = tabId }, ct).ConfigureAwait(false);
 
-        for (var attempt = 0; attempt < 8; attempt++)
+        var reopenedToVerify = false;
+        for (var attempt = 0; attempt < 10; attempt++)
         {
-            await _delay(TimeSpan.FromSeconds(0.9), ct).ConfigureAwait(false);
+            await _delay(TimeSpan.FromSeconds(0.8), ct).ConfigureAwait(false);
             try
             {
                 current = await ObserveGuardedAsync(tabId, ct).ConfigureAwait(false);
@@ -358,16 +381,36 @@ public sealed class PublicNoteSearchService(
             }
             EnsureNoHardBlock(current, profile);
             tabId = current.TabId ?? tabId;
-            var typeOk = ActiveTypeLabel(current) is "" || ActiveTypeLabel(current) == typeLabel;
-            if (IsSortSatisfied(current, sort) && typeOk)
+
+            if (HasSortOptions(current))
             {
-                if (current.Elements.Any(e => e.Key == "xhs.pub_search_sort_option" && e.Visible))
+                var active = FindOption(current, sort, onlySelected: true);
+                var typeOk = ActiveTypeLabel(current) is "" || ActiveTypeLabel(current) == typeLabel;
+                if (active is { } act && SortOptionLabels(sort).Contains(LabelOf(current.Elements[act.Index])) && typeOk)
+                {
+                    var verified = LabelOf(current.Elements[act.Index]);
                     await TryEscapeAsync(tabId, ct).ConfigureAwait(false);
-                return current;
+                    return (current, verified);
+                }
+            }
+            else if (!reopenedToVerify && attempt >= 1)
+            {
+                // 点击选项后平台自动收起面板：再展开一次核验激活选项确实为目标排序，验完用 Escape 关闭
+                reopenedToVerify = true;
+                try
+                {
+                    current = await EnsureFilterPanelOpenAsync(tabId, current, ct).ConfigureAwait(false);
+                    tabId = current.TabId ?? tabId;
+                    continue;
+                }
+                catch (SearchAbortException) when (!ct.IsCancellationRequested)
+                {
+                    // 打不开面板做核验则按 sort_not_applied 诚实失败
+                }
             }
         }
 
-        throw new SearchAbortException("sort_not_applied", $"已点击「{targetLabel}」排序但未确认生效，当前排序标签为「{ActiveSortLabel(current)}」。", retryable: true);
+        throw new SearchAbortException("sort_not_applied", $"已点击「{targetLabel}」排序但未能在筛选面板确认激活态，未按该排序提取结果。", retryable: true);
     }
 
     private async Task TryEscapeAsync(ulong? tabId, CancellationToken ct)
@@ -428,7 +471,7 @@ public sealed class PublicNoteSearchService(
     private static readonly string[] SearchSelectorKeys =
     [
         "xhs.pub_search_layout", "xhs.pub_search_type_tab", "xhs.pub_search_type_active",
-        "xhs.pub_search_filter", "xhs.pub_search_sort_tab", "xhs.pub_search_sort_active", "xhs.pub_search_sort_option",
+        "xhs.pub_search_filter", "xhs.pub_search_sort_option",
         "xhs.pub_feed_card", "xhs.pub_card_cover", "xhs.pub_card_title", "xhs.pub_card_author", "xhs.pub_card_like",
         "xhs.pub_note_container", "xhs.pub_profile_self_link", "xhs.pub_login_modal", "xhs.guard_captcha",
     ];

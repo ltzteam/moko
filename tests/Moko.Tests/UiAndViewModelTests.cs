@@ -276,6 +276,13 @@ internal sealed class FakeInteractions : IUserInteractions
         LastConfirmationMessage = message;
         return Task.FromResult(ConfirmationResult);
     }
+    public IReadOnlyList<string>? ChatMedia { get; set; }
+    public int PickChatMediaCalls { get; private set; }
     public Task<IReadOnlyList<string>> PickImagesAsync() => Task.FromResult(Images);
+    public Task<IReadOnlyList<string>> PickChatMediaAsync()
+    {
+        PickChatMediaCalls++;
+        return Task.FromResult(ChatMedia ?? Images);
+    }
     public Task<IReadOnlyList<string>> PickDocumentsAsync() => Task.FromResult<IReadOnlyList<string>>([]);
 }

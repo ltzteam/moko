@@ -91,14 +91,18 @@ public sealed partial class MessageItemViewModel : ViewModelBase
     public string RoleLabel { get; }
     [ObservableProperty] private string _content;
     [ObservableProperty] private string _status;
+    [ObservableProperty] private string _attachmentText = "";
 
     public bool HasStatus => !string.IsNullOrWhiteSpace(Status);
     public bool HasContent => Content.Length > 0;
     public bool IsStreaming => Status == "生成中";
+    public bool HasAttachmentText => !string.IsNullOrWhiteSpace(AttachmentText);
     public bool CanRetry => _retry is not null && Status is "失败" or "已停止";
     public IAsyncRelayCommand RetryCommand { get; }
 
     partial void OnContentChanged(string value) => OnPropertyChanged(nameof(HasContent));
+
+    partial void OnAttachmentTextChanged(string value) => OnPropertyChanged(nameof(HasAttachmentText));
 
     partial void OnStatusChanged(string value)
     {

@@ -184,4 +184,39 @@ public sealed class VideoUploadUiTests
         public Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken)
             => Task.FromResult(new PublishTaskResult(task.Id, task.PlatformId, PublishTaskStatus.Succeeded, AdapterState.Create("done"), "", [], []));
     }
+
+    [AvaloniaFact]
+    public async Task Chat_media_button_actually_allows_picking_video_files()
+    {
+        var (ws, interactions, _) = CreateWs();
+        var mp4 = NewMp4();
+        try
+        {
+            interactions.Images = []; // 图片选择器返回空：证明走的是支持视频的选择器而非纯图片
+            interactions.ChatMedia = [mp4];
+            await ws.AddChatImagesCommand.ExecuteAsync(null);
+            Assert.Equal(1, interactions.PickChatMediaCalls);
+            Assert.Single(ws.PendingAttachments);
+            Assert.True(ws.PendingAttachments[0].IsVideo);
+        }
+        finally { File.Delete(mp4); }
+    }
+
+    [AvaloniaFact]
+    public async Task Over_duration_video_is_rejected_before_import()
+    {
+        var (ws, interactions, _) = CreateWs();
+        await ws.CreateBlankCommand.ExecuteAsync(null);
+        var cap = new XiaohongshuAdapter().Capability;
+        var longPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".mp4");
+        File.WriteAllBytes(longPath, XiaohongshuVideoPublishTests.BuildMp4(cap.MaxVideoDurationSeconds + 60, 1000));
+        try
+        {
+            interactions.Images = [longPath];
+            await ws.AddDraftVideosCommand.ExecuteAsync(null);
+            Assert.Empty(ws.Assets);
+            Assert.Contains("时长", ws.StatusMessage);
+        }
+        finally { File.Delete(longPath); }
+    }
 }

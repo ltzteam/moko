@@ -232,4 +232,58 @@ public sealed class AgentStreamUxTests
             yield return new TextDelta("C的回复");
         }
     }
+
+    [AvaloniaFact]
+    public async Task Turn_launch_failure_restores_composer_and_pending_attachments_without_phantom_bubble()
+    {
+        using var fixture = new TestStore();
+        var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
+            new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load()),
+            new PublishService(fixture.Store, new NullRunner()), new FakeInteractions());
+
+        var mp4 = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".mp4");
+        File.WriteAllBytes(mp4, XiaohongshuVideoPublishTests.BuildMp4(5, 1000));
+        try
+        {
+            await workspace.AttachDroppedPathsAsync([mp4]);
+            Assert.Single(workspace.PendingAttachments);
+            workspace.Composer = "附带视频的说明";
+            // 设置一个 store 中不存在的会话 ID，使 agent 在写入 user 消息前抛「对话不存在」
+            workspace.CurrentSessionId = Guid.NewGuid();
+
+            await workspace.SendCommand.ExecuteAsync(null);
+            await PumpUiAsync();
+
+            Assert.True(workspace.IsStatusError, workspace.StatusMessage);
+            Assert.Equal("附带视频的说明", workspace.Composer);
+            Assert.Single(workspace.PendingAttachments);
+            Assert.DoesNotContain(workspace.Messages, m => m.IsUser && m.Content == "附带视频的说明");
+        }
+        finally { File.Delete(mp4); }
+    }
+
+    [AvaloniaFact]
+    public async Task User_bubble_shows_attached_file_summary_after_send()
+    {
+        using var fixture = new TestStore();
+        var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
+            new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel([new TextDelta("收到")]), CreativeSkill.Load()),
+            new PublishService(fixture.Store, new NullRunner()), new FakeInteractions());
+
+        var mp4 = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + "-clip.mp4");
+        File.WriteAllBytes(mp4, XiaohongshuVideoPublishTests.BuildMp4(5, 1000));
+        try
+        {
+            await workspace.AttachDroppedPathsAsync([mp4]);
+            workspace.Composer = "帮我把这个视频发出去";
+            await workspace.SendCommand.ExecuteAsync(null);
+            await PumpUiAsync();
+
+            var userBubble = workspace.Messages.FirstOrDefault(m => m.IsUser);
+            Assert.NotNull(userBubble);
+            Assert.True(userBubble!.HasAttachmentText);
+            Assert.Contains("clip.mp4", userBubble.AttachmentText);
+        }
+        finally { File.Delete(mp4); }
+    }
 }

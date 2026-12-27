@@ -25,7 +25,7 @@ public sealed class XiaohongshuPublicLiveSampleTests
     public async Task Public_live_samples_replay_offline_successfully()
     {
         var registry = PlatformCatalog.CreateRegistry();
-        foreach (var name in new[] { "live_explore_home", "live_search_result", "live_public_note_detail" })
+        foreach (var name in new[] { "live_explore_home", "live_search_result", "live_public_note_detail", "search_sort_general_live" })
         {
             var sample = await Load(name);
             var report = PlatformScenarioReplay.Run(registry, sample);
