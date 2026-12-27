@@ -165,8 +165,6 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [ObservableProperty] private bool _manualPublishOpen;
     [ObservableProperty] private bool _hasPublishNode;
     [ObservableProperty] private bool _inlinePublishExpanded = true;
-    [ObservableProperty] private bool _newDraftIncludeXiaohongshu = true;
-    [ObservableProperty] private bool _newDraftIncludeTwitter;
     [ObservableProperty] private bool _syncPanelOpen;
 
     public Guid? CurrentCreationId => _draft?.CreationId;
@@ -594,53 +592,37 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     private void Stop() => CancelActiveAndQueuedTurns();
 
     [RelayCommand]
-    private Task CreateBlankAsync() => CreateBlankForPlatformAsync(PlatformIds.Xiaohongshu);
+    private async Task CreateBlankAsync() => await CreateBlankForPlatformAsync(ResolveDefaultNewDraftPlatform());
 
-    [RelayCommand]
-    private Task CreateTwitterBlankAsync() => CreateBlankForPlatformAsync(PlatformIds.Twitter);
-
-    [RelayCommand]
-    private async Task CreateSelectedPlatformsAsync()
+    private string ResolveDefaultNewDraftPlatform()
     {
-        var selected = new List<string>();
-        if (NewDraftIncludeXiaohongshu) selected.Add(PlatformIds.Xiaohongshu);
-        if (NewDraftIncludeTwitter) selected.Add(PlatformIds.Twitter);
-        if (selected.Count == 0)
+        if (_draft is not null)
         {
-            SetStatus("请至少勾选一个创作平台。", "warning");
-            return;
+            var primaryId = _store.GetPrimaryDraftId(_draft.CreationId);
+            var primary = primaryId is { } id ? _store.GetDraft(id) : null;
+            return (primary ?? _draft).PlatformId;
         }
-        await CreatePlatformsCoreAsync(selected, forceNewCreation: false);
+        if (CurrentSessionId is { } sid && _store.GetActiveCreationId(sid) is { } creationId)
+        {
+            var primaryId = _store.GetPrimaryDraftId(creationId);
+            var primary = primaryId is { } id ? _store.GetDraft(id) : null;
+            if (primary is not null) return primary.PlatformId;
+        }
+        return PlatformIds.Xiaohongshu;
     }
 
     private async Task CreateBlankForPlatformAsync(string platformId)
     {
-        await CreatePlatformsCoreAsync([platformId], forceNewCreation: false);
-    }
-
-    private async Task CreatePlatformsCoreAsync(IReadOnlyList<string> platforms, bool forceNewCreation)
-    {
         if (Busy || !await CanLeaveAsync("新建空白创作")) return;
-        var hasExistingWorkInSession = CurrentSessionId is { } sid && _store.GetActiveCreationId(sid) is not null;
         if (CurrentSessionId is null)
         {
-            var session = _store.CreateSession(platforms.Count > 1 ? "多平台创作" : platforms[0] == PlatformIds.Twitter ? "Twitter 创作" : "未命名创作");
+            var session = _store.CreateSession(platformId == PlatformIds.Twitter ? "Twitter 创作" : "未命名创作");
             CurrentSessionId = session.Id;
             IsStarting = false;
         }
 
-        CreationDraft first;
-        if (!forceNewCreation && hasExistingWorkInSession)
-        {
-            first = _creations.CreateBlank(CurrentSessionId.Value, platforms[0]);
-            foreach (var platform in platforms.Skip(1)) _creations.CreateBlank(CurrentSessionId.Value, platform);
-        }
-        else
-        {
-            var created = _creations.CreateBlankVariants(CurrentSessionId.Value, platforms);
-            first = created[0];
-        }
-        ApplyDraft(first, true);
+        var draft = _creations.CreateBlank(CurrentSessionId.Value, platformId);
+        ApplyDraft(draft, true);
         RefreshSessions();
     }
 

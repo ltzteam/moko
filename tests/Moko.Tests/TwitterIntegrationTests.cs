@@ -128,7 +128,9 @@ public sealed class TwitterIntegrationTests
         var workspace = new CreativeWorkspaceViewModel(fixture.Store, fixture.Creations, fixture.Assets,
             new CreativeAgent(fixture.Store, fixture.Creations, new FakeChatModel(), CreativeSkill.Load()), publish, interactions);
 
-        await workspace.CreateTwitterBlankCommand.ExecuteAsync(null);
+        var session = fixture.Store.CreateSession("Twitter 创作");
+        fixture.Creations.CreateBlank(session.Id, PlatformIds.Twitter);
+        await workspace.SelectSessionCommand.ExecuteAsync(session.Id);
 
         Assert.True(workspace.HasDraft);
         Assert.True(workspace.IsTwitterDraft);
