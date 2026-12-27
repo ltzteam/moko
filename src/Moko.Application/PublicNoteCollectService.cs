@@ -7,6 +7,7 @@ public sealed record PublicCollectRequest
     public ulong? TabId { get; init; }
     public string? Keyword { get; init; }
     public string Type { get; init; } = "all";
+    public string Sort { get; init; } = "general";
     public IReadOnlyList<string>? NoteIds { get; init; }
     public int MaxNotes { get; init; } = 5;
     public bool IncludeComments { get; init; }
@@ -75,7 +76,7 @@ public sealed class PublicNoteCollectService(
         if (!string.IsNullOrWhiteSpace(request.Keyword))
         {
             var search = await new PublicNoteSearchService(registry, executor, browserGate, delayAsync).SearchAsync(
-                new PublicSearchRequest { Keyword = request.Keyword, Type = request.Type, Limit = maxNotes, MaxScrolls = 2 }, ct).ConfigureAwait(false);
+                new PublicSearchRequest { Keyword = request.Keyword, Type = request.Type, Sort = request.Sort, Limit = maxNotes, MaxScrolls = 2 }, ct).ConfigureAwait(false);
             if (!search.Ok || search.TabId is null)
                 return new PublicCollectResult { Ok = false, Error = search.Error ?? new SensingErrorInfo { Code = "search_failed", Message = "搜索未返回可用标签页。" } };
             tabId = search.TabId.Value;

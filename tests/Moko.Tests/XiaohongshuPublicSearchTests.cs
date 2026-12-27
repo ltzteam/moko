@@ -223,7 +223,7 @@ public sealed class XiaohongshuPublicSearchTests
         {
             new JsonObject { ["keyword"] = "   " },
             new JsonObject { ["keyword"] = "装修", ["type"] = "user" },
-            new JsonObject { ["keyword"] = "装修", ["sort"] = "latest" },
+            new JsonObject { ["keyword"] = "装修", ["sort"] = "bogus" },
         })
         {
             var res = JsonDocument.Parse(await tools.ExecuteAsync(new ModelToolCall("b1", "search_public_notes", badArgs), CancellationToken.None)).RootElement;
@@ -257,6 +257,110 @@ public sealed class XiaohongshuPublicSearchTests
         var riskRes = JsonDocument.Parse(await tools.ExecuteAsync(new ModelToolCall("b3", "search_public_notes", new JsonObject { ["keyword"] = "装修", ["tab_id"] = 3 }), CancellationToken.None)).RootElement;
         Assert.False(riskRes.GetProperty("ok").GetBoolean());
         Assert.Equal("risk_redirect", riskRes.GetProperty("error").GetProperty("code").GetString());
+        Assert.DoesNotContain(exec.Actions, a => a.Kind == ActionType.Scroll);
+    }
+
+    private static void AddSortElements(Observation obs, string activeSort, bool panelOpen)
+    {
+        obs.Elements.Add(El("xhs.pub_search_filter", 1330, 88, 60, 32, "筛选", cls: "filter"));
+        obs.Elements.Add(El("xhs.pub_search_sort_active", 196, 156, 40, 20, activeSort, cls: "tab active"));
+        obs.Elements.Add(El("xhs.pub_search_sort_tab", 196, 156, 40, 20, activeSort, cls: "tab active"));
+        if (!panelOpen) return;
+        string[] opts = ["综合", "最新", "最热"];
+        for (var i = 0; i < opts.Length; i++)
+            obs.Elements.Add(El("xhs.pub_search_sort_option", 1330, 130 + i * 36, 88, 32, opts[i], cls: "filter-option" + (opts[i] == activeSort ? " active" : "")));
+    }
+
+    [Fact]
+    public async Task Search_sort_latest_opens_filter_clicks_option_and_verifies_active_sort()
+    {
+        var exec = new FakeEffectExecutor();
+        string simUrl = "https://www.xiaohongshu.com/explore";
+        var simSort = "综合";
+        var panelOpen = false;
+
+        exec.OnExecuteAsync = (action, obs) =>
+        {
+            if (action.Kind == ActionType.Navigate)
+            {
+                simUrl = action.Url + "&type=51";
+                simSort = "综合";
+                panelOpen = false;
+            }
+            else if (action.Kind == ActionType.Click)
+            {
+                var target = action.Target ?? "";
+                if (target.StartsWith("xhs.pub_search_filter#", StringComparison.Ordinal)) panelOpen = true;
+                else if (target.StartsWith("xhs.pub_search_sort_option#", StringComparison.Ordinal))
+                {
+                    var idx = int.Parse(target.Split('#')[1]);
+                    var clicked = obs.Elements[idx];
+                    Assert.Equal("xhs.pub_search_sort_option", clicked.Key);
+                    simSort = clicked.Text!;
+                    panelOpen = false;
+                }
+            }
+            else if (action.Kind == ActionType.KeyPress) panelOpen = false;
+            return Task.CompletedTask;
+        };
+        exec.OnObserve = q =>
+        {
+            var obs = BuildListObs(simUrl, 77, "全部", 10);
+            AddSortElements(obs, simSort, panelOpen);
+            return obs;
+        };
+
+        var (tools, _, _) = CreateTools(exec);
+        var def = tools.ToolDefinitions.Single(d => d.Name == "search_public_notes");
+        Assert.Contains("latest", def.InputSchema.ToJsonString());
+
+        var json = await tools.ExecuteAsync(new ModelToolCall("s-sort", "search_public_notes", new JsonObject
+        {
+            ["keyword"] = "装修",
+            ["sort"] = "latest",
+            ["max_scrolls"] = 0,
+        }), CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        Assert.True(root.GetProperty("ok").GetBoolean(), root.ToString());
+        Assert.Equal("latest", root.GetProperty("sort").GetString());
+        Assert.Equal("最新", root.GetProperty("active_sort_label").GetString());
+        Assert.Contains(exec.Actions, a => a.Kind == ActionType.Click && (a.Target ?? "").StartsWith("xhs.pub_search_filter#", StringComparison.Ordinal));
+        Assert.Contains(exec.Actions, a => a.Kind == ActionType.Click && (a.Target ?? "").StartsWith("xhs.pub_search_sort_option#", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Search_sort_reports_sort_not_applied_when_active_label_never_changes()
+    {
+        var exec = new FakeEffectExecutor();
+        var panelOpen = false;
+        exec.OnExecuteAsync = (action, _) =>
+        {
+            if (action.Kind == ActionType.Click && (action.Target ?? "").StartsWith("xhs.pub_search_filter#", StringComparison.Ordinal)) panelOpen = true;
+            else if (action.Kind == ActionType.Click && (action.Target ?? "").StartsWith("xhs.pub_search_sort_option#", StringComparison.Ordinal)) panelOpen = false;
+            else if (action.Kind == ActionType.KeyPress) panelOpen = false;
+            return Task.CompletedTask;
+        };
+        exec.OnObserve = q =>
+        {
+            // 模拟平台没有真正切换排序：激活标签恒为「综合」
+            var obs = BuildListObs("https://www.xiaohongshu.com/search_result?keyword=x&type=51", 3, "全部", 10);
+            AddSortElements(obs, "综合", panelOpen);
+            return obs;
+        };
+
+        var (tools, _, _) = CreateTools(exec);
+        var json = await tools.ExecuteAsync(new ModelToolCall("s-bad", "search_public_notes", new JsonObject
+        {
+            ["keyword"] = "装修",
+            ["sort"] = "hottest",
+            ["max_scrolls"] = 0,
+        }), CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(json);
+        Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
+        Assert.Equal("sort_not_applied", doc.RootElement.GetProperty("error").GetProperty("code").GetString());
         Assert.DoesNotContain(exec.Actions, a => a.Kind == ActionType.Scroll);
     }
 

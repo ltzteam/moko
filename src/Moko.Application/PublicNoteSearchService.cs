@@ -27,7 +27,7 @@ public sealed class PublicNoteSearchService(
         string? validationError = null;
         if (keyword.Length == 0 || keyword.Length > 80) validationError = "keyword 不能为空且长度不能超过 80 字符。";
         else if (type is not ("all" or "image_text" or "video")) validationError = "type 仅支持 all（全部）、image_text（图文）、video（视频）。";
-        else if (sort != "general") validationError = "当前仅支持 sort=general（综合）；最新/最热排序待实机校准后再开放。";
+        else if (sort is not ("general" or "latest" or "hottest")) validationError = "sort 仅支持 general（综合）、latest（最新）、hottest（最热）。";
         if (validationError is not null)
         {
             return new PublicSearchResult
@@ -55,7 +55,7 @@ public sealed class PublicNoteSearchService(
             try
             {
                 var initial = await ObserveGuardedAsync(request.TabId, cancellationToken).ConfigureAwait(false);
-                if (!HasHardBlock(initial, profile) && IsSearchPage(initial) && SameKeyword(initial.Url, keyword) && ActiveTypeLabel(initial) == label)
+                if (!HasHardBlock(initial, profile) && IsSearchPage(initial) && SameKeyword(initial.Url, keyword) && ActiveTypeLabel(initial) == label && IsSortSatisfied(initial, sort))
                 {
                     current = initial;
                     tabId = initial.TabId ?? request.TabId;
@@ -86,6 +86,12 @@ public sealed class PublicNoteSearchService(
                     new BrowserAction { Kind = ActionType.Click, Target = $"{match.e.Key}#{match.idx}" },
                     fresh with { TabId = fresh.TabId ?? tabId }, cancellationToken).ConfigureAwait(false);
                 current = await WaitForSearchLayoutAsync(fresh.TabId ?? tabId, label, onlyLayout: false, cancellationToken).ConfigureAwait(false);
+                tabId = current.TabId ?? tabId;
+            }
+
+            if (!IsSortSatisfied(current, sort))
+            {
+                current = await ApplySortAsync(tabId, label, sort, cancellationToken).ConfigureAwait(false);
                 tabId = current.TabId ?? tabId;
             }
 
@@ -150,6 +156,7 @@ public sealed class PublicNoteSearchService(
                 ScrolledCount = scrolled,
                 StopReason = stopReason,
                 ActiveTypeLabel = ActiveTypeLabel(current),
+                ActiveSortLabel = ActiveSortLabel(current),
             };
         }
         catch (SearchAbortException ex)
@@ -242,6 +249,135 @@ public sealed class PublicNoteSearchService(
         if (hard is not null) throw new SearchAbortException(hard.Code, hard.Message, retryable: hard.Code == "risk_redirect");
     }
 
+    private static string[] SortOptionLabels(string sort) => sort switch
+    {
+        "latest" => ["最新", "最新发布"],
+        "hottest" => ["最热", "最多点赞"],
+        _ => ["综合", "综合排序"],
+    };
+
+    private static bool IsSortSatisfied(Observation obs, string sort)
+    {
+        var active = ActiveSortLabel(obs);
+        if (string.IsNullOrEmpty(active)) return sort == "general";
+        return SortOptionLabels(sort).Any(l => active == l || active.StartsWith(l, StringComparison.Ordinal));
+    }
+
+    private static string ActiveSortLabel(Observation obs)
+    {
+        var node = obs.Elements.FirstOrDefault(e => e.Key == "xhs.pub_search_sort_active" && e.Safe && e.Visible);
+        if (node is not null) return LabelOf(node);
+        var firstTab = obs.Elements.FirstOrDefault(e => e.Key == "xhs.pub_search_sort_tab" && e.Safe && e.Visible);
+        return firstTab is null ? "" : LabelOf(firstTab);
+    }
+
+    private async Task<Observation> ApplySortAsync(ulong? tabId, string typeLabel, string sort, CancellationToken ct)
+    {
+        var profile = registry.TryGetSensingProfile("xiaohongshu");
+        var targetLabel = SortOptionLabels(sort)[0];
+        var current = await ObserveGuardedAsync(tabId, ct).ConfigureAwait(false);
+        EnsureNoHardBlock(current, profile);
+        tabId = current.TabId ?? tabId;
+        if (IsSortSatisfied(current, sort)) return current;
+
+        var filterIdx = -1;
+        for (var i = 0; i < current.Elements.Count; i++)
+        {
+            var e = current.Elements[i];
+            if (e.Key == "xhs.pub_search_filter" && e.Safe && e.Visible && e.Enabled) { filterIdx = i; break; }
+        }
+        if (filterIdx < 0)
+            throw new SearchAbortException("sort_filter_not_found", "当前搜索页未找到可见的「筛选」入口，无法切换排序。", retryable: true);
+
+        await RunBrowserActionGuardedAsync(
+            new BrowserAction { Kind = ActionType.Click, Target = $"xhs.pub_search_filter#{filterIdx}" },
+            current with { TabId = tabId }, ct).ConfigureAwait(false);
+        await _delay(TimeSpan.FromSeconds(0.7), ct).ConfigureAwait(false);
+
+        var optionLabels = SortOptionLabels(sort);
+        var found = false;
+        ElementSnapshot? chosen = null;
+        var chosenIdx = -1;
+        for (var attempt = 0; attempt < 4 && !found; attempt++)
+        {
+            if (attempt > 0) await _delay(TimeSpan.FromSeconds(0.6), ct).ConfigureAwait(false);
+            try
+            {
+                current = await ObserveGuardedAsync(tabId, ct).ConfigureAwait(false);
+                EnsureNoHardBlock(current, profile);
+                tabId = current.TabId ?? tabId;
+            }
+            catch (ExecutorException) when (!ct.IsCancellationRequested)
+            {
+                continue;
+            }
+
+            foreach (var label in optionLabels)
+            {
+                var candidates = new List<(int Idx, double Area)>();
+                for (var i = 0; i < current.Elements.Count; i++)
+                {
+                    var e = current.Elements[i];
+                    if (e.Key != "xhs.pub_search_sort_option" || !e.Safe || !e.Visible || !e.Enabled) continue;
+                    var text = LabelOf(e);
+                    if (text != label) continue;
+                    candidates.Add((i, e.Bounds.Width * e.Bounds.Height));
+                }
+                if (candidates.Count == 0) continue;
+                var best = candidates.OrderBy(c => c.Area).First();
+                chosenIdx = best.Idx;
+                chosen = current.Elements[chosenIdx];
+                found = true;
+                break;
+            }
+        }
+
+        if (!found || chosen is null)
+        {
+            await TryEscapeAsync(tabId, ct).ConfigureAwait(false);
+            throw new SearchAbortException("sort_option_not_found", $"打开筛选后未找到「{targetLabel}」排序选项。", retryable: true);
+        }
+
+        await RunBrowserActionGuardedAsync(
+            new BrowserAction { Kind = ActionType.Click, Target = $"{chosen.Key}#{chosenIdx}" },
+            current with { TabId = tabId }, ct).ConfigureAwait(false);
+
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            await _delay(TimeSpan.FromSeconds(0.9), ct).ConfigureAwait(false);
+            try
+            {
+                current = await ObserveGuardedAsync(tabId, ct).ConfigureAwait(false);
+            }
+            catch (ExecutorException) when (!ct.IsCancellationRequested)
+            {
+                continue;
+            }
+            EnsureNoHardBlock(current, profile);
+            tabId = current.TabId ?? tabId;
+            var typeOk = ActiveTypeLabel(current) is "" || ActiveTypeLabel(current) == typeLabel;
+            if (IsSortSatisfied(current, sort) && typeOk)
+            {
+                if (current.Elements.Any(e => e.Key == "xhs.pub_search_sort_option" && e.Visible))
+                    await TryEscapeAsync(tabId, ct).ConfigureAwait(false);
+                return current;
+            }
+        }
+
+        throw new SearchAbortException("sort_not_applied", $"已点击「{targetLabel}」排序但未确认生效，当前排序标签为「{ActiveSortLabel(current)}」。", retryable: true);
+    }
+
+    private async Task TryEscapeAsync(ulong? tabId, CancellationToken ct)
+    {
+        try
+        {
+            await RunBrowserActionGuardedAsync(
+                new BrowserAction { Kind = ActionType.KeyPress, Key = "Escape" },
+                new Observation { TabId = tabId }, ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { }
+    }
+
     private static string ActiveTypeLabel(Observation obs)
     {
         var node = obs.Elements.FirstOrDefault(e => e.Key == "xhs.pub_search_type_active" && e.Safe);
@@ -289,6 +425,7 @@ public sealed class PublicNoteSearchService(
     private static readonly string[] SearchSelectorKeys =
     [
         "xhs.pub_search_layout", "xhs.pub_search_type_tab", "xhs.pub_search_type_active",
+        "xhs.pub_search_filter", "xhs.pub_search_sort_tab", "xhs.pub_search_sort_active", "xhs.pub_search_sort_option",
         "xhs.pub_feed_card", "xhs.pub_card_cover", "xhs.pub_card_title", "xhs.pub_card_author", "xhs.pub_card_like",
         "xhs.pub_note_container", "xhs.pub_profile_self_link", "xhs.pub_login_modal", "xhs.guard_captcha",
     ];

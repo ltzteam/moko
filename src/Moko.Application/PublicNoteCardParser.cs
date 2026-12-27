@@ -36,6 +36,7 @@ public sealed record PublicSearchResult
     public int ScrolledCount { get; init; }
     public string StopReason { get; init; } = "";
     public string ActiveTypeLabel { get; init; } = "";
+    public string ActiveSortLabel { get; init; } = "";
     public SensingErrorInfo? Error { get; init; }
 }
 
