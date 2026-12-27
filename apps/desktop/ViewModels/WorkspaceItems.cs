@@ -53,13 +53,17 @@ public sealed partial class AssetItemViewModel : ViewModelBase
         MoveLeftCommand = new AsyncRelayCommand(() => move(asset.Id, Position - 1));
         MoveRightCommand = new AsyncRelayCommand(() => move(asset.Id, Position + 1));
         RemoveCommand = new AsyncRelayCommand(() => remove(asset.Id));
-        try { Image = new Bitmap(asset.Path); } catch { }
+        if (!IsVideo)
+        {
+            try { Image = new Bitmap(asset.Path); } catch { }
+        }
     }
 
     public LocalAsset Asset { get; }
+    public bool IsVideo => CreativeWorkspaceViewModel.IsVideoAsset(Asset);
     [ObservableProperty] private int _position;
     public string Name => Asset.OriginalName;
-    public string PositionText => $"图片 {Position + 1}";
+    public string PositionText => IsVideo ? "视频" : $"图片 {Position + 1}";
     partial void OnPositionChanged(int value) => OnPropertyChanged(nameof(PositionText));
     public Bitmap? Image { get; }
     public AsyncRelayCommand MoveLeftCommand { get; }
@@ -206,12 +210,13 @@ public sealed partial class SessionItemViewModel : ViewModelBase
 
 public sealed class PendingAttachmentItemViewModel : ViewModelBase
 {
-    public PendingAttachmentItemViewModel(Guid key, string name, Bitmap? thumbnail, bool isImage, Action<PendingAttachmentItemViewModel> remove)
+    public PendingAttachmentItemViewModel(Guid key, string name, Bitmap? thumbnail, bool isImage, Action<PendingAttachmentItemViewModel> remove, bool isVideo = false)
     {
         Key = key;
         Name = name;
         Thumbnail = thumbnail;
         IsImage = isImage;
+        IsVideo = isVideo;
         RemoveCommand = new RelayCommand(() => remove(this));
     }
 
@@ -219,6 +224,8 @@ public sealed class PendingAttachmentItemViewModel : ViewModelBase
     public string Name { get; }
     public Bitmap? Thumbnail { get; }
     public bool IsImage { get; }
-    public bool IsDocument => !IsImage;
+    public bool IsVideo { get; }
+    public string BadgeText => IsVideo ? "视频" : "文";
+    public bool IsDocument => !IsImage && !IsVideo;
     public IRelayCommand RemoveCommand { get; }
 }

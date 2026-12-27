@@ -181,6 +181,16 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public bool ShowCoverPreview => ShowPreview && PreviewIsCover;
     public bool ShowCoverToggle => CanvasIsPreview && !IsTwitterDraft;
     public bool IsTwitterDraft => _draft?.PlatformId == PlatformIds.Twitter;
+    public static bool IsVideoAsset(LocalAsset asset) =>
+        asset.MediaType.StartsWith("video/", StringComparison.OrdinalIgnoreCase) ||
+        Path.GetExtension(asset.Path).ToLowerInvariant() is ".mp4" or ".mov";
+
+    public bool HasVideoAsset => Assets.Any(a => a.IsVideo);
+    public bool CanAddVideo => IsEditorEditable && CurrentCapability is { AllowedVideoExtensions.Count: > 0 };
+    public string VideoEntryTooltip => !IsEditorEditable ? "当前状态不可编辑"
+        : CurrentCapability is { AllowedVideoExtensions.Count: > 0 } ? "选择 1 个本地 MP4/MOV 视频（单视频笔记，不能与图片混传）"
+        : "当前平台不支持视频笔记发布";
+
     public PlatformCapability? CurrentCapability => _draft is not null && _platforms.TryGet(_draft.PlatformId, out var adapter) ? adapter.Capability : null;
     public bool ShowTitleField => CurrentCapability?.SupportsTitle ?? true;
     public bool ShowScheduleField => CurrentCapability?.SupportsSchedule ?? false;
@@ -198,12 +208,12 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public bool ShowXhsFullPreview => ShowFullPreview && !IsTwitterDraft;
     public bool ShowTwitterPreview => ShowFullPreview && IsTwitterDraft;
     public string CoverPreviewFooter => IsTwitterDraft ? "实际展示以 Twitter 为准" : "实际展示以小红书为准";
-    public string AssetHintText => CurrentCapability is { } cap
+    public string AssetHintText => HasVideoAsset ? "已添加 1 个视频。视频笔记需要且仅需要 1 个视频，不能与图片混传。" : CurrentCapability is { } cap
         ? cap.MinMediaCount == 0
             ? $"还没有配图。{cap.ShortName} 图片可选（最多 {cap.MaxMediaCount} 张），也可以纯文字发布。"
             : $"还没有配图。{cap.ShortName}图文发布需要 {cap.MinMediaCount}–{cap.MaxMediaCount} 张图片。"
         : "";
-    public string AssetCoverHint => CurrentCapability is { } cap ? (cap.MinMediaCount == 0 ? $"最多 {cap.MaxMediaCount} 张图片" : "首图作为封面") : "";
+    public string AssetCoverHint => HasVideoAsset ? "单视频笔记（不可混传图片）" : CurrentCapability is { } cap ? (cap.MinMediaCount == 0 ? $"最多 {cap.MaxMediaCount} 张图片" : "首图作为封面") : "";
     public string TopicsHintText => CurrentCapability is { } cap
         ? cap.UsesWeightedBodyLength
             ? $"发布时自动拼为 #话题 接在正文末尾，并计入 {cap.MaxWeightedBodyLength} 字符限制。"
@@ -660,29 +670,35 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             catch (Exception error) { errors.Add($"{Path.GetFileName(path)}：{error.Message}"); }
         }
         RebuildPendingChips();
-        if (errors.Count > 0) SetStatus("部分图片未能添加：" + string.Join("；", errors), "error");
+        if (errors.Count > 0) SetStatus("部分附件未能添加：" + string.Join("；", errors), "error");
     }
 
     [RelayCommand]
     private async Task AddDraftImagesAsync()
     {
         if (_draft is null || !await SaveNowAsync()) return;
-        var paths = await _interactions.PickImagesAsync();
+        if (Assets.Any(a => a.IsVideo))
+        {
+            SetStatus("当前草稿包含视频，不能混传图片；请先移除视频后再添加图片。", "warning");
+            return;
+        }
+        var paths = (await _interactions.PickImagesAsync())
+            .Where(p => Path.GetExtension(p).ToLowerInvariant() is not ".mp4" and not ".mov").ToArray();
+        if (paths.Length == 0) return;
         string? limitMessage = null;
         if (CurrentCapability is { } cap && cap.MaxMediaCount > 0)
         {
-            var remaining = cap.MaxMediaCount - Assets.Count;
+            var imageCount = Assets.Count(a => !a.IsVideo);
+            var remaining = cap.MaxMediaCount - imageCount;
             if (remaining <= 0)
             {
                 SetStatus($"{cap.ShortName} 最多 {cap.MaxMediaCount} 张图片。", "warning");
                 return;
             }
-            if (paths.Count > remaining)
+            if (paths.Length > remaining)
             {
                 paths = paths.Take(remaining).ToArray();
-                limitMessage = cap.UsesWeightedBodyLength
-                    ? $"{cap.ShortName} 每条帖子最多 {cap.MaxMediaCount} 张图片，已仅添加可容纳的部分。"
-                    : $"{cap.ShortName} 最多 {cap.MaxMediaCount} 张图片，已仅添加可容纳的部分。";
+                limitMessage = $"{cap.ShortName} 每条帖子最多 {cap.MaxMediaCount} 张图片，已仅添加可容纳的部分。";
             }
         }
         var errors = new List<string>();
@@ -695,7 +711,68 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             }
             catch (Exception error) { errors.Add($"{Path.GetFileName(path)}：{error.Message}"); }
         }
+        NotifyMediaProperties();
         if (errors.Count > 0) SetStatus("笔记配图添加失败：" + string.Join("；", errors), "error");
+        else if (limitMessage is not null) SetStatus(limitMessage, "warning");
+    }
+
+    [RelayCommand]
+    private async Task AddDraftVideosAsync()
+    {
+        if (_draft is null) return;
+        if (!CanAddVideo)
+        {
+            SetStatus(VideoEntryTooltip, "warning");
+            return;
+        }
+        if (Assets.Any(a => a.IsVideo))
+        {
+            SetStatus("视频笔记仅支持 1 个视频，当前草稿已有视频；请先移除现有视频后再添加。", "warning");
+            return;
+        }
+        if (Assets.Any(a => !a.IsVideo))
+        {
+            SetStatus("小红书图片笔记与视频笔记不能混传：请先移除草稿中的全部图片，再添加视频。", "warning");
+            return;
+        }
+        if (!await SaveNowAsync()) return;
+        var cap = CurrentCapability!;
+        var allowedExts = new HashSet<string>(cap.AllowedVideoExtensions, StringComparer.OrdinalIgnoreCase);
+        var maxBytes = cap.MaxVideoBytes > 0 ? cap.MaxVideoBytes : 500L * 1024 * 1024;
+        var candidates = (await _interactions.PickVideosAsync()).ToList();
+        if (candidates.Count == 0) return;
+
+        var errors = new List<string>();
+        var validPaths = new List<string>();
+        foreach (var path in candidates)
+        {
+            if (!allowedExts.Contains(Path.GetExtension(path))) { errors.Add($"{Path.GetFileName(path)}：仅支持 MP4/MOV 视频"); continue; }
+            try
+            {
+                if (new FileInfo(path).Length > maxBytes) { errors.Add($"{Path.GetFileName(path)}：单个视频不能超过 {maxBytes / (1024 * 1024)} MiB"); continue; }
+            }
+            catch (Exception ex) { errors.Add($"{Path.GetFileName(path)}：{ex.Message}"); continue; }
+            validPaths.Add(path);
+        }
+
+        string? limitMessage = null;
+        if (validPaths.Count > 1)
+        {
+            validPaths = validPaths.Take(1).ToList();
+            limitMessage = "视频笔记需要且仅需要 1 个视频，已仅导入第一个。";
+        }
+
+        foreach (var path in validPaths)
+        {
+            try
+            {
+                var result = await _creations.ImportAssetAsync(_draft.Id, path, CancellationToken.None);
+                ApplyDraft(result.Draft, true);
+            }
+            catch (Exception error) { errors.Add($"{Path.GetFileName(path)}：{error.Message}"); }
+        }
+        NotifyMediaProperties();
+        if (errors.Count > 0) SetStatus("视频添加失败：" + string.Join("；", errors), "error");
         else if (limitMessage is not null) SetStatus(limitMessage, "warning");
     }
 
@@ -735,7 +812,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             var ext = Path.GetExtension(path).ToLowerInvariant();
             if (ext is ".jpg" or ".jpeg" or ".png" or ".webp" or ".mp4" or ".mov") imagePaths.Add(path);
             else if (ext is ".md" or ".txt") docPaths.Add(path);
-            else errors.Add($"{Path.GetFileName(path)}：仅支持图片或 md/txt 参考文档");
+            else errors.Add($"{Path.GetFileName(path)}：仅支持图片、MP4/MOV 视频或 md/txt 参考文档");
         }
         if (imagePaths.Count > 0) await AttachImageFilesAsync(imagePaths);
         if (docPaths.Count > 0) await AttachReferenceFilesAsync(docPaths);
@@ -785,9 +862,10 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             if (existing.TryGetValue(entry.Key, out var chip)) return chip;
             if (entry.Asset is not null)
             {
+                var isVideo = IsVideoAsset(entry.Asset);
                 Avalonia.Media.Imaging.Bitmap? thumbnail = null;
-                try { thumbnail = new Avalonia.Media.Imaging.Bitmap(entry.Asset.Path); } catch { }
-                return new PendingAttachmentItemViewModel(entry.Key, entry.DisplayName ?? entry.Asset.OriginalName, thumbnail, true, RemovePendingEntry);
+                if (!isVideo) { try { thumbnail = new Avalonia.Media.Imaging.Bitmap(entry.Asset.Path); } catch { } }
+                return new PendingAttachmentItemViewModel(entry.Key, entry.DisplayName ?? entry.Asset.OriginalName, thumbnail, !isVideo, RemovePendingEntry, isVideo);
             }
             return new PendingAttachmentItemViewModel(entry.Key, entry.Reference!.FileName, null, false, RemovePendingEntry);
         }).ToList();
@@ -969,6 +1047,15 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         RefreshCurrentTabValidationBadge();
     }
 
+    private void NotifyMediaProperties()
+    {
+        OnPropertyChanged(nameof(HasVideoAsset));
+        OnPropertyChanged(nameof(CanAddVideo));
+        OnPropertyChanged(nameof(VideoEntryTooltip));
+        OnPropertyChanged(nameof(AssetHintText));
+        OnPropertyChanged(nameof(AssetCoverHint));
+    }
+
     private void NotifyPlatformProperties()
     {
         OnPropertyChanged(nameof(IsTwitterDraft));
@@ -980,6 +1067,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(CoverPreviewFooter));
         OnPropertyChanged(nameof(AssetHintText));
         OnPropertyChanged(nameof(AssetCoverHint));
+        OnPropertyChanged(nameof(HasVideoAsset));
+        OnPropertyChanged(nameof(CanAddVideo));
+        OnPropertyChanged(nameof(VideoEntryTooltip));
         OnPropertyChanged(nameof(TopicsHintText));
         OnPropertyChanged(nameof(ShowScheduleField));
         OnPropertyChanged(nameof(ShowSaveToPlatformDraftButton));
@@ -1127,6 +1217,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     partial void OnBusyChanged(bool value)
     {
         OnPropertyChanged(nameof(IsEditorEditable));
+        OnPropertyChanged(nameof(CanAddVideo));
+        OnPropertyChanged(nameof(VideoEntryTooltip));
         OnPropertyChanged(nameof(IsEditorLockedByAgent));
         OnPropertyChanged(nameof(CanUndo));
         OnPropertyChanged(nameof(ShowEmptyDraftConversationHint));
@@ -1328,7 +1420,8 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             EditorRepostSource = draft.Content.Options?.RepostSource ?? "";
             CoverAssetChoices.Clear();
             foreach (var asset in _store.GetAssets(draft.Content.AssetIds))
-                CoverAssetChoices.Add(new CoverAssetChoice(asset.Id, $"{Path.GetFileName(asset.OriginalName)}"));
+                if (!IsVideoAsset(asset))
+                    CoverAssetChoices.Add(new CoverAssetChoice(asset.Id, $"{Path.GetFileName(asset.OriginalName)}"));
             var wantedCover = draft.Content.Options?.CoverAssetId;
             SelectedCoverAsset = wantedCover is { } cid ? CoverAssetChoices.FirstOrDefault(c => c.AssetId == cid) : null;
             EditorCoverRatio = draft.Content.Options?.CoverCropRatio ?? "";
