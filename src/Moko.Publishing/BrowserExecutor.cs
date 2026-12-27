@@ -239,6 +239,15 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
         await Task.Run(() => ExecuteSync(action, observation), CancellationToken.None).ConfigureAwait(false);
     }
 
+    public async Task PrepareInteractiveTabAsync(ulong? tabId, CancellationToken cancellationToken)
+    {
+        await Task.Run(() =>
+        {
+            input.ActivateChrome();
+            if (tabId is { } tid) input.ActivateChromeTab(tid);
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     public Task AfterActionAsync(CancellationToken cancellationToken) =>
         Task.Run(input.RestoreClipboardAfterPaste, CancellationToken.None);
 

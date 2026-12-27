@@ -261,4 +261,26 @@ public sealed class PublicNoteScrollDiagnosisTests
         Assert.Equal(tabId, r.TabId);
         Assert.All(exec.Actions.Where(a => a.Kind == ActionType.Navigate), a => Assert.True(a.InPlace));
     }
+
+    [Fact]
+    public async Task OpenDetail_and_scroll_steps_activate_chrome_target_tab_so_moko_focus_does_not_block()
+    {
+        var sim = new ViewportSim { ScrollY = 1800 };
+        var mokoFrontmost = true;
+        var exec = sim.CreateExecutor();
+        exec.OnPrepareAsync = _ => { mokoFrontmost = false; return Task.CompletedTask; };
+        var original = exec.OnExecuteAsync!;
+        exec.OnExecuteAsync = async (action, obs) =>
+        {
+            if (action.Kind is ActionType.Scroll or ActionType.Click && mokoFrontmost)
+                throw new ExecutorException("Chrome 已失去前台焦点，请人工接管", true);
+            await original(action, obs);
+        };
+
+        var navigator = new PublicNoteModalNavigator(Registry(), exec, new SemaphoreSlim(1, 1), (_, _) => Task.CompletedTask);
+        var result = await navigator.OpenDetailByNoteIdAsync(sim.TabId, Ids[0], CancellationToken.None);
+
+        Assert.True(result.Ok, $"{result.Code}: {result.Message}");
+        Assert.NotEmpty(exec.PreparedTabs);
+    }
 }

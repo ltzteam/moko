@@ -202,6 +202,38 @@ public sealed class XiaohongshuPublicCommentActionTests
     }
 
     [Fact]
+    public async Task Confirm_comment_card_clicked_in_moko_reactivates_chrome_and_target_tab_instead_of_focus_error()
+    {
+        var (tools, executor, exec, sim, fixture, _, _) = CreateHarness();
+        using (fixture)
+        {
+            // 模拟用户点击 Moko 里的确认卡：此时 Moko 在前台，Chrome 不在前台；只有执行器主动激活后才回到 Chrome
+            var mokoFrontmost = true;
+            exec.OnPrepareAsync = _ => { mokoFrontmost = false; return Task.CompletedTask; };
+            var original = exec.OnExecuteAsync!;
+            exec.OnExecuteAsync = async (action, obs) =>
+            {
+                if (action.Kind is ActionType.Click or ActionType.PasteText or ActionType.KeyPress && mokoFrontmost)
+                    throw new ExecutorException("Chrome 已失去前台焦点，请人工接管", true);
+                await original(action, obs);
+            };
+
+            var token = TokenOf(await CreateTicket(tools, "prepare_note_comment", new JsonObject
+            {
+                ["note_id"] = NoteId,
+                ["comment_text"] = "评论来自 Moko 确认卡",
+                ["account_id"] = SelfUserId,
+                ["tab_id"] = 9,
+            }));
+
+            var r = await executor.ExecuteTicketAsync(token, "用户在 Moko 确认卡里最终确认的评论");
+            Assert.True(r.Ok, $"用户在 Moko 点确认卡不应报前台焦点错误：{r.Code}: {r.Message}");
+            Assert.Contains("用户在 Moko 确认卡里最终确认的评论", sim.Comments.Select(c => c.Body));
+            Assert.Contains(exec.PreparedTabs, t => t == 9UL);
+        }
+    }
+
+    [Fact]
     public async Task Top_comment_uses_user_edited_text_and_rejects_double_consume()
     {
         var (tools, executor, _, sim, fixture, _, _) = CreateHarness();

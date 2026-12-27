@@ -18,6 +18,16 @@ internal sealed class FakeEffectExecutor : IEffectExecutor
 
     public Func<BrowserAction, Observation, Task>? OnExecuteAsync { get; set; }
 
+    public List<ulong?> PreparedTabs { get; } = [];
+    public Func<ulong?, Task>? OnPrepareAsync { get; set; }
+
+    public async Task PrepareInteractiveTabAsync(ulong? tabId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        PreparedTabs.Add(tabId);
+        if (OnPrepareAsync is not null) await OnPrepareAsync(tabId);
+    }
+
     public bool IsConnected => true;
 
     public Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken)

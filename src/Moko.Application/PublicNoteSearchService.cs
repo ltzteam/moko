@@ -231,6 +231,7 @@ public sealed class PublicNoteSearchService(
     {
         await WithGateAsync(async () =>
         {
+            await executor.PrepareInteractiveTabAsync(obs.TabId, ct).ConfigureAwait(false);
             await executor.ExecuteAsync(action, obs, ct).ConfigureAwait(false);
             await executor.AfterActionAsync(ct).ConfigureAwait(false);
             return true;

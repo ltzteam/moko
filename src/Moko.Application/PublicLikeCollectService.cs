@@ -135,6 +135,7 @@ public sealed class PublicLikeCollectService(
                 if (btnIdx < 0)
                     return FailAndAudit(kind, noteId, null, userAccount, resolvedTab, request, $"{activeWord}_button_not_found", $"未找到可见的{activeWord}按钮，已中止未点击。", beforeText);
 
+                await executor.PrepareInteractiveTabAsync(fresh.TabId ?? resolvedTab, ct).ConfigureAwait(false);
                 await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Click, Target = $"{btnKey}#{btnIdx}" }, fresh with { TabId = fresh.TabId ?? resolvedTab }, ct).ConfigureAwait(false);
                 await executor.AfterActionAsync(ct).ConfigureAwait(false);
                 _rateLimiter.RecordAttempt(_clock()); // 物理点击已发生即启动 3s 冷却（即使后续回读 unverified）

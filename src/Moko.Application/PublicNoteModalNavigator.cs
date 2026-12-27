@@ -155,6 +155,11 @@ public sealed class PublicNoteModalNavigator(
         {
             return Fail(tabId, ex.Code, ex.Message, ex.Retryable);
         }
+        catch (ExecutorException ex) when (!ct.IsCancellationRequested)
+        {
+            var focusOrTab = ex.Message.Contains("焦点", StringComparison.Ordinal) || ex.Message.Contains("接管", StringComparison.Ordinal);
+            return Fail(tabId, "open_action_failed", $"打开详情时浏览器操作未完成：{ex.Message}", !focusOrTab);
+        }
     }
 
     public async Task<bool> CloseModalAsync(ulong tabId, CancellationToken ct)
@@ -262,6 +267,7 @@ public sealed class PublicNoteModalNavigator(
     {
         await WithGateAsync(async () =>
         {
+            await executor.PrepareInteractiveTabAsync(obs.TabId, ct).ConfigureAwait(false);
             await executor.ExecuteAsync(action, obs, ct).ConfigureAwait(false);
             await executor.AfterActionAsync(ct).ConfigureAwait(false);
             return true;
