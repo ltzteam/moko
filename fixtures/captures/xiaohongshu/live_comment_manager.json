@@ -1,0 +1,961 @@
+{
+  "schema_version": 1,
+  "platform": "xiaohongshu",
+  "scenario": "live_comment_manager",
+  "note": "真实小红书评论管理页（/new/comment-manager?noteId=... 评论行 data-comment-id，已核对 expected）",
+  "captured_at": "2026-12-27T03:01:21.805654+00:00",
+  "source_origin": "https://creator.xiaohongshu.com",
+  "expected": {
+    "platform_id": "xiaohongshu",
+    "page_state": "note_comments",
+    "features": {
+      "comments.read": "ready",
+      "analytics.note": "unavailable",
+      "notes.manage": "unavailable",
+      "account.read": "ready",
+      "compose.post": "unavailable",
+      "media.upload": "unavailable",
+      "compose.visibility": "unavailable",
+      "compose.declaration": "unavailable",
+      "compose.location": "unavailable",
+      "compose.cover": "unavailable",
+      "compose.save_draft": "unavailable",
+      "draftbox.list": "unavailable",
+      "compose.schedule": "unavailable",
+      "topics.insight": "unavailable",
+      "inspiration.read": "unavailable",
+      "media.video_upload": "unavailable",
+      "compose.collection": "unavailable",
+      "compose.mention": "unavailable",
+      "topics.suggest": "unavailable"
+    },
+    "adapter_smoke": true,
+    "environment": "production",
+    "required_selector_keys": [
+      "xhs.comment_row"
+    ]
+  },
+  "observation": {
+    "url": "https://creator.xiaohongshu.com/new/comment-manager?noteId=%3Credacted%3E",
+    "title": "小红书创作服务平台",
+    "captured_at": "2026-12-27T03:01:21.801+00:00",
+    "elements": [
+      {
+        "key": "xhs.comment_row",
+        "text": "momo\n求私\n2026-05-25 19:58:52\n安徽\n1\n1",
+        "bounds": {
+          "x": 260,
+          "y": 439,
+          "width": 1193,
+          "height": 112
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "momo\n求私\n2026-05-25 19:58:52\n安徽\n1\n1",
+        "attributes": {
+          "data-comment-id": "6a14397c000000002702dbe3",
+          "class": "comment-row comment-row--thread"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.comment_row",
+        "text": "LiveCreator\n回复 momo：这个是一款 macOS 上的应用，苹果商店关键字搜索：auralign\n2026-05-25 21:32:09\n湖南\n1",
+        "bounds": {
+          "x": 316,
+          "y": 551,
+          "width": 1137,
+          "height": 112.5
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "LiveCreator\n回复 momo：这个是一款 macOS 上的应用，苹果商店关键字搜索：auralign\n2026-05-25 21:32:09\n湖南\n1",
+        "attributes": {
+          "data-comment-id": "6a144f58000000002702eebd",
+          "class": "comment-row comment-manager__reply"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.comment_row",
+        "text": "措别字代王\n啥价格\n2026-05-22 14:47:22\n四川\n1\n2",
+        "bounds": {
+          "x": 260,
+          "y": 663.5,
+          "width": 1193,
+          "height": 112
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "措别字代王\n啥价格\n2026-05-22 14:47:22\n四川\n1\n2",
+        "attributes": {
+          "data-comment-id": "6a0ffbf90000000027014bb1",
+          "class": "comment-row comment-row--thread"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.comment_row",
+        "text": "LiveCreator\n回复 措别字代王：好像平台上，不让说价格。\n2026-05-22 14:55:44\n湖南\n2",
+        "bounds": {
+          "x": 316,
+          "y": 775.5,
+          "width": 1137,
+          "height": 112.5
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "LiveCreator\n回复 措别字代王：好像平台上，不让说价格。\n2026-05-22 14:55:44\n湖南\n2",
+        "attributes": {
+          "data-comment-id": "6a0ffdf0000000002800817b",
+          "class": "comment-row comment-manager__reply"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.comment_row",
+        "text": "Cary\n请问一下，如果用iPad做副屏，是否支持竖屏模式？\n2026-05-22 11:50:15\n上海\n2\n1",
+        "bounds": {
+          "x": 260,
+          "y": 926,
+          "width": 1193,
+          "height": 112
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "Cary\n请问一下，如果用iPad做副屏，是否支持竖屏模式？\n2026-05-22 11:50:15\n上海\n2\n1",
+        "attributes": {
+          "data-comment-id": "6a0fd27700000000270214ae",
+          "class": "comment-row comment-row--thread"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.comment_row",
+        "text": "LiveCreator\n回复 Cary：该软件支持多显示器上，快速控制窗口大小，扩展屏幕为竖屏也是支持的。\n2026-05-22 11:57:16\n湖南\n1",
+        "bounds": {
+          "x": 316,
+          "y": 1038,
+          "width": 1137,
+          "height": 112.5
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "LiveCreator\n回复 Cary：该软件支持多显示器上，快速控制窗口大小，扩展屏幕为竖屏也是支持的。\n2026-05-22 11:57:16\n湖南\n1",
+        "attributes": {
+          "data-comment-id": "6a0fd41b00000000270143aa",
+          "class": "comment-row comment-manager__reply"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.comment_row",
+        "text": "小红薯64AD571D\n2k显示器接mbp显示清楚吗\n2026-05-22 19:27:41\n浙江\n1\n1",
+        "bounds": {
+          "x": 260,
+          "y": 1150.5,
+          "width": 1193,
+          "height": 112
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "小红薯64AD571D\n2k显示器接mbp显示清楚吗\n2026-05-22 19:27:41\n浙江\n1\n1",
+        "attributes": {
+          "data-comment-id": "6a103dac000000002902feb3",
+          "class": "comment-row comment-row--thread"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.comment_row",
+        "text": "LiveCreator\n回复 小红薯64AD571D：理论上达不到视网膜屏那种清晰效果，需提升显示器分辨率哦。\n2026-05-22 20:13:28\n湖南\n1",
+        "bounds": {
+          "x": 316,
+          "y": 1262.5,
+          "width": 1137,
+          "height": 112.5
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "LiveCreator\n回复 小红薯64AD571D：理论上达不到视网膜屏那种清晰效果，需提升显示器分辨率哦。\n2026-05-22 20:13:28\n湖南\n1",
+        "attributes": {
+          "data-comment-id": "6a104868000000002800996d",
+          "class": "comment-row comment-manager__reply"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.page",
+        "text": "创作服务平台\nLiveCreator\n发布笔记\n首页\n笔记管理\nBuilder hub\n小工具\nRed Skill\n数据看板\n活动中心\n笔记灵感\n创作学院\n创作百科\n收起侧边栏\n评论管理详情\n多显示器无缝切换！扩展屏也能井井有条\n2026-05-22 11:10\n笔记状态正常\n1,020\n9\n0\n22\n22\n6\n评论管理\n批量管理\n精选评论 (9)\n待审核评论 (0)\n默认\nmomo\n求私\n2026-0",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 1512,
+          "height": 784
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "创作服务平台\nLiveCreator\n发布笔记\n首页\n笔记管理\nBuilder hub\n小工具\nRed Skill\n数据看板\n活动中心\n笔记灵感\n创作学院\n创作百科\n收起侧边栏\n评论管理详情\n多显示器无缝切换！扩展屏也能井井有条\n2026-05-22 11:10\n笔记状态正常\n1,020\n9\n0\n22\n22\n6\n评论管理\n批量管理\n精选评论 (9)\n待审核评论 (0)\n默认\nmomo\n求私\n2026-05-25 19:58:52\n安徽\n1\n1\nLiveCreator\n回复 momo：这个是一款 macOS 上的应用，苹果商店关键字搜索：auralign\n2026-05-25 21:32:09\n湖南\n1\n措别字代王\n啥价格\n2026-05-22 14:47:22\n四川\n1\n2\nLiveCreator\n回复 措别字代王：好像平台上，不让说价格。\n2026-05-22 14:55:44\n湖南\n2\n展开更多回复\nCary\n请问一下，如果用iPad做副屏，是否支持竖屏模式？\n2026-05-22 11:50:15\n上海\n2\n1\nLiveCreator\n回复 Cary：该软件支持多显示器上，快速控制窗口大小，扩展屏幕为竖屏也是支持的。\n2026-05-22 11:57:16\n湖南\n1\n小红薯64AD571D\n2k显示器接mbp显示清楚吗\n2026-05-22 19:27:41\n浙江\n1\n1\nLiveCreator\n回复 小红薯64AD571D：理论上达不到视网膜屏那种清晰效果，需提升显示器分辨率哦。\n2026-05-22 20:13:28\n湖南\n1",
+        "attributes": {},
+        "focused": true,
+        "caret_at_end": false,
+        "safe": true
+      }
+    ],
+    "page_state": {
+      "published": false,
+      "submission_succeeded": false,
+      "dialog_text": "",
+      "error": "",
+      "challenge": false
+    },
+    "viewport": {
+      "width": 1512,
+      "height": 784
+    },
+    "window": {
+      "screen_x": -472,
+      "screen_y": -1390,
+      "outer_width": 1512,
+      "outer_height": 871,
+      "inner_width": 1512,
+      "inner_height": 784,
+      "device_pixel_ratio": 2
+    },
+    "query": {
+      "tab_id": 140306800,
+      "selectors": [
+        {
+          "key": "xhs.title",
+          "selector": "div.d-input input",
+          "attributes": [
+            "maxlength"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "value"
+        },
+        {
+          "key": "xhs.body",
+          "selector": "div[role=\"textbox\"][contenteditable=\"true\"], div.tiptap[contenteditable=\"true\"], div.ql-editor",
+          "attributes": [
+            "contenteditable"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "paragraphs"
+        },
+        {
+          "key": "xhs.file",
+          "selector": "input[type=\"file\"]",
+          "attributes": [
+            "accept",
+            "multiple",
+            "id",
+            "disabled"
+          ],
+          "read": "value"
+        },
+        {
+          "key": "xhs.upload_surface",
+          "selector": ".upload-content, .upload-button, .img-preview-area, .upload-card",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.append_upload",
+          "selector": ".img-preview-area .flex-list > .entry, .img-preview-area .append-button",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.preview",
+          "selector": ".img-preview-area .pr",
+          "attributes": [],
+          "read": "text"
+        },
+        {
+          "key": "xhs.preview_image",
+          "selector": ".img-preview-area .pr img, .img-preview-area img.preview",
+          "attributes": [
+            "src",
+            "data-src",
+            "alt"
+          ],
+          "read": "text"
+        },
+        {
+          "key": "xhs.video_file",
+          "selector": "input[type=\"file\"][accept*=\"video\"], input[type=\"file\"][accept*=\".mp4\"], input[type=\"file\"][accept*=\".mov\"]",
+          "attributes": [
+            "accept",
+            "multiple",
+            "id",
+            "disabled"
+          ],
+          "read": "value"
+        },
+        {
+          "key": "xhs.video_preview",
+          "selector": ".video-preview-wrapper .video-preview, .video-preview-item",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.transcode_loading",
+          "selector": ".video-plugin-title ~ .transcoding, .transcode-loading",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.transcode_error",
+          "selector": ".video-plugin-title ~ .fail, .transcode-error",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.upload_error",
+          "selector": ".upload-error, .upload-fail, [class*=\"upload-error\"], [class*=\"upload-fail\"]",
+          "attributes": [],
+          "read": "text"
+        },
+        {
+          "key": "xhs.upload_loading",
+          "selector": ".video-plugin-title ~ .uploading, .upload-loading, .img-preview-area [aria-busy=\"true\"]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.creator_tab",
+          "selector": "div.creator-tab",
+          "attributes": [
+            "aria-selected",
+            "class"
+          ],
+          "read": "text"
+        },
+        {
+          "key": "xhs.schedule_switch",
+          "selector": ".post-time-switch-container .d-switch-simulator, .post-time-switch .d-switch",
+          "attributes": [
+            "class",
+            "aria-checked"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.schedule_input",
+          "selector": ".date-picker-container input, .post-time-picker input[type=\"text\"], .schedule-time-input",
+          "attributes": [
+            "class",
+            "placeholder"
+          ],
+          "exclude": "[type=\"checkbox\"], [aria-hidden=\"true\"], [inert]",
+          "read": "value"
+        },
+        {
+          "key": "xhs.save_draft",
+          "selector": "xhs-publish-btn[is-save-draft=\"true\"], xhs-publish-btn button.ce-btn.white[type=\"button\"]",
+          "attributes": [
+            "is-save-draft",
+            "save-text",
+            "save-disabled",
+            "type",
+            "class"
+          ],
+          "exclude": "[save-disabled=\"true\"], :disabled, [aria-disabled=\"true\"], [inert], [aria-hidden=\"true\"]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cover_edit_trigger",
+          "selector": ".cover-plugin-preview .cover-edit-entry, .cover-edit-trigger, [data-cover-edit]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.location_add_trigger",
+          "selector": ".address-card-select, .location-add-trigger, [data-location-add]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.collection_trigger",
+          "selector": ".collection-plugin-wrapper, .collection-trigger, [data-collection-trigger]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.collection_option",
+          "selector": ".collection-plugin-popover .item, .collection-list .collection-option, [data-collection-name]",
+          "attributes": [
+            "data-collection-name",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.collection_selected",
+          "selector": ".collection-plugin-choose, .collection-selected-tag, [data-collection-selected]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.collection_new_trigger",
+          "selector": ".collection-plugin-popover .popover-footer, .collection-new-trigger, [data-collection-new]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.collection_name_input",
+          "selector": ".create-collection-input input, input.create-collection-input, .collection-panel input.collection-name-input, input.collection-name-input",
+          "attributes": [
+            "class",
+            "placeholder"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "value"
+        },
+        {
+          "key": "xhs.collection_desc_input",
+          "selector": ".create-collection-textarea textarea, textarea.create-collection-textarea, .collection-panel .collection-desc-input, textarea.collection-desc-input",
+          "attributes": [
+            "class",
+            "placeholder"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "value"
+        },
+        {
+          "key": "xhs.collection_create_submit",
+          "selector": ".d-modal button.create-btn, .collection-panel button.collection-create-submit, button.collection-create-submit",
+          "attributes": [
+            "type",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.location_search_input",
+          "selector": ".address-card-select input, .location-panel input[type=\"text\"], .location-search-input",
+          "attributes": [
+            "placeholder",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "value"
+        },
+        {
+          "key": "xhs.location_candidate",
+          "selector": ".d-popover .option-item, .location-candidate-list .location-candidate, .poi-list .location-item",
+          "attributes": [
+            "class",
+            "data-poi-id"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.location_remove",
+          "selector": ".address-card-select .d-select-suffix-clear, .location-chip .location-remove, [data-location-remove]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.location_chip",
+          "selector": ".address-card-select .d-select-description, .location-chip, [data-location-chip]",
+          "attributes": [
+            "data-poi-id",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cover_item",
+          "selector": ".cover-modal button.image-strip-item, .cover-select-list .cover-item, .cover-modal .cover-item, [data-cover-index]",
+          "attributes": [
+            "data-cover-index",
+            "src",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cover_ratio_option",
+          "selector": ".cover-modal button.ratio-option, .cover-ratio-option, [data-cover-ratio-option]",
+          "attributes": [
+            "data-cover-ratio",
+            "class",
+            "aria-checked"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cover_confirm",
+          "selector": ".cover-modal #mojito-btn-container button.mojito-button, .cover-modal button.cover-confirm, button.cover-confirm, [data-cover-confirm]",
+          "attributes": [
+            "type",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-disabled=\"true\"], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cover_current",
+          "selector": ".cover-plugin-preview .default, .cover-current-badge, .pr.is-cover, [data-is-cover=\"true\"]",
+          "attributes": [
+            "data-cover-index",
+            "data-cover-ratio",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cover_upload_input",
+          "selector": ".cover-modal input[type=\"file\"][aria-label=\"上传封面图片\"], .cover-modal input[type=\"file\"], .cover-modal input.cover-upload-input, input.cover-upload-input",
+          "attributes": [
+            "accept",
+            "type",
+            "class"
+          ],
+          "read": "value"
+        },
+        {
+          "key": "xhs.draft_saved",
+          "selector": ".d-toast, .draft-saved-toast, .draft-success-tip",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.draft_box_trigger",
+          "selector": ".header-draft, .editor-tabs .drafts, .drafts",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.draft_box_item",
+          "selector": ".draft-list .draft-item, .draft-box-list .draft-item, [data-draft-id]",
+          "attributes": [
+            "data-draft-id",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.draft_box_edit",
+          "selector": ".draft-item .btn",
+          "attributes": [
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.visibility_trigger",
+          "selector": ".permission-card-select, .visibility-trigger",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.visibility_option",
+          "selector": ".d-popover .custom-option, .visibility-option, [data-visibility]",
+          "attributes": [
+            "class",
+            "aria-checked",
+            "data-visibility"
+          ],
+          "exclude": ".disabled, [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.original_switch",
+          "selector": ".original-wrapper .d-switch-simulator, .original-declaration .d-switch, div[class*=\"original\"] [role=\"switch\"]",
+          "attributes": [
+            "class",
+            "aria-checked"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.declaration_control",
+          "selector": ".declaration-control",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.original_agree_checkbox",
+          "selector": "#originalCheckBox .d-checkbox-simulator",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.ai_declaration_option",
+          "selector": ".declaration-drop-down .d-option-content, .custom-dropdown-44 .d-option-content, .ai-declaration-option, [data-declaration-option=\"ai\"]",
+          "attributes": [
+            "class",
+            "aria-checked"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.declaration_confirm",
+          "selector": ".originalContainer button:not(.alink), .self-shooting-contain .dialog-footer button:not(.cancelBtn), .declaration-modal button.confirm, .declaration-popover button.confirm, [data-declaration-confirm]",
+          "attributes": [
+            "type",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-disabled=\"true\"], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.declaration_add_trigger",
+          "selector": ".declaration-control .d-select, .declaration-add-trigger",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.repost_input",
+          "selector": ".self-shooting-contain input, .repost-source-input input[type=\"text\"], input.repost-source-input",
+          "attributes": [
+            "class",
+            "placeholder"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "value"
+        },
+        {
+          "key": "xhs.guide",
+          "selector": ".feature-guide[role=\"dialog\"], .image-editor-ai-guide[role=\"dialog\"]",
+          "attributes": [
+            "class",
+            "role"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.guide_button",
+          "selector": ".feature-guide[role=\"dialog\"] button.feature-guide__btn, .image-editor-ai-guide button.feature-guide__btn",
+          "attributes": [
+            "type",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.publish",
+          "selector": "xhs-publish-btn button.ce-btn.bg-red[type=\"button\"], .publish-page-publish-btn button.bg-red, button.ce-btn.bg-red[type=\"button\"]",
+          "attributes": [
+            "type",
+            "is-publish",
+            "submit-disabled",
+            "submit-loading",
+            "submit-text",
+            "aria-disabled",
+            "aria-busy",
+            "disabled",
+            "class"
+          ],
+          "exclude": ":disabled, [aria-disabled=\"true\"], [aria-busy=\"true\"], [submit-disabled=\"true\"], [submit-loading=\"true\"], [is-publish=\"false\"], [inert], [aria-hidden=\"true\"]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.publish_host",
+          "selector": "xhs-publish-btn[submit-text]",
+          "attributes": [
+            "is-publish",
+            "submit-text",
+            "submit-disabled",
+            "submit-loading",
+            "aria-disabled",
+            "aria-busy"
+          ],
+          "exclude": "[aria-disabled=\"true\"], [aria-busy=\"true\"], [submit-disabled=\"true\"], [submit-loading=\"true\"], [is-publish=\"false\"], [inert], [aria-hidden=\"true\"]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.success",
+          "selector": ".publish-success, .success-container, .success-page",
+          "attributes": [],
+          "read": "text"
+        },
+        {
+          "key": "xhs.guard",
+          "selector": "[class*=\"captcha\"], [id*=\"captcha\"], .verify-container, .verify-modal, .login-container",
+          "attributes": [],
+          "read": "text"
+        },
+        {
+          "key": "xhs.topic_candidate",
+          "selector": "#creator-editor-topic-container .item",
+          "attributes": [
+            "class"
+          ],
+          "read": "text"
+        },
+        {
+          "key": "xhs.mention_candidate",
+          "selector": "#creator-editor-at-container .item, #creator-editor-mention-container .item, .mention-candidate-list .item",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.mention_node",
+          "selector": "div[role=\"textbox\"] span.tiptap-at, div.tiptap span.tiptap-at, div[role=\"textbox\"] a[data-mention]",
+          "attributes": [
+            "data-id",
+            "data-label",
+            "data-mention",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.topic_node",
+          "selector": "div[role=\"textbox\"][contenteditable=\"true\"] a[data-topic], div.tiptap[contenteditable=\"true\"] a[data-topic], div.ql-editor a[data-topic]",
+          "attributes": [
+            "data-topic"
+          ],
+          "read": "text"
+        },
+        {
+          "key": "xhs.title_hint",
+          "selector": "div.edit-container div.max_suffix",
+          "attributes": [],
+          "read": "text"
+        },
+        {
+          "key": "xhs.content_hint",
+          "selector": "div.edit-container div.length-error",
+          "attributes": [],
+          "read": "text"
+        },
+        {
+          "key": "xhs.note_row",
+          "selector": ".note-card, .note-list-item, .note-row, tr[data-note-id]",
+          "attributes": [
+            "href",
+            "data-note-id",
+            "data-impression",
+            "data-status",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.note_title",
+          "selector": ".note-card__title",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cancel_schedule_button",
+          "selector": ".cancel-schedule-btn, [data-cancel-schedule]",
+          "attributes": [
+            "data-note-id",
+            "class"
+          ],
+          "read": "text"
+        },
+        {
+          "key": "xhs.confirm_dialog",
+          "selector": ".d-modal, .confirm-modal, .confirm-dialog",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.confirm_dialog_button",
+          "selector": ".d-modal .modal-footer .confirm-button, .confirm-modal button.confirm, .confirm-dialog button.confirm",
+          "attributes": [
+            "type",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.inspiration_item",
+          "selector": ".classic-topics-container .panel-container, .inspiration-item, .hot-topic-item, [data-inspiration-item]",
+          "attributes": [
+            "data-heat",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.analytics_row",
+          "selector": ".note-data-container tbody tr, .analytics-row, .note-data-row, [data-analytics-row]",
+          "attributes": [
+            "data-note-id",
+            "href",
+            "data-impressions",
+            "data-views",
+            "data-likes",
+            "data-collects",
+            "data-comments",
+            "data-shares",
+            "data-follows",
+            "data-completion",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.comment_row",
+          "selector": "article.comment-row[data-comment-id], .comment-list .comment-item, .comment-row[data-comment-id]",
+          "attributes": [
+            "data-comment-id",
+            "id",
+            "data-author",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.comment_reply_input",
+          "selector": ".comment-reply-input__field[contenteditable=\"true\"], textarea.comment-reply-input, .comment-reply-box textarea",
+          "attributes": [
+            "data-comment-id",
+            "placeholder",
+            "contenteditable",
+            "aria-label"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "auto"
+        },
+        {
+          "key": "xhs.comment_reply_submit",
+          "selector": ".comment-reply-input__footer button.d-button-primary, .comment-reply-submit, button.reply-submit-btn",
+          "attributes": [
+            "data-comment-id",
+            "type",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.comment_reply_trigger",
+          "selector": "button.comment-row__interactive[aria-label=\"回复评论\"], .comment-reply-trigger, [data-reply-trigger]",
+          "attributes": [
+            "data-comment-id",
+            "aria-label",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.page",
+          "selector": "body",
+          "attributes": [],
+          "read": "text"
+        }
+      ],
+      "storage_keys": [
+        "USER_INFO_FOR_BIZ",
+        "USER_INFO",
+        "snsWebPublishCurrentUser"
+      ],
+      "max_attempts": 3
+    },
+    "tab_id": 140306800,
+    "storage": {
+      "USER_INFO_FOR_BIZ": "{\"userId\":\"11aa22bb33cc44dd55ee66ff\",\"userName\":\"LiveCreator\",\"userAvatar\":\"\",\"userDesc\":\"还没有简介\",\"redId\":\"live_redacted_01\",\"role\":\"creator\",\"permissions\":[\"creatorCollege\",\"creatorWiki\",\"noteInspiration\",\"skillHub\",\"redApp\",\"creatorHome\",\"creatorData\",\"PRODUCT_NODE\",\"BUYABLE_CONTRACT_NOTE\",\"USER_GROUP\",\"creatorActivityCenter\",\"LIVE_PREVIEW\",\"LIVE_RESERVATION\",\"ORIGINAL_STATEMENT\"],\"zone\":\"86\",\"phone\":\"<redacted>\",\"relatedUserId\":null,\"relatedUserName\":null,\"realNameVerified\":true,\"realNameVerifyLink\":\"xhsdiscover://account/realName/atomization?businessCode=capa_podcast\",\"skillhubInfo\":{\"realNameVerified\":true,\"realNameVerifyUrl\":\"xhsdiscover://account/realName/atomization?businessCode=sns_skillhub\"},\"redAppInfo\":{\"realNameVerified\":true,\"realNameVerifyUrl\":\"xhsdiscover://account/realName/atomization?businessCode=sns_vibe_app\"},\"longAudioConfig\":{\"audioMinSeconds\":600,\"audioFileMaxSize\":1024,\"audioMaxSeconds\":7200,\"hasAudio\":true,\"summaryMaxDurationSeconds\":10800,\"needRealName\":false},\"cocreate\":null,\"advertiseBlockConfig\":null,\"kolCoOrder\":false}",
+      "USER_INFO": "{\"user\":{\"type\":\"User\",\"value\":{\"userId\":\"11aa22bb33cc44dd55ee66ff\",\"loginUserType\":\"creator\"}}}",
+      "snsWebPublishCurrentUser": "11aa22bb33cc44dd55ee66ff"
+    }
+  }
+}

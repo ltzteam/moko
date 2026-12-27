@@ -418,6 +418,23 @@ internal static class FeatureTruthEvaluator
                     reason = "当前页面未读取到可识别的登录账号，可能未登录或页面未展示账号信息。";
                 }
             }
+            else if (feature.OnDemandTrigger)
+            {
+                var triggered = presentRequired > 0 || observation is not null && feature.OptionalControlSelectorKeys.Any(k => PageStateEvaluator.SafeMatches(observation, k).Count > 0);
+                if (triggered)
+                {
+                    availability = "ready";
+                    reasonCode = "triggered";
+                    reason = "按需触发的控件已出现，当前可读取内容。";
+                }
+                else
+                {
+                    availability = "unknown";
+                    reasonCode = "not_triggered";
+                    reason = "控件仅在触发后出现（如输入话题弹出候选），当前未触发属于正常状态而非选择器失效。";
+                    presence = "not_triggered";
+                }
+            }
             else if (totalRequired == 0 || presentRequired == totalRequired)
             {
                 availability = "ready";

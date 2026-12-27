@@ -110,17 +110,18 @@ public sealed class CreationService(IMokoStore store, IAssetStorage assets)
         if (mode == VariantSyncMode.AdaptedContent)
         {
             if (adaptedContent is null) throw new InvalidOperationException("AdaptedContent 同步必须提供改写后的内容");
-            return store.ApplyVariantSync(targetDraftId, sourceDraftId, expectedTargetRevision, adaptedContent, DraftChangeKind.Ai, "AI 同步适配平台版本", true);
+            return store.ApplyVariantSync(targetDraftId, sourceDraftId, expectedTargetRevision, adaptedContent with { Options = target.Content.Options }, DraftChangeKind.Ai, "AI 同步适配平台版本", true);
         }
 
-        return store.ApplyVariantSync(targetDraftId, sourceDraftId, expectedTargetRevision, source.Content, DraftChangeKind.Manual, "从主稿同步覆盖", false);
+        return store.ApplyVariantSync(targetDraftId, sourceDraftId, expectedTargetRevision, source.Content with { Options = target.Content.Options }, DraftChangeKind.Manual, "从主稿同步覆盖", false);
     }
 
     private static bool ContentEquals(DraftContent left, DraftContent right) =>
         string.Equals(left.Title, right.Title, StringComparison.Ordinal)
         && string.Equals(left.Body, right.Body, StringComparison.Ordinal)
         && left.Topics.SequenceEqual(right.Topics, StringComparer.Ordinal)
-        && left.AssetIds.SequenceEqual(right.AssetIds);
+        && left.AssetIds.SequenceEqual(right.AssetIds)
+        && Equals(left.Options, right.Options);
 
     public DraftDerivation DeriveVariant(Guid draftId, string targetPlatformId)
     {

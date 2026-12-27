@@ -78,6 +78,19 @@ public static class BrowserGeometry
         return new Rect(host.X + host.Width / 2 + gap / 2, host.Y + (host.Height - buttonHeight) / 2, buttonWidth, buttonHeight);
     }
 
+    public static Rect ClosedShadowSaveDraftButtonBounds(Rect host)
+    {
+        const double buttonWidth = 120;
+        const double buttonHeight = 40;
+        const double gap = 24;
+        if (!new[] { host.X, host.Y, host.Width, host.Height }.All(double.IsFinite) || host.Width < 2 * buttonWidth + gap || host.Height < buttonHeight)
+        {
+            throw new ExecutorException("封闭暂存草稿宿主的布局尺寸无效", true);
+        }
+        // 与发布按钮水平居中对称：左侧暂存按钮右缘在宿主中心左侧 gap/2。
+        return new Rect(host.X + host.Width / 2 - gap / 2 - buttonWidth, host.Y + (host.Height - buttonHeight) / 2, buttonWidth, buttonHeight);
+    }
+
     public static ScreenPoint ScreenToViewport(ScreenPoint point, BrowserWindowMetrics window)
     {
         var origin = ViewportOrigin(window);
@@ -371,6 +384,12 @@ public sealed class BrowserExecutor(IObservationTransport transport, IInputContr
         {
             var projected = element.DeepCopy();
             projected.Bounds = BrowserGeometry.ClosedShadowPublishButtonBounds(element.Bounds);
+            return (element, BrowserGeometry.RandomElementPointOnScreen(projected, window, _random));
+        }
+        if (key.Split('#')[0] == "xhs.save_draft" && element.Attributes.ContainsKey("save-text") && element.Role != "button")
+        {
+            var projected = element.DeepCopy();
+            projected.Bounds = BrowserGeometry.ClosedShadowSaveDraftButtonBounds(element.Bounds);
             return (element, BrowserGeometry.RandomElementPointOnScreen(projected, window, _random));
         }
         return (element, BrowserGeometry.RandomElementPointOnScreen(element, window, _random));

@@ -12,6 +12,9 @@ using Moko.Publishing;
 
 namespace Moko.Desktop.ViewModels;
 
+public sealed record VisibilityChoice(string Value, string Label);
+public sealed record CoverAssetChoice(Guid AssetId, string Label);
+
 public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposable
 {
     private readonly IMokoStore _store;
@@ -132,6 +135,24 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     [ObservableProperty] private string _editorTitle = "";
     [ObservableProperty] private string _editorBody = "";
     [ObservableProperty] private string _editorTopics = "";
+    [ObservableProperty] private bool _editorScheduleEnabled;
+    [ObservableProperty] private string _editorScheduleTimeText = "";
+    [ObservableProperty] private VisibilityChoice _selectedVisibility = VisibilityChoicesList[0];
+    [ObservableProperty] private bool _editorOriginalDeclaration;
+    [ObservableProperty] private bool _editorAiContentDeclaration;
+    [ObservableProperty] private string _editorRepostSource = "";
+    [ObservableProperty] private CoverAssetChoice? _selectedCoverAsset;
+    [ObservableProperty] private string _editorCoverRatio = "";
+    [ObservableProperty] private string _editorLocation = "";
+    [ObservableProperty] private string _editorMentions = "";
+    [ObservableProperty] private string _editorCollectionName = "";
+    [ObservableProperty] private bool _editorCreateNewCollection;
+    [ObservableProperty] private PlatformAccountProfile? _selectedTargetAccount;
+    public ObservableCollection<PlatformAccountProfile> AccountProfiles { get; } = [];
+    public ObservableCollection<CoverAssetChoice> CoverAssetChoices { get; } = [];
+    private static readonly VisibilityChoice[] VisibilityChoicesList =
+        [new("", "沿用页面默认（未指定）"), new("public", "公开（所有人可见）"), new("private", "仅自己可见"), new("friends", "好友可见")];
+    public IReadOnlyList<VisibilityChoice> VisibilityChoices => VisibilityChoicesList;
     [ObservableProperty] private string _pendingAttachmentText = "";
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private bool _readOnly;
@@ -159,6 +180,17 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     public bool IsTwitterDraft => _draft?.PlatformId == PlatformIds.Twitter;
     public PlatformCapability? CurrentCapability => _draft is not null && _platforms.TryGet(_draft.PlatformId, out var adapter) ? adapter.Capability : null;
     public bool ShowTitleField => CurrentCapability?.SupportsTitle ?? true;
+    public bool ShowScheduleField => CurrentCapability?.SupportsSchedule ?? false;
+    public bool ShowVisibilityField => CurrentCapability?.SupportsVisibility ?? false;
+    public bool ShowDeclarationFields => CurrentCapability?.SupportsDeclarations ?? false;
+    public bool ShowCoverField => CurrentCapability?.SupportsCover ?? false;
+    public bool ShowLocationField => CurrentCapability?.SupportsLocation ?? false;
+    public bool ShowMentionsField => CurrentCapability?.SupportsMentions ?? false;
+    public bool ShowCollectionField => CurrentCapability?.SupportsCollection ?? false;
+    public bool ShowAccountBindingField => ShowScheduleField;
+    public string TargetAccountHint => SelectedTargetAccount is { } acc
+        ? $"目标账号：{acc.Remark ?? acc.DisplayName}（小红书号 {acc.RedId}）· 发布核对会校验当前页面登录账号；如需切换账号请先在 Chrome 手动切换，应用不会自动退出或切换账号"
+        : "目标账号：未绑定（使用当前页面登录账号）";
     public bool ShowCoverLabel => !IsTwitterDraft;
     public bool ShowXhsFullPreview => ShowFullPreview && !IsTwitterDraft;
     public bool ShowTwitterPreview => ShowFullPreview && IsTwitterDraft;
@@ -713,7 +745,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         foreach (var path in paths)
         {
             var ext = Path.GetExtension(path).ToLowerInvariant();
-            if (ext is ".jpg" or ".jpeg" or ".png" or ".webp") imagePaths.Add(path);
+            if (ext is ".jpg" or ".jpeg" or ".png" or ".webp" or ".mp4" or ".mov") imagePaths.Add(path);
             else if (ext is ".md" or ".txt") docPaths.Add(path);
             else errors.Add($"{Path.GetFileName(path)}：仅支持图片或 md/txt 参考文档");
         }
@@ -859,6 +891,26 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         if (_draft?.Id == draftId) await OpenPublishAsync();
     }
 
+    public bool ShowSaveToPlatformDraftButton => ShowScheduleField && !ReadOnly && HasDraft;
+
+    [RelayCommand]
+    private async Task SaveToPlatformDraftAsync()
+    {
+        if (_draft is null || Busy || !await SaveNowAsync()) return;
+        SetStatus("正在保存草稿到小红书平台草稿箱（不会发布）…", "info");
+        try
+        {
+            var latest = _store.GetDraft(_draft.Id) ?? _draft;
+            var result = await _publish.SaveDraftToPlatformAsync(latest.Id, latest.Revision, CancellationToken.None);
+            SetStatus(result.Message ?? "草稿保存流程已结束", result.Status == PublishTaskStatus.Succeeded ? "success" : "warning");
+        }
+        catch (Exception error)
+        {
+            SetStatus("保存到平台草稿箱未完成：" + error.Message, "warning");
+        }
+        OnPropertyChanged(nameof(ShowSaveToPlatformDraftButton));
+    }
+
     [RelayCommand]
     private async Task OpenPublishAsync()
     {
@@ -920,7 +972,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             NotifyValidationProperties();
             return;
         }
-        var content = new DraftContent(EditorTitle, EditorBody, EditorTopicList, _draft.Content.AssetIds);
+        var content = new DraftContent(EditorTitle, EditorBody, EditorTopicList, _draft.Content.AssetIds, CurrentEditorOptions());
         var paths = Assets.Select(item => item.Asset.Path).ToArray();
         LiveValidationIssues = _validator.Validate(_draft.PlatformId, content, paths, _draft.CreationRevision, _draft.Revision)
             .Select(issue => issue.Message).Distinct().ToArray();
@@ -940,6 +992,15 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         OnPropertyChanged(nameof(AssetHintText));
         OnPropertyChanged(nameof(AssetCoverHint));
         OnPropertyChanged(nameof(TopicsHintText));
+        OnPropertyChanged(nameof(ShowScheduleField));
+        OnPropertyChanged(nameof(ShowSaveToPlatformDraftButton));
+        OnPropertyChanged(nameof(ShowVisibilityField));
+        OnPropertyChanged(nameof(ShowDeclarationFields));
+        OnPropertyChanged(nameof(ShowCoverField));
+        OnPropertyChanged(nameof(ShowLocationField));
+        OnPropertyChanged(nameof(ShowMentionsField));
+        OnPropertyChanged(nameof(ShowCollectionField));
+        OnPropertyChanged(nameof(ShowAccountBindingField));
         NotifyValidationProperties();
     }
 
@@ -958,6 +1019,121 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         ScheduleSave();
         RefreshLiveValidation();
         OnPropertyChanged(nameof(PreviewTopicsText));
+    }
+    partial void OnEditorScheduleEnabledChanged(bool value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorScheduleTimeTextChanged(string value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+
+    partial void OnSelectedVisibilityChanged(VisibilityChoice value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorOriginalDeclarationChanged(bool value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorAiContentDeclarationChanged(bool value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorRepostSourceChanged(string value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+
+    partial void OnSelectedCoverAssetChanged(CoverAssetChoice? value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorCoverRatioChanged(string value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorLocationChanged(string value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorMentionsChanged(string value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorCollectionNameChanged(string value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+    partial void OnEditorCreateNewCollectionChanged(bool value)
+    {
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+
+    partial void OnSelectedTargetAccountChanged(PlatformAccountProfile? value)
+    {
+        if (!_loadingEditor && value?.DefaultOptions is { } defaults)
+        {
+            if (defaults.Visibility is { } v) SelectedVisibility = VisibilityChoicesList.FirstOrDefault(c => c.Value == v) ?? SelectedVisibility;
+            if (defaults.OriginalDeclaration) EditorOriginalDeclaration = true;
+            if (defaults.AiContentDeclaration) EditorAiContentDeclaration = true;
+            if (defaults.CollectionName is { Length: > 0 } col)
+            {
+                EditorCollectionName = col;
+                EditorCreateNewCollection = defaults.CreateNewCollection;
+            }
+        }
+        OnPropertyChanged(nameof(TargetAccountHint));
+        ScheduleSave();
+        RefreshLiveValidation();
+    }
+
+    public void SaveAccountProfile(PlatformAccountProfile profile)
+    {
+        var keepId = SelectedTargetAccount?.AccountId;
+        _store.SaveAccountProfile(profile);
+        RefreshAccountProfiles(keepId);
+    }
+
+    private void RefreshAccountProfiles(string? selectAccountId)
+    {
+        AccountProfiles.Clear();
+        foreach (var profile in _store.ListAccountProfiles("xiaohongshu")) AccountProfiles.Add(profile);
+        SelectedTargetAccount = selectAccountId is { Length: > 0 } id ? AccountProfiles.FirstOrDefault(p => p.AccountId == id) : null;
+    }
+
+    private PlatformDraftOptions? CurrentEditorOptions()
+    {
+        if (!ShowScheduleField && !ShowVisibilityField && !ShowDeclarationFields && !ShowCoverField && !ShowLocationField && !ShowMentionsField && !ShowCollectionField) return _draft?.Content.Options;
+        DateTimeOffset? when = null;
+        if (EditorScheduleEnabled && PlatformScheduleTime.TryParseShanghai(EditorScheduleTimeText, out var parsed)) when = parsed;
+        return new PlatformDraftOptions(
+            ScheduleEnabled: EditorScheduleEnabled,
+            ScheduleTime: when,
+            Visibility: string.IsNullOrWhiteSpace(SelectedVisibility.Value) ? null : SelectedVisibility.Value,
+            OriginalDeclaration: EditorOriginalDeclaration,
+            AiContentDeclaration: EditorAiContentDeclaration,
+            RepostSource: string.IsNullOrWhiteSpace(EditorRepostSource) ? null : EditorRepostSource.Trim(),
+            CoverAssetId: SelectedCoverAsset?.AssetId,
+            CoverCropRatio: string.IsNullOrWhiteSpace(EditorCoverRatio) ? null : EditorCoverRatio.Trim(),
+            Location: string.IsNullOrWhiteSpace(EditorLocation) ? null : EditorLocation.Trim(),
+            Mentions: EditorMentions.Split(new[] { (char)44, (char)65292 }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            CollectionName: string.IsNullOrWhiteSpace(EditorCollectionName) ? null : EditorCollectionName.Trim(),
+            CreateNewCollection: EditorCreateNewCollection,
+            TargetAccountId: SelectedTargetAccount?.AccountId);
     }
     partial void OnBusyChanged(bool value)
     {
@@ -999,6 +1175,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     }
     partial void OnReadOnlyChanged(bool value)
     {
+        OnPropertyChanged(nameof(ShowSaveToPlatformDraftButton));
         OnPropertyChanged(nameof(DraftStatusText));
         OnPropertyChanged(nameof(IsEditorEditable));
         OnPropertyChanged(nameof(EditTabLabel));
@@ -1134,6 +1311,23 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             EditorTitle = draft.Content.Title;
             EditorBody = draft.Content.Body;
             EditorTopics = string.Join("，", draft.Content.Topics);
+            EditorScheduleEnabled = draft.Content.Options?.ScheduleEnabled ?? false;
+            EditorScheduleTimeText = draft.Content.Options?.ScheduleTime is { } scheduleAt ? PlatformScheduleTime.FormatShanghai(scheduleAt) : "";
+            SelectedVisibility = VisibilityChoicesList.FirstOrDefault(c => c.Value == (draft.Content.Options?.Visibility ?? "")) ?? VisibilityChoicesList[0];
+            EditorOriginalDeclaration = draft.Content.Options?.OriginalDeclaration ?? false;
+            EditorAiContentDeclaration = draft.Content.Options?.AiContentDeclaration ?? false;
+            EditorRepostSource = draft.Content.Options?.RepostSource ?? "";
+            CoverAssetChoices.Clear();
+            foreach (var asset in _store.GetAssets(draft.Content.AssetIds))
+                CoverAssetChoices.Add(new CoverAssetChoice(asset.Id, $"{Path.GetFileName(asset.OriginalName)}"));
+            var wantedCover = draft.Content.Options?.CoverAssetId;
+            SelectedCoverAsset = wantedCover is { } cid ? CoverAssetChoices.FirstOrDefault(c => c.AssetId == cid) : null;
+            EditorCoverRatio = draft.Content.Options?.CoverCropRatio ?? "";
+            EditorLocation = draft.Content.Options?.Location ?? "";
+            EditorMentions = string.Join("，", draft.Content.Options?.Mentions ?? []);
+            EditorCollectionName = draft.Content.Options?.CollectionName ?? "";
+            EditorCreateNewCollection = draft.Content.Options?.CreateNewCollection ?? false;
+            RefreshAccountProfiles(draft.Content.Options?.TargetAccountId);
             _loadingEditor = false;
             _editVersion++;
             _savedVersion = _editVersion;
@@ -1254,7 +1448,7 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
             {
                 var version = _editVersion;
                 var latest = _store.GetDraft(_draft.Id) ?? throw new InvalidOperationException("创作不存在");
-                var content = new DraftContent(EditorTitle, EditorBody, EditorTopics.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries), latest.Content.AssetIds);
+                var content = new DraftContent(EditorTitle, EditorBody, EditorTopics.Split([',', '，'], StringSplitOptions.RemoveEmptyEntries), latest.Content.AssetIds, CurrentEditorOptions());
                 var updated = _creations.UpdateManually(latest.Id, latest.Revision, content);
                 _draft = updated;
                 _savedVersion = version;

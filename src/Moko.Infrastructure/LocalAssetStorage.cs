@@ -10,7 +10,11 @@ public sealed class LocalAssetStorage(IMokoStore store, string assetRoot) : IAss
         [".jpeg"] = "image/jpeg",
         [".png"] = "image/png",
         [".webp"] = "image/webp",
+        [".mp4"] = "video/mp4",
+        [".mov"] = "video/quicktime",
     };
+
+    private const long MaxVideoBytes = 500L * 1024 * 1024;
 
     public static string DefaultAssetRoot()
     {
@@ -24,8 +28,10 @@ public sealed class LocalAssetStorage(IMokoStore store, string assetRoot) : IAss
         if (!Path.IsPathFullyQualified(sourcePath)) throw new InvalidOperationException("图片路径无效");
         var info = new FileInfo(sourcePath);
         if (!info.Exists) throw new InvalidOperationException("图片文件不存在");
-        if (info.Length > 10 * 1024 * 1024) throw new InvalidOperationException("单张图片不能超过 10 MiB");
-        if (!MediaTypes.TryGetValue(info.Extension, out var mediaType)) throw new InvalidOperationException("仅支持 JPEG、PNG 和 WebP 图片");
+        var isVideo = info.Extension.ToLowerInvariant() is ".mp4" or ".mov";
+        if (!isVideo && info.Length > 10 * 1024 * 1024) throw new InvalidOperationException("单张图片不能超过 10 MiB");
+        if (isVideo && info.Length > MaxVideoBytes) throw new InvalidOperationException("单个视频不能超过 500 MiB");
+        if (!MediaTypes.TryGetValue(info.Extension, out var mediaType)) throw new InvalidOperationException("仅支持 JPEG、PNG、WebP 图片或 MP4、MOV 视频");
         Directory.CreateDirectory(assetRoot);
         var destination = Path.Combine(assetRoot, Guid.NewGuid() + info.Extension.ToLowerInvariant());
         await using (var input = info.OpenRead())

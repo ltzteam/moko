@@ -60,6 +60,7 @@ public sealed record PlatformFeatureDefinition
     public IReadOnlyList<string> ReadbackSelectorKeys { get; init; } = [];
     public IReadOnlyList<string> FinalSubmitSelectorKeys { get; init; } = [];
     public IReadOnlyList<NetworkEvidenceHint>? NetworkEvidenceHints { get; init; }
+    public bool OnDemandTrigger { get; init; }
 }
 
 public sealed record PlatformSensingProfile

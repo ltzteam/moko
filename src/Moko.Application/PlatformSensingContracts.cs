@@ -9,6 +9,112 @@ public interface IPlatformSensingService
     Task<PlatformInspectionResult> InspectPlatformAsync(InspectPlatformRequest request, CancellationToken cancellationToken = default);
     Task<SelectorHealthReport> VerifySelectorsAsync(VerifySelectorsRequest request, CancellationToken cancellationToken = default);
     Task<DiagnosticActionResult> RunDiagnosticActionAsync(DiagnosticActionRequest request, CancellationToken cancellationToken = default);
+    Task<NoteCommentsResult> ReadNoteCommentsAsync(NoteCommentsRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new NoteCommentsResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现评论只读读取" } });
+    Task<NoteMetricsReadResult> ReadNoteMetricsAsync(NoteMetricsRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new NoteMetricsReadResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现笔记数据只读采集" } });
+    Task<ManagedNotesResult> ReadManagedNotesAsync(ManagedNotesRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ManagedNotesResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现笔记管理只读列表读取" } });
+    Task<TopicInsightsResult> ReadTopicInsightsAsync(TopicInsightsRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new TopicInsightsResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现话题/灵感只读读取" } });
+}
+
+public sealed record NoteCommentsRequest
+{
+    public string Platform { get; init; } = "xiaohongshu";
+    public ulong? TabId { get; init; }
+}
+
+public sealed record NoteCommentsResult
+{
+    public bool Ok { get; init; } = true;
+    public string PlatformId { get; init; } = "";
+    public ulong? TabId { get; init; }
+    public string? AccountId { get; init; }
+    public IReadOnlyList<Moko.Domain.NoteCommentItem> Items { get; init; } = [];
+    public SensingErrorInfo? Error { get; init; }
+}
+
+public sealed record NoteMetricsRequest
+{
+    public string Platform { get; init; } = "xiaohongshu";
+    public ulong? TabId { get; init; }
+}
+
+public sealed record NoteMetricItem
+{
+    public string NoteId { get; init; } = "";
+    public double? Impressions { get; init; }
+    public double? Views { get; init; }
+    public double? Likes { get; init; }
+    public double? Collects { get; init; }
+    public double? Comments { get; init; }
+    public double? Shares { get; init; }
+    public double? Follows { get; init; }
+    public double? CompletionRate { get; init; }
+    public string? Title { get; init; }
+}
+
+public sealed record NoteMetricsReadResult
+{
+    public bool Ok { get; init; } = true;
+    public string PlatformId { get; init; } = "";
+    public ulong? TabId { get; init; }
+    public string? AccountId { get; init; }
+    public IReadOnlyList<NoteMetricItem> Items { get; init; } = [];
+    public SensingErrorInfo? Error { get; init; }
+}
+
+public sealed record ManagedNotesRequest
+{
+    public string Platform { get; init; } = "xiaohongshu";
+    public ulong? TabId { get; init; }
+    public string StatusFilter { get; init; } = "all";
+}
+
+public sealed record ManagedNoteItem
+{
+    public string? NoteId { get; init; }
+    public string? Url { get; init; }
+    public string Title { get; init; } = "";
+    public string StatusCode { get; init; } = "";
+    public string StatusLabel { get; init; } = "";
+    public string? RejectReason { get; init; }
+    public string? ScheduleTime { get; init; }
+}
+
+public sealed record ManagedNotesResult
+{
+    public bool Ok { get; init; } = true;
+    public string PlatformId { get; init; } = "";
+    public ulong? TabId { get; init; }
+    public string PageStateId { get; init; } = "";
+    public IReadOnlyList<ManagedNoteItem> Items { get; init; } = [];
+    public SensingErrorInfo? Error { get; init; }
+}
+
+public sealed record TopicInsightsRequest
+{
+    public string Platform { get; init; } = "xiaohongshu";
+    public ulong? TabId { get; init; }
+}
+
+public sealed record TopicInsightItem
+{
+    public string Name { get; init; } = "";
+    public double? HeatValue { get; init; }
+    public string? RawHeatText { get; init; }
+    public bool IsNewTopic { get; init; }
+}
+
+public sealed record TopicInsightsResult
+{
+    public bool Ok { get; init; } = true;
+    public string PlatformId { get; init; } = "";
+    public ulong? TabId { get; init; }
+    public string PageStateId { get; init; } = "";
+    public IReadOnlyList<TopicInsightItem> Items { get; init; } = [];
+    public SensingErrorInfo? Error { get; init; }
 }
 
 public sealed record SensingErrorInfo

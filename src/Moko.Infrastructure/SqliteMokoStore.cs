@@ -31,6 +31,8 @@ public sealed class SqliteMokoStore : IMokoStore
         EnsureColumn(connection, "publish_tasks", "batch_id", "TEXT");
         EnsureColumn(connection, "publish_tasks", "batch_ordinal", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn(connection, "publish_tasks", "published_url", "TEXT");
+        EnsureColumn(connection, "platform_drafts", "platform_options_json", "TEXT");
+        EnsureColumn(connection, "publish_tasks", "platform_status", "TEXT");
         using (var batchIndex = connection.CreateCommand())
         {
             batchIndex.CommandText = """
@@ -39,9 +41,24 @@ public sealed class SqliteMokoStore : IMokoStore
                     succeeded_count INTEGER NOT NULL,created_at TEXT NOT NULL,started_at TEXT,finished_at TEXT);
                 CREATE INDEX IF NOT EXISTS idx_publish_tasks_batch ON publish_tasks(batch_id,batch_ordinal);
                 CREATE INDEX IF NOT EXISTS idx_confirmations_batch ON publish_confirmations(batch_id);
+                CREATE TABLE IF NOT EXISTS note_metrics_snapshots(
+                    id TEXT PRIMARY KEY,platform_id TEXT NOT NULL,note_id TEXT NOT NULL,account_id TEXT,
+                    draft_id TEXT,creation_id TEXT,captured_at TEXT NOT NULL,
+                    impressions REAL,views REAL,likes REAL,collects REAL,comments REAL,shares REAL,follows REAL,completion_rate REAL);
+                CREATE INDEX IF NOT EXISTS idx_note_metrics_lookup ON note_metrics_snapshots(platform_id,note_id,captured_at);
+                CREATE TABLE IF NOT EXISTS note_comment_snapshots(
+                    id TEXT PRIMARY KEY,platform_id TEXT NOT NULL,note_id TEXT NOT NULL,account_id TEXT,captured_at TEXT NOT NULL,payload_json TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS idx_note_comments_note ON note_comment_snapshots(platform_id,note_id,captured_at);
+                CREATE TABLE IF NOT EXISTS action_tickets(
+                    token TEXT PRIMARY KEY,kind TEXT NOT NULL,payload_json TEXT NOT NULL,expires_at TEXT NOT NULL,consumed INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS platform_account_profiles(
+                    platform_id TEXT NOT NULL,account_id TEXT NOT NULL,red_id TEXT NOT NULL,display_name TEXT NOT NULL,
+                    remark TEXT,default_options_json TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+                    PRIMARY KEY(platform_id,account_id));
                 """;
             batchIndex.ExecuteNonQuery();
         }
+        EnsureColumn(connection, "note_metrics_snapshots", "title", "TEXT");
     }
 
     public static string DefaultDatabasePath()
@@ -381,8 +398,8 @@ public sealed class SqliteMokoStore : IMokoStore
         {
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at,derived_from_draft_id,derived_base_snapshot_json)
-                VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now,$derivedFrom,$derivedBase);
+                INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at,derived_from_draft_id,derived_base_snapshot_json,platform_options_json)
+                VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now,$derivedFrom,$derivedBase,$options);
                 UPDATE creations SET primary_draft_id=COALESCE(primary_draft_id,$draft), updated_at=$now WHERE id=$creation;
                 """;
             command.Parameters.AddWithValue("$draft", draftId.ToString());
@@ -394,6 +411,7 @@ public sealed class SqliteMokoStore : IMokoStore
             command.Parameters.AddWithValue("$now", Text(now));
             command.Parameters.AddWithValue("$derivedFrom", (object?)derivedFromDraftId?.ToString() ?? DBNull.Value);
             command.Parameters.AddWithValue("$derivedBase", derivedBaseSnapshot is null ? DBNull.Value : Json(derivedBaseSnapshot));
+            command.Parameters.AddWithValue("$options", content.Options is null ? DBNull.Value : Json(content.Options));
             command.ExecuteNonQuery();
         }
         ReplaceAssets(connection, transaction, draftId, content.AssetIds);
@@ -411,6 +429,7 @@ public sealed class SqliteMokoStore : IMokoStore
         var source = GetDraft(connection, transaction, sourceDraftId) ?? throw new InvalidOperationException("源草稿不存在");
         if (source.CreationId != current.CreationId) throw new InvalidOperationException("源草稿与目标版本不属于同一作品");
         EnsureEditable(current, expectedTargetRevision);
+        content = content with { Options = current.Content.Options };
         EnsureAssetsExist(connection, transaction, content.AssetIds);
         var now = DateTimeOffset.UtcNow;
         var newRevision = current.Revision + 1;
@@ -418,7 +437,7 @@ public sealed class SqliteMokoStore : IMokoStore
         {
             command.Transaction = transaction;
             command.CommandText = """
-                UPDATE platform_drafts SET title=$title,body=$body,tags_json=$topics,revision=$revision,updated_at=$now,derived_from_draft_id=$source,derived_base_snapshot_json=$baseline
+                UPDATE platform_drafts SET title=$title,body=$body,tags_json=$topics,revision=$revision,updated_at=$now,derived_from_draft_id=$source,derived_base_snapshot_json=$baseline,platform_options_json=$options
                 WHERE id=$draft AND revision=$expected AND status='draft';
                 """;
             command.Parameters.AddWithValue("$title", content.Title);
@@ -430,6 +449,7 @@ public sealed class SqliteMokoStore : IMokoStore
             command.Parameters.AddWithValue("$expected", expectedTargetRevision);
             command.Parameters.AddWithValue("$source", sourceDraftId.ToString());
             command.Parameters.AddWithValue("$baseline", Json(content));
+            command.Parameters.AddWithValue("$options", content.Options is null ? DBNull.Value : Json(content.Options));
             if (command.ExecuteNonQuery() != 1)
             {
                 var latest = GetDraft(connection, transaction, draftId);
@@ -483,7 +503,8 @@ public sealed class SqliteMokoStore : IMokoStore
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
-            command.CommandText = "UPDATE platform_drafts SET title=$title,body=$body,tags_json=$topics,revision=$revision,updated_at=$now WHERE id=$draft AND revision=$expected AND status='draft';";
+            command.CommandText = "UPDATE platform_drafts SET title=$title,body=$body,tags_json=$topics,revision=$revision,updated_at=$now,platform_options_json=$options WHERE id=$draft AND revision=$expected AND status='draft';";
+            command.Parameters.AddWithValue("$options", content.Options is null ? DBNull.Value : Json(content.Options));
             command.Parameters.AddWithValue("$title", content.Title);
             command.Parameters.AddWithValue("$body", content.Body);
             command.Parameters.AddWithValue("$topics", Json(content.Topics));
@@ -589,8 +610,8 @@ public sealed class SqliteMokoStore : IMokoStore
         {
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at,derived_from_draft_id,derived_base_snapshot_json)
-                VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now,$derivedFrom,$derivedBase);
+                INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at,derived_from_draft_id,derived_base_snapshot_json,platform_options_json)
+                VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now,$derivedFrom,$derivedBase,$options);
                 UPDATE creations SET updated_at=$now WHERE id=$creation;
                 """;
             command.Parameters.AddWithValue("$draft", newDraftId.ToString());
@@ -602,6 +623,7 @@ public sealed class SqliteMokoStore : IMokoStore
             command.Parameters.AddWithValue("$now", Text(now));
             command.Parameters.AddWithValue("$derivedFrom", draftId.ToString());
             command.Parameters.AddWithValue("$derivedBase", Json(content));
+            command.Parameters.AddWithValue("$options", content.Options is null ? DBNull.Value : Json(content.Options));
             command.ExecuteNonQuery();
         }
         ReplaceAssets(connection, transaction, newDraftId, content.AssetIds);
@@ -1122,19 +1144,216 @@ public sealed class SqliteMokoStore : IMokoStore
         transaction.Commit();
     }
 
+    public void SaveActionTicket(string token, string kind, string payloadJson, DateTimeOffset expiresAt)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT OR REPLACE INTO action_tickets(token,kind,payload_json,expires_at,consumed) VALUES($token,$kind,$payload,$expires,0);";
+        command.Parameters.AddWithValue("$token", token);
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$payload", payloadJson);
+        command.Parameters.AddWithValue("$expires", Text(expiresAt));
+        command.ExecuteNonQuery();
+    }
+
+    public string? TryConsumeActionTicket(string token, string kind, DateTimeOffset now)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        // 单条原子 UPDATE...RETURNING：并发下也只有一个调用方能成功核销同一张票据。
+        command.CommandText = "UPDATE action_tickets SET consumed=1 WHERE token=$token AND kind=$kind AND consumed=0 AND expires_at >= $now RETURNING payload_json;";
+        command.Parameters.AddWithValue("$token", token);
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$now", Text(now));
+        return command.ExecuteScalar() as string;
+    }
+
+    public void SaveAccountProfile(PlatformAccountProfile profile)
+    {
+        var defaults = profile.DefaultOptions is { } d ? d with { ScheduleEnabled = false, ScheduleTime = null } : null;
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO platform_account_profiles(platform_id,account_id,red_id,display_name,remark,default_options_json,created_at,updated_at)
+            VALUES($platform,$account,$redId,$display,$remark,$options,$created,$updated)
+            ON CONFLICT(platform_id,account_id) DO UPDATE SET red_id=$redId,display_name=$display,remark=$remark,default_options_json=$options,updated_at=$updated;
+            """;
+        command.Parameters.AddWithValue("$platform", PlatformIds.Xiaohongshu);
+        command.Parameters.AddWithValue("$account", profile.AccountId);
+        command.Parameters.AddWithValue("$redId", profile.RedId);
+        command.Parameters.AddWithValue("$display", profile.DisplayName);
+        command.Parameters.AddWithValue("$remark", (object?)profile.Remark ?? DBNull.Value);
+        command.Parameters.AddWithValue("$options", defaults is null ? DBNull.Value : Json(defaults));
+        command.Parameters.AddWithValue("$created", Text(profile.CreatedAt));
+        command.Parameters.AddWithValue("$updated", Text(profile.UpdatedAt));
+        command.ExecuteNonQuery();
+    }
+
+    public PlatformAccountProfile? GetAccountProfile(string platformId, string accountId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT platform_id,account_id,red_id,display_name,remark,default_options_json,created_at,updated_at FROM platform_account_profiles WHERE platform_id=$platform AND account_id=$account;";
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$account", accountId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadAccountProfile(reader) : null;
+    }
+
+    public IReadOnlyList<PlatformAccountProfile> ListAccountProfiles(string platformId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT platform_id,account_id,red_id,display_name,remark,default_options_json,created_at,updated_at FROM platform_account_profiles WHERE platform_id=$platform ORDER BY created_at, rowid;";
+        command.Parameters.AddWithValue("$platform", platformId);
+        using var reader = command.ExecuteReader();
+        var list = new List<PlatformAccountProfile>();
+        while (reader.Read()) list.Add(ReadAccountProfile(reader));
+        return list;
+    }
+
+    public void DeleteAccountProfile(string platformId, string accountId)
+    {
+        using var connection = Open();
+        using (var check = connection.CreateCommand())
+        {
+            check.CommandText = "SELECT COUNT(*) FROM platform_drafts WHERE platform_options_json LIKE $pattern;";
+            check.Parameters.AddWithValue("$pattern", "%\"target_account_id\":\"" + accountId + "\"%");
+            if (Convert.ToInt64(check.ExecuteScalar()) > 0)
+                throw new InvalidOperationException("该账号档案仍被草稿绑定，请先解除草稿的目标账号绑定后再删除");
+        }
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM platform_account_profiles WHERE platform_id=$platform AND account_id=$account;";
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$account", accountId);
+        command.ExecuteNonQuery();
+    }
+
+    private static PlatformAccountProfile ReadAccountProfile(SqliteDataReader reader) => new(
+        reader.GetString(1), reader.GetString(2), reader.GetString(3),
+        reader.IsDBNull(4) ? null : reader.GetString(4),
+        reader.IsDBNull(5) ? null : JsonSerializer.Deserialize<PlatformDraftOptions>(reader.GetString(5), JsonOptions),
+        Date(reader, 6), Date(reader, 7));
+
+    public void SaveNoteCommentSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, IReadOnlyList<NoteCommentItem> comments)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO note_comment_snapshots(id,platform_id,note_id,account_id,captured_at,payload_json) VALUES($id,$platform,$noteId,$account,$captured,$payload);";
+        command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString());
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$noteId", noteId);
+        command.Parameters.AddWithValue("$account", (object?)accountId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$captured", Text(capturedAt));
+        command.Parameters.AddWithValue("$payload", Json(comments));
+        command.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<NoteCommentItem> GetLatestNoteComments(string platformId, string noteId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT payload_json FROM note_comment_snapshots WHERE platform_id=$platform AND note_id=$noteId ORDER BY captured_at DESC, rowid DESC LIMIT 1;";
+        command.Parameters.AddWithValue("$platform", platformId);
+        command.Parameters.AddWithValue("$noteId", noteId);
+        var raw = command.ExecuteScalar() as string;
+        return string.IsNullOrEmpty(raw) ? [] : JsonSerializer.Deserialize<List<NoteCommentItem>>(raw, JsonOptions) ?? [];
+    }
+
+    public void SaveNoteMetricsSnapshots(IReadOnlyList<NoteMetricsSnapshot> snapshots)
+    {
+        if (snapshots.Count == 0) return;
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        foreach (var snapshot in snapshots)
+        {
+            var draftId = snapshot.DraftId;
+            var creationId = snapshot.CreationId;
+            if ((draftId is null || creationId is null) && !string.IsNullOrWhiteSpace(snapshot.NoteId))
+            {
+                using var lookup = connection.CreateCommand();
+                lookup.Transaction = transaction;
+                lookup.CommandText = "SELECT id,creation_id FROM platform_drafts WHERE platform_id=$platform AND platform_content_id=$noteId ORDER BY updated_at DESC LIMIT 1;";
+                lookup.Parameters.AddWithValue("$platform", snapshot.PlatformId);
+                lookup.Parameters.AddWithValue("$noteId", snapshot.NoteId);
+                using (var reader = lookup.ExecuteReader())
+                {
+                    if (reader.Read())
+                    {
+                        draftId ??= ReadGuid(reader, 0);
+                        creationId ??= ReadGuid(reader, 1);
+                    }
+                }
+            }
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO note_metrics_snapshots(id,platform_id,note_id,account_id,draft_id,creation_id,captured_at,impressions,views,likes,collects,comments,shares,follows,completion_rate,title)
+                VALUES($id,$platform,$noteId,$account,$draft,$creation,$captured,$imp,$views,$likes,$collects,$comments,$shares,$follows,$completion,$title);
+                """;
+            command.Parameters.AddWithValue("$id", snapshot.Id.ToString());
+            command.Parameters.AddWithValue("$platform", snapshot.PlatformId);
+            command.Parameters.AddWithValue("$noteId", snapshot.NoteId);
+            command.Parameters.AddWithValue("$account", (object?)snapshot.AccountId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$draft", (object?)draftId?.ToString() ?? DBNull.Value);
+            command.Parameters.AddWithValue("$creation", (object?)creationId?.ToString() ?? DBNull.Value);
+            command.Parameters.AddWithValue("$captured", Text(snapshot.CapturedAt));
+            command.Parameters.AddWithValue("$imp", (object?)snapshot.Impressions ?? DBNull.Value);
+            command.Parameters.AddWithValue("$views", (object?)snapshot.Views ?? DBNull.Value);
+            command.Parameters.AddWithValue("$likes", (object?)snapshot.Likes ?? DBNull.Value);
+            command.Parameters.AddWithValue("$collects", (object?)snapshot.Collects ?? DBNull.Value);
+            command.Parameters.AddWithValue("$comments", (object?)snapshot.Comments ?? DBNull.Value);
+            command.Parameters.AddWithValue("$shares", (object?)snapshot.Shares ?? DBNull.Value);
+            command.Parameters.AddWithValue("$follows", (object?)snapshot.Follows ?? DBNull.Value);
+            command.Parameters.AddWithValue("$completion", (object?)snapshot.CompletionRate ?? DBNull.Value);
+            command.Parameters.AddWithValue("$title", (object?)snapshot.Title ?? DBNull.Value);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    public IReadOnlyList<NoteMetricsSnapshot> ListNoteMetricsSnapshots(string platformId, Guid? draftId = null, Guid? creationId = null, string? accountId = null, DateTimeOffset? since = null, int limit = 100)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        var clauses = new List<string> { "platform_id=$platform" };
+        command.Parameters.AddWithValue("$platform", platformId);
+        if (draftId is { } d) { clauses.Add("draft_id=$draft"); command.Parameters.AddWithValue("$draft", d.ToString()); }
+        if (creationId is { } c) { clauses.Add("creation_id=$creation"); command.Parameters.AddWithValue("$creation", c.ToString()); }
+        if (!string.IsNullOrWhiteSpace(accountId)) { clauses.Add("account_id=$account"); command.Parameters.AddWithValue("$account", accountId); }
+        if (since is { } s) { clauses.Add("captured_at >= $since"); command.Parameters.AddWithValue("$since", Text(s)); }
+        command.CommandText = $"SELECT id,platform_id,note_id,account_id,draft_id,creation_id,captured_at,impressions,views,likes,collects,comments,shares,follows,completion_rate,title FROM note_metrics_snapshots WHERE {string.Join(" AND ", clauses)} ORDER BY captured_at DESC LIMIT $limit;";
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
+        using var reader = command.ExecuteReader();
+        var result = new List<NoteMetricsSnapshot>();
+        double? Num(int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetDouble(ordinal);
+        while (reader.Read())
+        {
+            result.Add(new NoteMetricsSnapshot(
+                ReadGuid(reader, 0), reader.GetString(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.IsDBNull(4) ? null : ReadGuid(reader, 4),
+                reader.IsDBNull(5) ? null : ReadGuid(reader, 5),
+                Date(reader, 6), Num(7), Num(8), Num(9), Num(10), Num(11), Num(12), Num(13), Num(14),
+                reader.IsDBNull(15) ? null : reader.GetString(15)));
+        }
+        return result;
+    }
+
     public void CompletePublish(PublishCompletion completion)
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "UPDATE publish_tasks SET status=$status,adapter_state_json=$state,message=$message,commit_attempted=CASE WHEN $committed=1 OR commit_attempted=1 THEN 1 ELSE 0 END,updated_at=$now,published_url=COALESCE($url,published_url) WHERE id=$id;";
+        command.CommandText = "UPDATE publish_tasks SET status=$status,adapter_state_json=$state,message=$message,commit_attempted=CASE WHEN $committed=1 OR commit_attempted=1 THEN 1 ELSE 0 END,updated_at=$now,published_url=COALESCE($url,published_url),platform_status=COALESCE($platformStatus,platform_status) WHERE id=$id;";
         command.Parameters.AddWithValue("$status", completion.Status.ToString().ToLowerInvariant());
         command.Parameters.AddWithValue("$state", completion.AdapterStateJson);
         command.Parameters.AddWithValue("$message", (object?)completion.Message ?? DBNull.Value);
         command.Parameters.AddWithValue("$committed", completion.CommitAttempted ? 1 : 0);
         command.Parameters.AddWithValue("$now", Text(DateTimeOffset.UtcNow));
         command.Parameters.AddWithValue("$url", (object?)completion.PublishedUrl ?? DBNull.Value);
+        command.Parameters.AddWithValue("$platformStatus", (object?)completion.PlatformStatus ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", completion.TaskId.ToString());
         if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("发布任务不存在");
         var draftId = GetDraftIdForTask(connection, transaction, completion.TaskId);
@@ -1262,7 +1481,7 @@ public sealed class SqliteMokoStore : IMokoStore
         command.Transaction = transaction;
         command.CommandText = """
             SELECT d.id,c.id,c.session_id,d.platform_id,c.revision,d.revision,d.title,d.body,d.tags_json,d.status,d.created_at,d.updated_at,
-                   d.derived_from_draft_id,d.derived_base_snapshot_json,d.published_url,d.platform_content_id,d.published_at
+                   d.derived_from_draft_id,d.derived_base_snapshot_json,d.published_url,d.platform_content_id,d.published_at,d.platform_options_json
             FROM platform_drafts d JOIN creations c ON c.id=d.creation_id WHERE d.id=$id;
             """;
         command.Parameters.AddWithValue("$id", draftId.ToString());
@@ -1284,9 +1503,10 @@ public sealed class SqliteMokoStore : IMokoStore
         var publishedUrl = reader.IsDBNull(14) ? null : reader.GetString(14);
         var platformContentId = reader.IsDBNull(15) ? null : reader.GetString(15);
         var publishedAt = reader.IsDBNull(16) ? (DateTimeOffset?)null : Date(reader, 16);
+        var options = reader.IsDBNull(17) ? null : JsonSerializer.Deserialize<PlatformDraftOptions>(reader.GetString(17), JsonOptions);
         reader.Close();
         var assets = ReadAssetIds(connection, transaction, draftId);
-        return new CreationDraft(draftId, creationId, sessionId, platformId, creationRevision, revision, new DraftContent(title, body, topics, assets), status, created, updated,
+        return new CreationDraft(draftId, creationId, sessionId, platformId, creationRevision, revision, new DraftContent(title, body, topics, assets, options), status, created, updated,
             derivedFrom, derivedBase, publishedUrl, platformContentId, publishedAt);
     }
 
@@ -1337,8 +1557,8 @@ public sealed class SqliteMokoStore : IMokoStore
         command.CommandText = """
             INSERT INTO creations(id,session_id,primary_draft_id,title,body,topics_json,revision,created_at,updated_at)
             VALUES($creation,$session,$draft,$title,$body,$topics,1,$now,$now);
-            INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at)
-            VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now);
+            INSERT INTO platform_drafts(id,creation_id,platform_id,title,body,tags_json,revision,status,created_at,updated_at,platform_options_json)
+            VALUES($draft,$creation,$platform,$title,$body,$topics,1,'draft',$now,$now,$options);
             """;
         command.Parameters.AddWithValue("$creation", creationId.ToString());
         command.Parameters.AddWithValue("$session", sessionId.ToString());
@@ -1347,6 +1567,7 @@ public sealed class SqliteMokoStore : IMokoStore
         command.Parameters.AddWithValue("$title", content.Title);
         command.Parameters.AddWithValue("$body", content.Body);
         command.Parameters.AddWithValue("$topics", Json(content.Topics));
+        command.Parameters.AddWithValue("$options", content.Options is null ? DBNull.Value : Json(content.Options));
         command.Parameters.AddWithValue("$now", Text(now));
         command.ExecuteNonQuery();
     }
@@ -1470,13 +1691,14 @@ public sealed class SqliteMokoStore : IMokoStore
         JsonSerializer.Deserialize<DraftContent>(reader.GetString(6), JsonOptions) ?? DraftContent.Empty,
         JsonSerializer.Deserialize<DraftContent>(reader.GetString(7), JsonOptions) ?? DraftContent.Empty, Date(reader, 8));
 
-    private const string TaskSelectColumns = "SELECT id,draft_id,confirmation_id,platform_id,status,adapter_state_json,message,commit_attempted,created_at,updated_at,batch_id,batch_ordinal,published_url FROM publish_tasks";
+    private const string TaskSelectColumns = "SELECT id,draft_id,confirmation_id,platform_id,status,adapter_state_json,message,commit_attempted,created_at,updated_at,batch_id,batch_ordinal,published_url,platform_status FROM publish_tasks";
 
-    private static PublishTask ReadTask(SqliteDataReader reader, int batchIdIndex = 10, int batchOrdinalIndex = 11, int publishedUrlIndex = 12) => new(
+    private static PublishTask ReadTask(SqliteDataReader reader, int batchIdIndex = 10, int batchOrdinalIndex = 11, int publishedUrlIndex = 12, int platformStatusIndex = 13) => new(
         ReadGuid(reader, 0), ReadGuid(reader, 1), ReadGuid(reader, 2), reader.GetString(3), Enum.Parse<PublishRunStatus>(reader.GetString(4), true),
         reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetInt64(7) != 0, Date(reader, 8), Date(reader, 9),
         reader.IsDBNull(batchIdIndex) ? null : ReadGuid(reader, batchIdIndex), reader.GetInt32(batchOrdinalIndex),
-        reader.IsDBNull(publishedUrlIndex) ? null : reader.GetString(publishedUrlIndex));
+        reader.IsDBNull(publishedUrlIndex) ? null : reader.GetString(publishedUrlIndex),
+        reader.IsDBNull(platformStatusIndex) ? null : reader.GetString(platformStatusIndex));
 
     private static PublishTaskOverview ReadOverview(SqliteDataReader reader)
     {
@@ -1485,7 +1707,7 @@ public sealed class SqliteMokoStore : IMokoStore
             ReadGuid(reader, 11), ReadGuid(reader, 12), reader.GetInt64(13),
             JsonSerializer.Deserialize<DraftContent>(reader.GetString(14), JsonOptions) ?? DraftContent.Empty,
             target, Enum.Parse<PublishConfirmationStatus>(reader.GetString(18), true), Date(reader, 19), reader.IsDBNull(20) ? null : Date(reader, 20));
-        return new PublishTaskOverview(ReadTask(reader, 21, 22, 23), ReadGuid(reader, 10), confirmation);
+        return new PublishTaskOverview(ReadTask(reader, 21, 22, 23, 24), ReadGuid(reader, 10), confirmation);
     }
 
     private static string Text(DateTimeOffset value) => value.ToUniversalTime().ToString("O");
@@ -1497,7 +1719,7 @@ public sealed class SqliteMokoStore : IMokoStore
         SELECT t.id,t.draft_id,t.confirmation_id,t.platform_id,t.status,t.adapter_state_json,t.message,t.commit_attempted,t.created_at,t.updated_at,
                c.session_id,
                p.id,p.draft_id,p.draft_revision,p.snapshot_json,p.target_fingerprint,p.target_name,p.account_id,p.status,p.created_at,p.resolved_at,
-               t.batch_id,t.batch_ordinal,t.published_url
+               t.batch_id,t.batch_ordinal,t.published_url,t.platform_status
         FROM publish_tasks t
         JOIN publish_confirmations p ON p.id=t.confirmation_id
         JOIN platform_drafts d ON d.id=t.draft_id
@@ -1618,7 +1840,7 @@ public sealed class SqliteMokoStore : IMokoStore
             platform_id TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,tags_json TEXT NOT NULL,revision INTEGER NOT NULL,
             status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
             derived_from_draft_id TEXT,derived_base_snapshot_json TEXT,published_url TEXT,platform_content_id TEXT,published_at TEXT,
-            UNIQUE(creation_id,platform_id));
+            platform_options_json TEXT,UNIQUE(creation_id,platform_id));
         CREATE TABLE IF NOT EXISTS assets(
             id TEXT PRIMARY KEY,path TEXT NOT NULL,original_name TEXT NOT NULL,media_type TEXT NOT NULL,byte_length INTEGER NOT NULL,created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS draft_assets(

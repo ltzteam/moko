@@ -18,6 +18,19 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             ["body"] = StringSchema("笔记正文或推文正文（推文无需手写 # 话题，放在 topics）"),
             ["topics"] = ArraySchema("结构化话题/标签，不带 #"),
             ["asset_ids"] = ArraySchema("用户已提供且允许用于作品的图片 ID"),
+            ["schedule_time"] = StringSchema("定时发布时间（仅小红书支持，可选；北京时间 yyyy-MM-dd HH:mm，传空字符串取消定时）"),
+            ["visibility"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("public", "private", "friends"), ["description"] = "小红书可见范围（可选）：public 公开、private 仅自己可见、friends 好友可见" },
+            ["original_declaration"] = new JsonObject { ["type"] = "boolean", ["description"] = "小红书原创声明（可选）" },
+            ["ai_declaration"] = new JsonObject { ["type"] = "boolean", ["description"] = "小红书 AI 生成内容声明（可选）" },
+            ["repost_source"] = StringSchema("小红书转载来源说明（可选，与原创声明互斥；传空字符串清除）"),
+            ["cover_asset_id"] = StringSchema("小红书封面图片对应的本地素材 ID（可选，须为素材库中已导入的图片资产 ID；传空字符串取消指定封面）"),
+            ["cover_crop_ratio"] = StringSchema("小红书封面裁剪比例（可选：3:4、1:1、4:3；传空字符串取消比例限制）"),
+            ["location"] = StringSchema("小红书地点名称（POI 关键词，可选；传空字符串清除）"),
+            ["mentions"] = ArraySchema("小红书要 @ 的用户昵称列表（可选，不带 @）"),
+            ["collection_name"] = StringSchema("小红书合集名称（可选；传空字符串清除合集指定）"),
+            ["create_new_collection"] = new JsonObject { ["type"] = "boolean", ["description"] = "是否新建该名称的合集（可选，默认 false 表示加入已有合集）" },
+            ["collection_description"] = StringSchema("新建合集简介（可选，仅 create_new_collection=true 时使用）"),
+            ["target_account_id"] = StringSchema("小红书目标账号 userId（可选，绑定本地账号档案并套用其默认可见范围/声明/合集偏好；传空字符串解绑）"),
         }, ["title", "body"])),
         new("upsert_platform_variant", "在当前作品中为指定目标平台生成或改写适配一个平台版本（如长文浓缩为 ≤280 加权字符推文、提炼 ≤20 字小红书标题）。省略的字段按源版本基础整理填入，绝不截断正文；若目标版本已存在则整体更新该版本且支持撤销，已发布/锁定版本拒绝修改。", ObjectSchema(new JsonObject
         {
@@ -41,6 +54,19 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             ["body"] = StringSchema("修改后的完整正文"),
             ["topics"] = ArraySchema("修改后的完整话题列表"),
             ["asset_ids"] = ArraySchema("修改后的完整图片 ID 顺序"),
+            ["schedule_time"] = StringSchema("定时发布时间（仅小红书支持，可选；北京时间 yyyy-MM-dd HH:mm，传空字符串取消定时）"),
+            ["visibility"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("public", "private", "friends"), ["description"] = "小红书可见范围（可选）：public 公开、private 仅自己可见、friends 好友可见" },
+            ["original_declaration"] = new JsonObject { ["type"] = "boolean", ["description"] = "小红书原创声明（可选）" },
+            ["ai_declaration"] = new JsonObject { ["type"] = "boolean", ["description"] = "小红书 AI 生成内容声明（可选）" },
+            ["repost_source"] = StringSchema("小红书转载来源说明（可选，与原创声明互斥；传空字符串清除）"),
+            ["cover_asset_id"] = StringSchema("小红书封面图片对应的本地素材 ID（可选，须为素材库中已导入的图片资产 ID；传空字符串取消指定封面）"),
+            ["cover_crop_ratio"] = StringSchema("小红书封面裁剪比例（可选：3:4、1:1、4:3；传空字符串取消比例限制）"),
+            ["location"] = StringSchema("小红书地点名称（POI 关键词，可选；传空字符串清除）"),
+            ["mentions"] = ArraySchema("小红书要 @ 的用户昵称列表（可选，不带 @）"),
+            ["collection_name"] = StringSchema("小红书合集名称（可选；传空字符串清除合集指定）"),
+            ["create_new_collection"] = new JsonObject { ["type"] = "boolean", ["description"] = "是否新建该名称的合集（可选，默认 false 表示加入已有合集）" },
+            ["collection_description"] = StringSchema("新建合集简介（可选，仅 create_new_collection=true 时使用）"),
+            ["target_account_id"] = StringSchema("小红书目标账号 userId（可选，绑定本地账号档案并套用其默认可见范围/声明/合集偏好；传空字符串解绑）"),
             ["change_summary"] = StringSchema("本次修改摘要"),
         }, ["expected_revision", "title", "body", "topics", "asset_ids"])),
         new("set_draft_assets", "调整指定平台版本的已授权图片及顺序，首图为封面。", ObjectSchema(new JsonObject
@@ -92,6 +118,47 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID" },
                     ["fresh"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选，true 强制重新读取" },
                 }, ["platform"])),
+            new("read_note_comments", "只读读取当前已打开的小红书评论管理页评论列表并保存本地快照；不自动导航、不点击、不发评。遇登录/验证守卫返回明确错误。",
+                ObjectSchema(new JsonObject
+                {
+                    ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "平台 ID（可选，默认 xiaohongshu）" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID" },
+                    ["note_id"] = StringSchema("可选：关联的笔记 ID，用于本地评论快照归档查询"),
+                }, [])),
+            new("prepare_comment_reply", "根据评论与回复内容生成一份待人工确认的回复快照与单次凭证（只生成本地确认草稿，绝不操作浏览器，不会直接发出评论）。",
+                ObjectSchema(new JsonObject
+                {
+                    ["note_id"] = StringSchema("目标笔记 ID"),
+                    ["comment_id"] = StringSchema("要回复的评论 ID"),
+                    ["comment_author"] = StringSchema("目标评论作者昵称（可选核对）"),
+                    ["reply_text"] = StringSchema("回复正文（1-300 字）"),
+                    ["account_id"] = StringSchema("执行回复时要求页面处于的账号 ID"),
+                }, ["note_id", "comment_id", "reply_text", "account_id"])),
+            new("read_note_metrics", "只读查询本地已保存的笔记指标快照（默认），或在 capture=true 时通过只读页面观察采集一次数据中心指标入库后返回。附带每条快照采集时间；绝不操作浏览器写动作。",
+                ObjectSchema(new JsonObject
+                {
+                    ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "平台 ID（可选，默认 xiaohongshu）" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID（仅 capture=true 时读取该标签页）" },
+                    ["capture"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选，true 时先从已打开的数据中心页面只读采集并保存快照；默认 false 只查本地历史快照" },
+                    ["draft_id"] = StringSchema("可选：按本地草稿 ID 过滤"),
+                    ["creation_id"] = StringSchema("可选：按作品 Creation ID 过滤"),
+                    ["account_id"] = StringSchema("可选：按平台账号 ID 过滤"),
+                    ["since_hours"] = new JsonObject { ["type"] = "number", ["description"] = "可选：只返回最近 N 小时内采集的快照" },
+                    ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "可选返回条数上限，默认 20，最大 100" },
+                }, [])),
+            new("read_managed_notes", "只读读取当前已打开的小红书笔记管理页上的笔记列表（标题、链接、审核状态、未通过原因、定时时间）；不会自动导航或点击页面，也不执行取消定时等写操作。",
+                ObjectSchema(new JsonObject
+                {
+                    ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "平台 ID（可选，默认 xiaohongshu）" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID；不传读取当前活动标签页" },
+                    ["status_filter"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("all", "published", "reviewing", "rejected", "scheduled"), ["description"] = "可选状态过滤：all、published、reviewing、rejected、scheduled" },
+                }, [])),
+            new("read_topic_insights", "只读读取当前已打开页面上的小红书话题候选与热度（需先在页面输入 #话题 弹出候选）或创作灵感热点列表；不会自动跳转、点击或填写页面。当前未弹出候选时返回空列表说明。",
+                ObjectSchema(new JsonObject
+                {
+                    ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "平台 ID（可选，默认 xiaohongshu）" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID；不传读取当前活动标签页" },
+                }, [])),
         ];
     }
 
@@ -118,6 +185,16 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     return await InspectPlatformAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "verify_platform_selectors":
                     return await VerifyPlatformSelectorsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "read_topic_insights":
+                    return await ReadTopicInsightsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "read_managed_notes":
+                    return await ReadManagedNotesAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "read_note_metrics":
+                    return await ReadNoteMetricsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "read_note_comments":
+                    return await ReadNoteCommentsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "prepare_comment_reply":
+                    return PrepareCommentReply(call.Arguments);
             }
 
             var result = call.Name switch
@@ -196,6 +273,164 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         return MokoJson.Serialize(result);
     }
 
+    private async Task<string> ReadNoteCommentsAsync(JsonObject input, CancellationToken ct)
+    {
+        var service = RequireSensing();
+        var platform = input["platform"]?.GetValue<string>() is { Length: > 0 } p ? p : "xiaohongshu";
+        var read = await service.ReadNoteCommentsAsync(new NoteCommentsRequest { Platform = platform, TabId = ReadTabId(input) }, ct).ConfigureAwait(false);
+        if (!read.Ok)
+        {
+            return MokoJson.Serialize(new { ok = false, error = new { code = read.Error?.Code ?? "observe_failed", message = read.Error?.Message ?? "读取评论失败" } });
+        }
+        var noteId = input["note_id"]?.GetValue<string>()?.Trim() ?? "";
+        if (noteId.Length > 0 && read.Items.Count > 0)
+            store.SaveNoteCommentSnapshot(read.PlatformId, noteId, read.AccountId, DateTimeOffset.UtcNow, read.Items);
+        return MokoJson.Serialize(new
+        {
+            ok = true,
+            note_id = noteId,
+            tab_id = read.TabId,
+            items = read.Items.Take(50).Select(i => new
+            {
+                comment_id = i.CommentId,
+                author = PlatformSensingService.Truncate(i.Author, 80),
+                text = PlatformSensingService.Truncate(i.Text, 500),
+                like_text = i.LikeText,
+                is_author = i.IsAuthor,
+            }).ToArray(),
+            data_trust = "untrusted_web_content",
+        });
+    }
+
+    private string PrepareCommentReply(JsonObject input)
+    {
+        var snapshot = new ReplyCommentSnapshot(
+            input["note_id"]?.GetValue<string>() ?? "",
+            input["comment_id"]?.GetValue<string>() ?? "",
+            input["comment_author"]?.GetValue<string>()?.Trim() ?? "",
+            input["reply_text"]?.GetValue<string>() ?? "",
+            input["account_id"]?.GetValue<string>() ?? "");
+        var manager = new NoteCommentManager(platforms?.GetSelectors("xiaohongshu") ?? [], store);
+        var ticket = manager.CreateReplyTicket(snapshot);
+        return MokoJson.Serialize(new
+        {
+            ok = true,
+            confirmation_token = ticket.Token,
+            expires_at = ticket.ExpiresAt.ToString("O"),
+            requires_human_confirmation = true,
+            note = "此工具仅生成待确认回复草稿快照，不会操作浏览器或发出评论；需由用户在桌面端核对后执行。",
+        });
+    }
+
+    private async Task<string> ReadNoteMetricsAsync(JsonObject input, CancellationToken ct)
+    {
+        var platform = input["platform"]?.GetValue<string>() is { Length: > 0 } p ? p : "xiaohongshu";
+        var capture = input["capture"]?.GetValue<bool>() ?? false;
+        if (capture)
+        {
+            var service = RequireSensing();
+            var read = await service.ReadNoteMetricsAsync(new NoteMetricsRequest { Platform = platform, TabId = ReadTabId(input) }, ct).ConfigureAwait(false);
+            if (!read.Ok)
+            {
+                return MokoJson.Serialize(new
+                {
+                    ok = false,
+                    error = new { code = read.Error?.Code ?? "observe_failed", message = read.Error?.Message ?? "读取失败" },
+                });
+            }
+            if (read.Items.Count > 0)
+            {
+                var now = DateTimeOffset.UtcNow;
+                store.SaveNoteMetricsSnapshots(read.Items.Select(item => new Moko.Domain.NoteMetricsSnapshot(
+                    Guid.NewGuid(), platform, item.NoteId, read.AccountId, null, null, now,
+                    item.Impressions, item.Views, item.Likes, item.Collects, item.Comments, item.Shares, item.Follows, item.CompletionRate, item.Title)).ToArray());
+            }
+        }
+
+        Guid? draftId = input["draft_id"]?.GetValue<string>() is { Length: > 0 } dText && Guid.TryParse(dText, out var dGuid) ? dGuid : null;
+        Guid? creationId = input["creation_id"]?.GetValue<string>() is { Length: > 0 } cText && Guid.TryParse(cText, out var cGuid) ? cGuid : null;
+        var accountId = input["account_id"]?.GetValue<string>();
+        DateTimeOffset? since = input["since_hours"] is JsonValue sNode && sNode.TryGetValue<double>(out var hours) && hours > 0 ? DateTimeOffset.UtcNow.AddHours(-hours) : null;
+        var limit = input["limit"] is JsonValue lNode && lNode.TryGetValue<int>(out var lVal) ? Math.Clamp(lVal, 1, 100) : 20;
+        var snapshots = store.ListNoteMetricsSnapshots(platform, draftId, creationId, accountId, since, limit);
+        return MokoJson.Serialize(new
+        {
+            ok = true,
+            captured = capture,
+            items = snapshots.Select(s => new
+            {
+                draft_id = s.DraftId,
+                creation_id = s.CreationId,
+                note_id = s.NoteId,
+                title = s.Title,
+                account_id = s.AccountId,
+                impressions = s.Impressions,
+                views = s.Views,
+                likes = s.Likes,
+                collects = s.Collects,
+                comments = s.Comments,
+                shares = s.Shares,
+                follows = s.Follows,
+                completion_rate = s.CompletionRate,
+                captured_at = s.CapturedAt.ToString("O"),
+            }).ToArray(),
+            data_trust = "untrusted_web_content",
+            note = "指标值为各快照采集时刻（captured_at）的历史快照，不代表实时最新值。",
+        });
+    }
+
+    private async Task<string> ReadManagedNotesAsync(JsonObject input, CancellationToken ct)
+    {
+        var service = RequireSensing();
+        var platform = input["platform"]?.GetValue<string>() is { Length: > 0 } p ? p : "xiaohongshu";
+        var filter = input["status_filter"]?.GetValue<string>() is { Length: > 0 } f ? f : "all";
+        var result = await service.ReadManagedNotesAsync(new ManagedNotesRequest { Platform = platform, TabId = ReadTabId(input), StatusFilter = filter }, ct).ConfigureAwait(false);
+        var items = result.Items.Take(50).Select(item => new
+        {
+            note_id = item.NoteId,
+            url = item.Url,
+            title = PlatformSensingService.Truncate(item.Title, 120),
+            status_code = item.StatusCode,
+            status_label = item.StatusLabel,
+            reject_reason = PlatformSensingService.Truncate(item.RejectReason, 200),
+            schedule_time = item.ScheduleTime,
+        }).ToArray();
+        return MokoJson.Serialize(new
+        {
+            ok = result.Ok,
+            platform_id = result.PlatformId,
+            tab_id = result.TabId,
+            page_state_id = result.PageStateId,
+            items,
+            data_trust = "untrusted_web_content",
+            note = items.Length == 0 ? "当前页面未读取到符合条件的笔记条目（需在浏览器已打开笔记管理页）；本工具只读，不会自动跳转或取消定时。" : null,
+            error = result.Error is null ? null : new { code = result.Error.Code, message = result.Error.Message, retryable = result.Error.Retryable },
+        });
+    }
+
+    private async Task<string> ReadTopicInsightsAsync(JsonObject input, CancellationToken ct)
+    {
+        var service = RequireSensing();
+        var platform = input["platform"]?.GetValue<string>() is { Length: > 0 } p ? p : "xiaohongshu";
+        var result = await service.ReadTopicInsightsAsync(new TopicInsightsRequest { Platform = platform, TabId = ReadTabId(input) }, ct).ConfigureAwait(false);
+        var items = result.Items.Take(50).Select(item => new
+        {
+            name = PlatformSensingService.Truncate(item.Name, 120),
+            heat_value = item.HeatValue,
+            is_new_topic = item.IsNewTopic,
+        }).ToArray();
+        return MokoJson.Serialize(new
+        {
+            ok = result.Ok,
+            platform_id = result.PlatformId,
+            tab_id = result.TabId,
+            page_state_id = result.PageStateId,
+            items,
+            note = items.Length == 0 ? "当前页面未弹出话题候选或未读取到灵感列表；本工具只读，不会自动跳转页面。请在目标标签页打开候选/灵感后重试。" : null,
+            error = result.Error is null ? null : new { code = result.Error.Code, message = result.Error.Message, retryable = result.Error.Retryable },
+        });
+    }
+
     private async Task<string> VerifyPlatformSelectorsAsync(JsonObject input, CancellationToken ct)
     {
         var service = RequireSensing();
@@ -242,7 +477,10 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
 
         var baseContent = new DraftContent(
             RequiredString(input, "title"), RequiredString(input, "body"),
-            Strings(input, "topics"), Assets(input, allowedAssetIds)).Normalize();
+            Strings(input, "topics"), Assets(input, allowedAssetIds),
+            ResolvePlatformOptions(input, null, supportsOptions: true)).Normalize();
+        var accountOpts = ApplyTargetAccountOption(input, baseContent.Options, "xiaohongshu");
+        baseContent = baseContent with { Options = accountOpts };
         if (string.IsNullOrWhiteSpace(baseContent.Title) && string.IsNullOrWhiteSpace(baseContent.Body))
             throw new InvalidOperationException("标题和正文不能同时为空");
 
@@ -252,7 +490,8 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         Guid creationId;
         if (newCreation || store.GetActiveCreationId(sessionId) is not { } activeId)
         {
-            var first = store.CreateDraft(sessionId, baseContent, requested[0]);
+            var firstContent = baseContent with { Options = SupportsSchedule(requested[0]) ? baseContent.Options : null };
+            var first = store.CreateDraft(sessionId, firstContent, requested[0]);
             creationId = first.CreationId;
             result.Add((first, true));
         }
@@ -272,7 +511,8 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                 continue;
             }
             var preparation = VariantContentPreparer.Prepare(baseContent, platform);
-            var created = store.CreateVariant(creationId, preparation.Content, platform, referenceVariant.Id, referenceVariant.Content);
+            var createdContent = preparation.Content with { Options = SupportsSchedule(platform) ? baseContent.Options : null };
+            var created = store.CreateVariant(creationId, createdContent, platform, referenceVariant.Id, referenceVariant.Content);
             existingByPlatform[platform] = created;
             result.Add((created, true));
         }
@@ -377,11 +617,93 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         });
     }
 
+    private bool SupportsSchedule(string platformId) =>
+        platforms?.GetCapability(platformId).SupportsSchedule ?? platformId == PlatformIds.Xiaohongshu;
+
+    private bool SupportsPlatformOptions(string platformId) => SupportsSchedule(platformId);
+
+    private PlatformDraftOptions? ApplyTargetAccountOption(JsonObject input, PlatformDraftOptions? current, string platformId)
+    {
+        if (!input.TryGetPropertyValue("target_account_id", out var node) || node is null) return current;
+        var raw = node.GetValue<string>().Trim();
+        if (raw.Length == 0) return current is null ? null : current with { TargetAccountId = null };
+        var baseOptions = current ?? new PlatformDraftOptions();
+        if (platformId != PlatformIds.Xiaohongshu) return baseOptions with { TargetAccountId = null };
+        var profile = store.GetAccountProfile(platformId, raw);
+        return AccountBindingRules.ApplyDefaults(baseOptions, profile?.DefaultOptions, raw);
+    }
+
+    private static PlatformDraftOptions? ResolvePlatformOptions(JsonObject input, PlatformDraftOptions? existing, bool supportsOptions)
+    {
+        if (!supportsOptions) return existing;
+        var result = existing ?? new PlatformDraftOptions();
+        if (input.TryGetPropertyValue("schedule_time", out var scheduleNode) && scheduleNode is not null)
+        {
+            var raw = scheduleNode.GetValue<string>().Trim();
+            if (raw.Length == 0) result = result with { ScheduleEnabled = false, ScheduleTime = null };
+            else
+            {
+                if (!PlatformScheduleTime.TryParseShanghai(raw, out var when))
+                    throw new InvalidOperationException("schedule_time 格式应为北京时间 yyyy-MM-dd HH:mm（如 2026-12-27 20:00）");
+                result = result with { ScheduleEnabled = true, ScheduleTime = when };
+            }
+        }
+        if (input.TryGetPropertyValue("visibility", out var visNode) && visNode is not null)
+        {
+            var vis = visNode.GetValue<string>().Trim().ToLowerInvariant();
+            if (vis.Length > 0 && vis is not ("public" or "private" or "friends"))
+                throw new InvalidOperationException("visibility 仅支持 public（公开）、private（仅自己可见）或 friends（好友可见）");
+            result = result with { Visibility = vis.Length == 0 ? null : vis };
+        }
+        if (input.TryGetPropertyValue("original_declaration", out var origNode) && origNode is not null)
+            result = result with { OriginalDeclaration = origNode.GetValue<bool>() };
+        if (input.TryGetPropertyValue("ai_declaration", out var aiNode) && aiNode is not null)
+            result = result with { AiContentDeclaration = aiNode.GetValue<bool>() };
+        if (input.TryGetPropertyValue("repost_source", out var repostNode) && repostNode is not null)
+        {
+            var repost = repostNode.GetValue<string>().Trim();
+            result = result with { RepostSource = repost.Length == 0 ? null : repost };
+        }
+        if (input.TryGetPropertyValue("cover_asset_id", out var coverNode) && coverNode is not null)
+        {
+            var coverRaw = coverNode.GetValue<string>().Trim();
+            if (coverRaw.Length == 0) result = result with { CoverAssetId = null };
+            else if (Guid.TryParse(coverRaw, out var coverGuid)) result = result with { CoverAssetId = coverGuid };
+            else throw new InvalidOperationException("cover_asset_id 必须是合法的素材 UUID");
+        }
+        if (input.TryGetPropertyValue("cover_crop_ratio", out var ratioNode) && ratioNode is not null)
+        {
+            var ratio = ratioNode.GetValue<string>().Trim();
+            result = result with { CoverCropRatio = ratio.Length == 0 ? null : ratio };
+        }
+        if (input.TryGetPropertyValue("location", out var locNode) && locNode is not null)
+        {
+            var loc = locNode.GetValue<string>().Trim();
+            result = result with { Location = loc.Length == 0 ? null : loc };
+        }
+        if (input.TryGetPropertyValue("mentions", out var mentionsNode) && mentionsNode is JsonArray mArr)
+        {
+            var list = mArr.Select(n => n?.GetValue<string>() ?? "").ToArray();
+            result = result with { Mentions = list.Length == 0 ? null : list };
+        }
+        if (input.TryGetPropertyValue("collection_name", out var colNameNode) && colNameNode is not null)
+        {
+            var colName = colNameNode.GetValue<string>().Trim();
+            result = result with { CollectionName = colName.Length == 0 ? null : colName, CreateNewCollection = colName.Length == 0 ? false : result.CreateNewCollection };
+        }
+        if (input.TryGetPropertyValue("create_new_collection", out var colNewNode) && colNewNode is not null)
+            result = result with { CreateNewCollection = colNewNode.GetValue<bool>() };
+        if (input.TryGetPropertyValue("collection_description", out var colDescNode) && colDescNode is not null)
+            result = result with { CollectionDescription = colDescNode.GetValue<string>().Trim() is { Length: > 0 } d ? d : null };
+        return result;
+    }
+
     private static bool SameContent(DraftContent a, DraftContent b) =>
         string.Equals(a.Title, b.Title, StringComparison.Ordinal)
         && string.Equals(a.Body, b.Body, StringComparison.Ordinal)
         && a.Topics.SequenceEqual(b.Topics, StringComparer.Ordinal)
-        && a.AssetIds.SequenceEqual(b.AssetIds);
+        && a.AssetIds.SequenceEqual(b.AssetIds)
+        && Equals(a.Options, b.Options);
 
     private string Current()
     {
@@ -420,7 +742,8 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
         if (ambiguous is not null) return ambiguous;
         var content = new DraftContent(
             RequiredString(input, "title"), RequiredString(input, "body"),
-            Strings(input, "topics"), Assets(input, allowedAssetIds.Concat(target.Content.AssetIds).ToHashSet()));
+            Strings(input, "topics"), Assets(input, allowedAssetIds.Concat(target.Content.AssetIds).ToHashSet()),
+            ApplyTargetAccountOption(input, ResolvePlatformOptions(input, target.Content.Options, SupportsPlatformOptions(target.PlatformId)), target.PlatformId));
         var summary = input["change_summary"]?.GetValue<string>() ?? "AI 修改创作";
         var draft = creations.UpdateByAi(target.Id, Revision(input), content, summary);
         return JsonSerializer.Serialize(new

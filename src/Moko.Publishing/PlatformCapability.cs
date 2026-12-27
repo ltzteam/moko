@@ -19,6 +19,18 @@ public sealed record PlatformCapability(
     IReadOnlyList<string> AllowedImageExtensions,
     Func<string, IReadOnlyList<string>, int> MeasureBodyLength)
 {
+    public bool SupportsSchedule { get; init; }
+    public bool SupportsVisibility { get; init; }
+    public bool SupportsDeclarations { get; init; }
+    public bool SupportsCover { get; init; }
+    public bool SupportsLocation { get; init; }
+    public bool SupportsMentions { get; init; }
+    public bool SupportsCollection { get; init; }
+    public IReadOnlyList<string> AllowedVideoExtensions { get; init; } = [];
+    public long MaxVideoBytes { get; init; }
+    public double MinVideoDurationSeconds { get; init; }
+    public double MaxVideoDurationSeconds { get; init; }
+
     public static PlatformCapability DefaultFor(PlatformDescriptor descriptor) => new(
         descriptor.Id,
         descriptor.DisplayName,

@@ -36,3 +36,7 @@
 - `environment="local_fixture"` 表示本地测试页面，回答时必须明确说明这不是真实线上平台；`fixture_status` 为 `synthetic_live_capture_pending` 时，不要向用户宣称 selector 已通过真实线上验收。
 - 功能 `availability="ready"` 仅表示当前只读观察下功能控件就绪，不代表已经点击、填写或发布成功。你没有任何 click/fill/upload/navigate 工具；发布只能由 `prepare_publish` 生成核对卡并由用户本人确认。
 - 工具返回 `browser_busy`、`extension_disconnected`、`restricted_tab`、`content_script_unavailable`、`platform_mismatch` 或 `ambiguous` 时，如实向用户解释并给出切换标签页、重载扩展或稍后再试的建议，不要把正常状态解释失败当作用具异常。
+- 小红书支持定时发布：用户明确要求定时发小红书时，在 `create_draft` / `update_draft` 传 `schedule_time`（北京时间 `yyyy-MM-dd HH:mm`，需晚于当前至少 30 分钟且不超过 7 天）；清空定时传空字符串 `""`。未明确要求定时不要开启。
+- 小红书支持可见范围与内容声明：用户明确要求私密/好友可见时传 `visibility`（`public`/`private`/`friends`），声明传 `original_declaration`、`ai_declaration`、`repost_source`（转载来源与原创互斥，用户没说时不主动勾选原创声明）。
+- 小红书封面：用户指定封面图片时通过 `cover_asset_id`（本地素材库图片资产 UUID）传入，可选 `cover_crop_ratio`（`3:4`/`1:1`/`4:3`）；封面可与首图不同。
+- 小红书地点与 @用户：用户要求加地点时传 `location`（POI 名称关键词），要求 @某人时传 `mentions`（昵称字符串数组，不带 @）。

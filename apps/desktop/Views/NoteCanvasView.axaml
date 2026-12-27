@@ -39,6 +39,7 @@
         <Button Content="同步主稿到…" Classes="small" Command="{Binding OpenSyncPanelCommand}" IsVisible="{Binding HasMultipleVariantTabs}" IsEnabled="{Binding !Busy}" Margin="0,0,6,6" />
         <Button Content="AI 改写适配到此平台" Classes="small" Command="{Binding AdaptCurrentVariantCommand}" IsVisible="{Binding ShowAdaptCurrentVariant}" IsEnabled="{Binding IsEditorEditable}" Margin="0,0,6,6" />
         <Button Content="撤销 AI 修改" Classes="small" Command="{Binding UndoCommand}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding CanUndo}" Margin="0,0,6,6" />
+        <Button Content="存到平台草稿箱" Classes="small" Command="{Binding SaveToPlatformDraftCommand}" IsVisible="{Binding ShowSaveToPlatformDraftButton}" IsEnabled="{Binding IsEditorEditable}" Margin="0,0,6,6" />
         <Button Content="发布前检查" Classes="primary small" Command="{Binding OpenPublishCommand}" IsVisible="{Binding !ReadOnly}" IsEnabled="{Binding IsEditorEditable}" Margin="0,0,0,6" />
       </WrapPanel>
     <Border x:Name="SyncPanelBorder" Classes="card" Padding="14" Margin="0,0,0,12" IsVisible="{Binding SyncPanelOpen}">
@@ -93,6 +94,50 @@
           <TextBox x:Name="TopicsEditor" Text="{Binding EditorTopics}" Watermark="用逗号分隔，不需要 #" IsReadOnly="{Binding !IsEditorEditable}" />
           <TextBlock Text="{Binding TopicsCountHint}" Classes="secondary" IsVisible="{Binding ShowTopicsCountHint}" />
           <TextBlock Text="{Binding TopicsHintText}" Classes="secondary" TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowCoverField}">
+          <TextBlock Text="笔记封面（可选，默认首图）" Classes="h3" />
+          <ComboBox ItemsSource="{Binding CoverAssetChoices}" SelectedItem="{Binding SelectedCoverAsset}" IsEnabled="{Binding IsEditorEditable}" HorizontalAlignment="Left" MinWidth="220" PlaceholderText="使用首图作为封面">
+            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBox Text="{Binding EditorCoverRatio}" Watermark="封面比例（可选）：3:4 / 1:1 / 4:3" IsReadOnly="{Binding !IsEditorEditable}" />
+        </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowCollectionField}">
+          <TextBlock Text="合集（可选）" Classes="h3" />
+          <TextBox Text="{Binding EditorCollectionName}" Watermark="输入合集名称" IsReadOnly="{Binding !IsEditorEditable}" />
+          <CheckBox Content="新建该合集（未勾选则加入同名已有合集）" IsChecked="{Binding EditorCreateNewCollection}" IsEnabled="{Binding IsEditorEditable}" />
+        </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowMentionsField}">
+          <TextBlock Text="@ 用户提及（可选）" Classes="h3" />
+          <TextBox Text="{Binding EditorMentions}" Watermark="昵称用逗号分隔，如 小明，小红" IsReadOnly="{Binding !IsEditorEditable}" />
+        </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowLocationField}">
+          <TextBlock Text="地点（POI，可选）" Classes="h3" />
+          <TextBox Text="{Binding EditorLocation}" Watermark="输入地点名称关键词，如 西湖风景区" IsReadOnly="{Binding !IsEditorEditable}" />
+        </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowAccountBindingField}">
+          <TextBlock Text="发布目标账号" Classes="h3" />
+          <ComboBox ItemsSource="{Binding AccountProfiles}" SelectedItem="{Binding SelectedTargetAccount}" IsEnabled="{Binding IsEditorEditable}" HorizontalAlignment="Left" MinWidth="220" PlaceholderText="未绑定（使用当前页面登录账号）">
+            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock Text="{Binding TargetAccountHint}" Classes="secondary" FontSize="12" TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowVisibilityField}">
+          <TextBlock Text="可见范围" Classes="h3" />
+          <ComboBox ItemsSource="{Binding VisibilityChoices}" SelectedItem="{Binding SelectedVisibility}" IsEnabled="{Binding IsEditorEditable}" HorizontalAlignment="Left" MinWidth="200">
+            <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowDeclarationFields}">
+          <TextBlock Text="内容声明" Classes="h3" />
+          <CheckBox Content="原创声明" IsChecked="{Binding EditorOriginalDeclaration}" IsEnabled="{Binding IsEditorEditable}" />
+          <CheckBox Content="AI 生成内容声明" IsChecked="{Binding EditorAiContentDeclaration}" IsEnabled="{Binding IsEditorEditable}" />
+          <TextBox Text="{Binding EditorRepostSource}" Watermark="转载来源（选填；与原创声明互斥）" IsReadOnly="{Binding !IsEditorEditable}" />
+        </StackPanel>
+        <StackPanel Spacing="8" IsVisible="{Binding ShowScheduleField}">
+          <CheckBox Content="定时发布（平台侧定时）" IsChecked="{Binding EditorScheduleEnabled}" IsEnabled="{Binding IsEditorEditable}" />
+          <TextBox x:Name="ScheduleTimeEditor" Text="{Binding EditorScheduleTimeText}" Watermark="yyyy-MM-dd HH:mm" IsReadOnly="{Binding !IsEditorEditable}" IsEnabled="{Binding EditorScheduleEnabled}" />
+          <TextBlock Text="按北京时间填写（格式 yyyy-MM-dd HH:mm，需晚于当前至少 30 分钟且不超过 7 天）。" Classes="secondary" FontSize="12" TextWrapping="Wrap" />
         </StackPanel>
         <ItemsControl x:Name="LiveValidationItems" ItemsSource="{Binding LiveValidationIssues}" IsVisible="{Binding HasLiveValidationIssues}">
           <ItemsControl.ItemTemplate>

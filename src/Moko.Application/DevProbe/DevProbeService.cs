@@ -366,6 +366,7 @@ public sealed class DevProbeService(
             string? explicitKey = null;
             string? readRaw = null;
             string? exclude = null;
+            List<string>? attributes = null;
             if (item is JsonValue sv && sv.TryGetValue<string>(out var rawCss))
             {
                 css = rawCss;
@@ -376,6 +377,16 @@ public sealed class DevProbeService(
                 explicitKey = obj["key"]?.GetValue<string>();
                 readRaw = obj["read"]?.GetValue<string>();
                 exclude = obj["exclude"]?.GetValue<string>();
+                if (obj["attributes"] is JsonArray attrArray)
+                {
+                    attributes = attrArray
+                        .Select(a => a?.GetValue<string>())
+                        .Where(a => !string.IsNullOrWhiteSpace(a))
+                        .Select(a => a!.Trim())
+                        .Distinct(StringComparer.Ordinal)
+                        .Take(30)
+                        .ToList();
+                }
             }
             else
             {
@@ -399,6 +410,7 @@ public sealed class DevProbeService(
             {
                 Key = key,
                 Selector = css,
+                Attributes = attributes ?? [],
                 Exclude = string.IsNullOrWhiteSpace(exclude) ? null : exclude,
                 Read = rule,
             });
@@ -445,7 +457,7 @@ public sealed class DevProbeService(
             var enabledCount = matches.Count(m => m.Enabled);
             var overlap = protectedCss.Count(p => CssOverlaps(query.Selector, p));
             var samples = new JsonArray();
-            foreach (var sample in matches.Take(3))
+            foreach (var sample in matches.Take(8))
             {
                 samples.Add(new JsonObject
                 {

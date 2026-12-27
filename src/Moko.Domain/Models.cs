@@ -149,11 +149,30 @@ public sealed record ChatMessage(
     MessageStatus Status,
     DateTimeOffset CreatedAt);
 
+public sealed record PlatformDraftOptions(
+    bool ScheduleEnabled = false,
+    DateTimeOffset? ScheduleTime = null,
+    string NoteKind = "image_text",
+    string? Visibility = null,
+    bool OriginalDeclaration = false,
+    bool AiContentDeclaration = false,
+    string? RepostSource = null,
+    Guid? CoverAssetId = null,
+    string? CoverCropRatio = null,
+    string? Location = null,
+    IReadOnlyList<string>? Mentions = null,
+    string? CollectionName = null,
+    bool CreateNewCollection = false,
+    string? CollectionDescription = null,
+    string? TargetAccountId = null,
+    bool ClearLocation = false);
+
 public sealed record DraftContent(
     string Title,
     string Body,
     IReadOnlyList<string> Topics,
-    IReadOnlyList<Guid> AssetIds)
+    IReadOnlyList<Guid> AssetIds,
+    PlatformDraftOptions? Options = null)
 {
     public static DraftContent Empty { get; } = new("", "", [], []);
 
@@ -161,7 +180,19 @@ public sealed record DraftContent(
         Title.Trim(),
         Body.Replace("\r\n", "\n", StringComparison.Ordinal).Trim(),
         Topics.Select(topic => topic.Trim().TrimStart('#')).Where(topic => topic.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-        AssetIds.Distinct().ToArray());
+        AssetIds.Distinct().ToArray(), Options is null ? null : Options with
+        {
+            ScheduleTime = Options.ScheduleEnabled ? Options.ScheduleTime : null,
+            NoteKind = string.IsNullOrWhiteSpace(Options.NoteKind) ? "image_text" : Options.NoteKind,
+            Visibility = string.IsNullOrWhiteSpace(Options.Visibility) ? null : Options.Visibility.Trim().ToLowerInvariant(),
+            RepostSource = string.IsNullOrWhiteSpace(Options.RepostSource) ? null : Options.RepostSource.Trim(),
+            CoverCropRatio = string.IsNullOrWhiteSpace(Options.CoverCropRatio) ? null : Options.CoverCropRatio.Trim(),
+            Location = string.IsNullOrWhiteSpace(Options.Location) ? null : Options.Location.Trim(),
+            Mentions = Options.Mentions is null ? null : Options.Mentions.Select(m => (m ?? "").Trim().TrimStart('@').Trim()).Where(m => m.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+            CollectionName = string.IsNullOrWhiteSpace(Options.CollectionName) ? null : Options.CollectionName.Trim(),
+            CollectionDescription = string.IsNullOrWhiteSpace(Options.CollectionDescription) ? null : Options.CollectionDescription.Trim(),
+            TargetAccountId = string.IsNullOrWhiteSpace(Options.TargetAccountId) ? null : Options.TargetAccountId.Trim(),
+        });
 }
 
 public sealed record CreationDraft(
@@ -237,7 +268,37 @@ public sealed record PublishTask(
     DateTimeOffset UpdatedAt,
     Guid? BatchId = null,
     int BatchOrdinal = 0,
-    string? PublishedUrl = null);
+    string? PublishedUrl = null,
+    string? PlatformStatus = null);
+
+public sealed record PlatformAccountProfile(
+    string AccountId,
+    string RedId,
+    string DisplayName,
+    string? Remark,
+    PlatformDraftOptions? DefaultOptions,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record NoteCommentItem(string CommentId, string Author, string Text, string? LikeText, bool IsAuthor, string? PublishedAt = null);
+
+public sealed record NoteMetricsSnapshot(
+    Guid Id,
+    string PlatformId,
+    string NoteId,
+    string? AccountId,
+    Guid? DraftId,
+    Guid? CreationId,
+    DateTimeOffset CapturedAt,
+    double? Impressions,
+    double? Views,
+    double? Likes,
+    double? Collects,
+    double? Comments,
+    double? Shares,
+    double? Follows,
+    double? CompletionRate,
+    string? Title = null);
 
 public sealed record PublishTaskOverview(
     PublishTask Task,
@@ -249,7 +310,8 @@ public sealed record PublishTaskDetail(
     IReadOnlyList<LocalAsset> Assets,
     IReadOnlyList<AuditEventRecord> Events,
     string? PublishedUrl = null,
-    string? ExternalContentId = null);
+    string? ExternalContentId = null,
+    string? PlatformStatus = null);
 
 public sealed record AuditEventRecord(
     long Sequence,
@@ -265,4 +327,5 @@ public sealed record PublishCompletion(
     bool CommitAttempted,
     IReadOnlyList<AuditEventRecord> Events,
     string? PublishedUrl = null,
-    string? ExternalContentId = null);
+    string? ExternalContentId = null,
+    string? PlatformStatus = null);

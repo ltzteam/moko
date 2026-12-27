@@ -6,6 +6,10 @@ namespace Moko.Application;
 public interface IPublishTaskRunner
 {
     Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken);
+    Task<PublishTaskResult> SaveDraftToPlatformAsync(Guid draftId, long expectedRevision, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("当前发布执行器不支持保存到平台草稿箱");
+    Task<PublishTaskResult> RestoreDraftFromPlatformAsync(Guid draftId, long expectedRevision, bool publishAfterRestore, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("当前发布执行器不支持从平台草稿箱恢复");
     Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken, IProgress<PublishTaskProgress>? progress)
         => ExecuteAsync(task, cancellationToken);
 }
@@ -22,7 +26,7 @@ internal sealed class InlineProgress<T>(Action<T> handler) : IProgress<T>
     public void Report(T value) => handler(value);
 }
 
-public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
+public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner, PlatformRegistry? platforms = null)
 {
     private readonly object _runLock = new();
     private readonly Dictionary<Guid, CancellationTokenSource> _active = new();
@@ -45,6 +49,51 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
     }
 
     public PublishConfirmation Cancel(Guid confirmationId) => store.CancelPublish(confirmationId);
+
+    public async Task<PublishTaskResult> SaveDraftToPlatformAsync(Guid draftId, long expectedRevision, CancellationToken cancellationToken)
+    {
+        var draft = store.GetDraft(draftId) ?? throw new InvalidOperationException("创作不存在");
+        if (draft.Status != DraftStatus.Draft) throw new DraftLockedException();
+        if (draft.Revision != expectedRevision) throw new RevisionConflictException(draft.Revision);
+        if (draft.PlatformId != PlatformIds.Xiaohongshu) throw new InvalidOperationException("仅小红书支持保存到平台草稿箱");
+        await _browserOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await runner.SaveDraftToPlatformAsync(draftId, expectedRevision, cancellationToken).ConfigureAwait(false);
+        }
+        finally { _browserOperationGate.Release(); }
+    }
+
+    public async Task<PublishTaskResult> RestoreDraftFromPlatformAsync(Guid draftId, long expectedRevision, bool publishAfterRestore, CancellationToken cancellationToken)
+    {
+        var draft = store.GetDraft(draftId) ?? throw new InvalidOperationException("创作不存在");
+        if (draft.Status != DraftStatus.Draft) throw new DraftLockedException();
+        if (draft.Revision != expectedRevision) throw new RevisionConflictException(draft.Revision);
+        if (draft.PlatformId != PlatformIds.Xiaohongshu) throw new InvalidOperationException("仅小红书支持从平台草稿箱恢复");
+        await _browserOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await runner.RestoreDraftFromPlatformAsync(draftId, expectedRevision, publishAfterRestore, cancellationToken).ConfigureAwait(false);
+        }
+        finally { _browserOperationGate.Release(); }
+    }
+
+    public async Task<CommentActionResult> ExecuteCommentReplyAsync(string token, IEffectExecutor executor, CancellationToken cancellationToken)
+    {
+        var manager = new NoteCommentManager(platforms?.GetSelectors("xiaohongshu") ?? [], store);
+        await _browserOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return await manager.ReplyToCommentAsync(token, executor, cancellationToken).ConfigureAwait(false); }
+        finally { _browserOperationGate.Release(); }
+    }
+
+    public async Task<CancelScheduleResult> ExecuteCancelScheduledNoteAsync(CancelScheduleSnapshot snapshot, IEffectExecutor executor, CancellationToken cancellationToken)
+    {
+        var manager = new ScheduledNoteManager(platforms?.GetSelectors("xiaohongshu") ?? [], store);
+        var ticket = manager.CreateCancelTicket(snapshot);
+        await _browserOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return await manager.CancelScheduledNoteAsync(ticket.Token, executor, cancellationToken).ConfigureAwait(false); }
+        finally { _browserOperationGate.Release(); }
+    }
 
     public Task<PublishTask> ConfirmAsync(Guid confirmationId)
     {
@@ -237,7 +286,7 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
             store.CompletePublish(new PublishCompletion(
                 task.Id, status, MokoJson.Serialize(result.State), result.Message, committed,
                 result.Events.Select(item => new AuditEventRecord(item.Sequence, item.Timestamp, item.Kind, item.Detail.ToJsonString())).ToArray(),
-                result.PublishedUrl, result.ExternalContentId));
+                result.PublishedUrl, result.ExternalContentId, result.PlatformStatus));
         }
         catch (Exception error)
         {
@@ -254,7 +303,7 @@ public sealed class PublishService(IMokoStore store, IPublishTaskRunner runner)
                     : error.Message;
             var state = result is null ? (store.GetPublishTask(task.Id)?.AdapterStateJson ?? "{}") : MokoJson.Serialize(result.State);
             var events = result?.Events.Select(item => new AuditEventRecord(item.Sequence, item.Timestamp, item.Kind, item.Detail.ToJsonString())).ToArray() ?? [];
-            store.CompletePublish(new PublishCompletion(task.Id, status, state, message, committed || platformSucceeded, events, result?.PublishedUrl, result?.ExternalContentId));
+            store.CompletePublish(new PublishCompletion(task.Id, status, state, message, committed || platformSucceeded, events, result?.PublishedUrl, result?.ExternalContentId, result?.PlatformStatus));
         }
         finally
         {

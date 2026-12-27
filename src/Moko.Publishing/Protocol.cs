@@ -207,4 +207,5 @@ public sealed record PublishTaskResult(
     IReadOnlyList<ValidationIssue> ValidationIssues,
     IReadOnlyList<AuditEvent> Events,
     string? PublishedUrl = null,
-    string? ExternalContentId = null);
+    string? ExternalContentId = null,
+    string? PlatformStatus = null);

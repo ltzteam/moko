@@ -104,6 +104,8 @@
     .setting-desc { color: #a5a5a5; font-size: 12px; }
     .setting-action, .setting-more, .setting-plus { margin-left: auto; color: #8a8a8a; font-size: 13px; }
     .setting-toggle { margin-left: auto; width: 30px; height: 17px; border-radius: 9px; background: #e3e3e6; }
+    .d-switch { margin-left: auto; width: 36px; height: 20px; border: 0; border-radius: 10px; background: #ccc; cursor: pointer; }
+    .d-switch.checked, .d-switch[aria-checked="true"] { background: var(--red); }
     xhs-publish-btn { display: inline-flex; gap: 10px; cursor: pointer; }
     xhs-publish-btn .save-btn { padding: 10px 20px; color: #333; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
     xhs-publish-btn .ce-btn { min-width: 92px; padding: 10px 25px; color: #fff; background: var(--red); border: 0; border-radius: 6px; text-align: center; }
@@ -159,7 +161,7 @@
         <div class="upload-container">
           <div class="editor-tabs">
             <span class="editor-tab">上传视频</span><span class="editor-tab active">上传图文</span><span class="editor-tab">写长文</span><span class="editor-tab">发播客</span>
-            <span class="drafts">▱ 草稿箱(0)</span>
+            <span class="drafts" id="draftBoxTrigger" role="button">▱ 草稿箱(1)</span>
           </div>
 
           <div id="uploadInitialSurface" class="upload-wrapper initial-surface">
@@ -201,15 +203,19 @@
                     </div>
                     <div id="lengthWrapper" class="editor-length-wrapper"><span id="bodyCount">0</span> <span class="max-length">/1000</span></div>
                   </div>
-                  <div id="creator-editor-topic-container" class="items" hidden><div class="item is-selected"><span class="name"></span><span class="num newTopic">新建话题</span></div></div>
+                  <div id="creator-editor-mention-container" class="mention-items" hidden></div><div id="creator-editor-topic-container" class="items" hidden><div class="item is-selected"><span class="name"></span><span class="num newTopic">新建话题</span></div></div>
                 </div>
                 <div class="content-settings" aria-hidden="true">
                   <div class="settings-header"><span>内容设置</span><span class="settings-collapse">收起 ⌃</span></div>
-                  <div class="setting-row"><span class="setting-name">加入合集</span><span class="setting-desc">汇集系列视频，有利于连续性观看</span><span class="setting-action">选择合集</span></div>
-                  <div class="setting-row"><span class="setting-name">原创声明</span><span class="setting-toggle"></span></div>
+                  <div class="setting-row"><span class="setting-name">加入合集</span><span class="setting-desc">汇集系列内容</span><button type="button" class="collection-trigger" id="collectionTriggerBtn">选择合集</button><span class="collection-selected-tag" id="collectionSelectedTag" hidden></span></div>
+                  <div class="setting-row original-declaration" id="originalSetting"><span class="setting-name">原创声明</span><button id="originalSwitch" class="d-switch" role="switch" type="button" aria-checked="false"></button></div>
+                  <div class="setting-row visibility-row"><span class="setting-name">可见范围</span><button type="button" id="visibilityTrigger" class="visibility-trigger" style="margin-left:auto;background:none;border:1px solid #ddd;border-radius:4px;padding:3px 8px">公开</button></div>
+                  <div id="visibilityOptions" class="visibility-options" style="padding:4px 0 8px;display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="visibility-option" data-visibility="public">公开 · 所有人可见</button><button type="button" class="visibility-option" data-visibility="private">仅自己可见</button><button type="button" class="visibility-option" data-visibility="friends">好友可见</button></div>
+                  <div class="setting-row"><button type="button" id="aiDeclOption" class="ai-declaration-option" role="checkbox" aria-checked="false" style="background:none;border:1px solid #ddd;border-radius:4px;padding:3px 8px">AI 生成内容声明</button><button type="button" class="declaration-add-trigger" style="margin-left:8px;background:none;border:0;color:#888">添加内容类型声明</button></div>
+                  <div class="setting-row"><span class="setting-name">转载来源</span><div class="repost-source-input" style="margin-left:auto"><input type="text" placeholder="转载时填写来源" style="padding:4px 8px;border:1px solid #ddd;border-radius:4px" /></div></div>
                   <div class="setting-row"><span class="setting-name">添加内容类型声明</span><span class="setting-plus">＋</span></div>
                   <div class="setting-row"><span class="setting-name">添加组件</span><span class="setting-plus">＋</span></div>
-                  <div class="setting-row"><span class="setting-name">添加地点</span></div>
+                  <div class="setting-row"><span class="setting-name">添加地点</span><button type="button" class="location-add-trigger" id="locationAddBtn">添加地点</button></div><div id="locationChipHost"></div>
                   <div class="setting-row"><span class="setting-name">选择群聊</span></div>
                   <div class="setting-row"><span class="setting-name">引用笔记</span></div>
                   <div class="setting-row"><span class="setting-name">添加投票</span></div>
@@ -218,7 +224,8 @@
                   <div class="setting-row"><span class="setting-name">添加路线</span></div>
                   <div class="setting-row"><span class="setting-name">关联活动</span><span class="setting-more">更多 ⌄</span></div>
                 </div>
-                <div class="publish-page-content"><xhs-publish-btn id="publishButton" is-publish="true" is-save-draft="true" submit-text="发布" save-text="暂存离开" submit-disabled="false" submit-loading="false" save-disabled="false"><template shadowrootmode="closed"><style>:host{display:block;position:sticky;bottom:0;z-index:101;width:100%;flex-shrink:0}.publish-page-publish-btn{display:flex;justify-content:center;align-items:center;gap:24px;width:100%;height:90px;background:#f8f8f8}.ce-btn{display:inline-flex;align-items:center;justify-content:center;width:120px;height:40px;padding:6px 20px;border:0;border-radius:20px;cursor:pointer;font:500 14px/1 "PingFang SC",sans-serif}.ce-btn.white{color:#333;background:#fff}.ce-btn.bg-red{color:#fff;background:#ff2442}.ce-btn:disabled{opacity:.4;cursor:not-allowed}</style><div data-v-app=""><div class="publish-page-publish-btn"><button type="button" class="ce-btn white">暂存离开</button><button type="button" class="ce-btn bg-red" aria-busy="false" aria-disabled="false">发布</button></div></div></template></xhs-publish-btn></div>
+                <div class="setting-row post-time-switch" id="scheduleSetting"><span class="setting-name">定时发布</span><span id="scheduleTimeLabel" class="setting-desc">定时时间</span><button id="scheduleSwitch" class="d-switch" role="switch" type="button" aria-checked="false"></button><div class="post-time-picker"><input id="scheduleTimeInput" class="schedule-time-input" type="text" placeholder="日期时间" style="margin-left:10px;padding:4px 8px;width:170px;border:1px solid #dcdce0;border-radius:4px" hidden /></div></div>
+                <div class="publish-page-content"><button type="button" class="cover-edit-trigger" id="coverEditBtn" style="margin-right:12px">编辑封面</button><span class="cover-current-badge" id="coverBadge" data-is-cover="true" hidden></span><xhs-publish-btn id="publishButton" is-publish="true" is-save-draft="true" submit-text="发布" save-text="暂存离开" submit-disabled="false" submit-loading="false" save-disabled="false"><template shadowrootmode="closed"><style>:host{display:block;position:sticky;bottom:0;z-index:101;width:100%;flex-shrink:0}.publish-page-publish-btn{display:flex;justify-content:center;align-items:center;gap:24px;width:100%;height:90px;background:#f8f8f8}.ce-btn{display:inline-flex;align-items:center;justify-content:center;width:120px;height:40px;padding:6px 20px;border:0;border-radius:20px;cursor:pointer;font:500 14px/1 "PingFang SC",sans-serif}.ce-btn.white{color:#333;background:#fff}.ce-btn.bg-red{color:#fff;background:#ff2442}.ce-btn:disabled{opacity:.4;cursor:not-allowed}</style><div data-v-app=""><div class="publish-page-publish-btn"><button type="button" class="ce-btn white">暂存离开</button><button type="button" class="ce-btn bg-red" aria-busy="false" aria-disabled="false">发布</button></div></div></template></xhs-publish-btn></div>
               </div>
             </div>
           </section>
@@ -237,6 +244,10 @@
   <input id="fileInput" class="upload-input" type="file" multiple accept=".jpg,.jpeg,.png,.webp" hidden />
   <template id="guideTemplate"><div id="guide" class="image-editor-ai-guide" role="dialog"><div class="guide-card"><h2>图片可以编辑啦</h2><p>拖动图片可以调整顺序，首图会作为封面。<br/>这是一个只用于本地自动化验收的提示。</p><button id="guideButton" class="feature-guide__btn" type="button">我知道了</button></div></div></template>
   <template id="captchaTemplate"><div id="captcha" class="verify-container" role="dialog"><div class="verify-card"><h2>安全验证</h2><p>请完成验证码后继续。Mock 不会自动处理验证。</p></div></div></template>
+  <div class="collection-panel" id="collectionPanel" hidden style="position:fixed;left:280px;bottom:160px;background:#fff;border:1px solid #ddd;border-radius:8px;padding:14px;z-index:58;width:360px"><div class="collection-list" id="collectionList"></div><button type="button" class="collection-new-trigger" id="collectionNewBtn">新建合集</button><div id="collectionCreateForm" hidden style="margin-top:8px"><input type="text" class="collection-name-input" id="colNameInput" placeholder="合集名称" /><input type="text" class="collection-desc-input" id="colDescInput" placeholder="合集简介（可选）" /><button type="button" class="collection-create-submit" id="colCreateSubmit">创建</button></div></div>
+  <div id="locationPanel" class="location-panel" hidden style="position:fixed;left:300px;bottom:120px;background:#fff;border:1px solid #ddd;border-radius:8px;padding:14px;z-index:55;width:360px"><input type="text" class="location-search-input" id="locationSearchInput" placeholder="搜索地点" style="width:100%;padding:6px" /><div class="location-candidate-list" id="locationCandidates"></div></div>
+  <div id="coverModal" class="cover-modal" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:60;display:grid;place-items:center"><div style="width:520px;background:#fff;border-radius:10px;padding:20px"><h3>选择封面</h3><div class="cover-select-list" id="coverList" style="display:flex;gap:10px;margin:12px 0"></div><div style="display:flex;gap:8px;margin-bottom:16px"><button type="button" class="cover-ratio-option" data-cover-ratio="3:4">3:4</button><button type="button" class="cover-ratio-option" data-cover-ratio="1:1">1:1</button></div><button type="button" class="cover-confirm" id="coverConfirmBtn" style="background:#ff2442;color:#fff;border:0;border-radius:16px;padding:8px 22px">确认</button></div></div>
+  <div id="draftBoxModal" class="draft-box-modal" hidden style="position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:50;display:grid;place-items:center"><div class="draft-list" style="width:420px;background:#fff;border-radius:10px;padding:20px"><h3>草稿箱</h3><div class="draft-item" data-draft-id="local-draft-1" style="padding:10px;border:1px solid #eee;border-radius:6px;cursor:pointer">本地示例草稿标题</div></div></div>
   <template id="errorTemplate"><div id="errorDialog" class="error-dialog" role="dialog"><div class="error-card">系统繁忙，请稍后核对实际提交状态。</div></div></template>
 
   <script>
@@ -248,6 +259,163 @@
       const titleInput = $('titleInput');
       const bodyEditor = $('bodyEditor');
       const publishButton = $('publishButton');
+      const scheduleSwitch = $('scheduleSwitch');
+      const scheduleTimeLabel = $('scheduleTimeLabel');
+      const scheduleTimeInput = $('scheduleTimeInput');
+      let scheduleOn = scenario === 'schedule-on' || scenario === 'schedule-stuck';
+
+      function applyScheduleState(on) {
+        scheduleOn = on;
+        scheduleTimeInput.hidden = !on;
+        scheduleSwitch.className = on ? 'd-switch checked' : 'd-switch';
+        if (scenario === 'schedule-unknown') {
+          scheduleSwitch.className = 'custom-control';
+          scheduleSwitch.removeAttribute('aria-checked');
+          publishButton.setAttribute('submit-text', '定时发布');
+          scheduleTimeLabel.hidden = false;
+          return;
+        }
+        scheduleSwitch.setAttribute('aria-checked', on ? 'true' : 'false');
+        scheduleTimeLabel.hidden = !on;
+        publishButton.setAttribute('submit-text', on ? '定时发布' : '发布');
+      }
+
+      scheduleSwitch.addEventListener('click', () => {
+        if (scenario === 'schedule-stuck') return;
+        applyScheduleState(!scheduleOn);
+      });
+      applyScheduleState(scheduleOn);
+
+      let visibility = 'public';
+      let originalOn = false;
+      let aiOn = false;
+      const visibilityLabels = { public: '公开', private: '仅自己可见', friends: '好友可见' };
+      const originalSwitch = $('originalSwitch');
+      const aiDeclOption = $('aiDeclOption');
+      const visibilityTrigger = $('visibilityTrigger');
+      const visibilityOptionButtons = Array.from(document.querySelectorAll('.visibility-option'));
+
+      function syncVisibilityUi() {
+        visibilityTrigger.textContent = visibilityLabels[visibility];
+        visibilityOptionButtons.forEach(btn => {
+          const selected = btn.getAttribute('data-visibility') === visibility;
+          btn.setAttribute('aria-checked', selected ? 'true' : 'false');
+          btn.className = selected ? 'visibility-option selected' : 'visibility-option';
+        });
+      }
+      visibilityOptionButtons.forEach(btn => btn.addEventListener('click', () => {
+        visibility = btn.getAttribute('data-visibility');
+        syncVisibilityUi();
+      }));
+      originalSwitch.addEventListener('click', () => {
+        originalOn = !originalOn;
+        originalSwitch.className = originalOn ? 'd-switch checked' : 'd-switch';
+        originalSwitch.setAttribute('aria-checked', originalOn ? 'true' : 'false');
+      });
+      aiDeclOption.addEventListener('click', () => {
+        aiOn = !aiOn;
+        aiDeclOption.className = aiOn ? 'ai-declaration-option checked' : 'ai-declaration-option';
+        aiDeclOption.setAttribute('aria-checked', aiOn ? 'true' : 'false');
+      });
+      syncVisibilityUi();
+
+      $('locationAddBtn').addEventListener('click', () => { $('locationPanel').hidden = !$('locationPanel').hidden; });
+      const localPois = [
+        { name: '西湖风景区', addr: '杭州市西湖区龙井路' },
+        { name: '西湖文化广场', addr: '杭州市拱墅区' },
+        { name: '朝阳公园', addr: '北京市朝阳区' },
+      ];
+      $('locationSearchInput').addEventListener('input', () => {
+        const kw = $('locationSearchInput').value.trim();
+        const box = $('locationCandidates');
+        box.innerHTML = '';
+        localPois.filter(p => kw && p.name.includes(kw)).forEach(p => {
+          const item = document.createElement('div');
+          item.className = 'location-candidate';
+          item.textContent = p.name + '\n' + p.addr;
+          item.addEventListener('click', () => {
+            const chip = document.createElement('span');
+            chip.className = 'location-chip';
+            chip.setAttribute('data-location-chip', 'true');
+            chip.textContent = p.name;
+            $('locationChipHost').replaceChildren(chip);
+            $('locationPanel').hidden = true;
+            $('locationSearchInput').value = '';
+          });
+          box.append(item);
+        });
+      });
+
+      const localCollections = ['本地旅行合集', '本地探店合集'];
+      function renderCollectionOptions() {
+        const list = $('collectionList');
+        list.innerHTML = '';
+        localCollections.forEach(name => {
+          const opt = document.createElement('div');
+          opt.className = 'collection-option';
+          opt.setAttribute('data-collection-name', name);
+          opt.textContent = name;
+          opt.style.padding = '6px';
+          opt.addEventListener('click', () => {
+            $('collectionSelectedTag').textContent = name;
+            $('collectionSelectedTag').hidden = false;
+            $('collectionPanel').hidden = true;
+          });
+          list.append(opt);
+        });
+      }
+      $('collectionTriggerBtn').addEventListener('click', () => {
+        renderCollectionOptions();
+        $('collectionPanel').hidden = !$('collectionPanel').hidden;
+      });
+      $('collectionNewBtn').addEventListener('click', () => { $('collectionCreateForm').hidden = false; });
+      $('colCreateSubmit').addEventListener('click', () => {
+        const name = $('colNameInput').value.trim();
+        if (!name || localCollections.includes(name)) return;
+        localCollections.push(name);
+        $('collectionSelectedTag').textContent = name;
+        $('collectionSelectedTag').hidden = false;
+        $('collectionCreateForm').hidden = true;
+        $('collectionPanel').hidden = true;
+      });
+
+      let coverRatio = '';
+      $('coverEditBtn').addEventListener('click', () => {
+        const list = $('coverList');
+        list.innerHTML = '';
+        state.files.forEach((f, i) => {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'cover-item';
+          item.setAttribute('data-cover-index', String(i));
+          item.textContent = '图 ' + (i + 1);
+          item.addEventListener('click', () => {
+            list.querySelectorAll('.cover-item').forEach(b => { b.classList.remove('selected'); b.setAttribute('aria-checked', 'false'); });
+            item.classList.add('selected');
+            item.setAttribute('aria-checked', 'true');
+          });
+          list.append(item);
+        });
+        $('coverModal').hidden = false;
+      });
+      document.querySelectorAll('.cover-ratio-option').forEach(btn => btn.addEventListener('click', () => {
+        document.querySelectorAll('.cover-ratio-option').forEach(b => { b.classList.remove('selected'); b.setAttribute('aria-checked', 'false'); });
+        btn.classList.add('selected');
+        btn.setAttribute('aria-checked', 'true');
+        coverRatio = btn.getAttribute('data-cover-ratio');
+      }));
+      $('coverConfirmBtn').addEventListener('click', () => {
+        const selected = document.querySelector('#coverList .cover-item.selected');
+        $('coverModal').hidden = true;
+        if (selected) {
+          const badge = $('coverBadge');
+          badge.hidden = false;
+          badge.setAttribute('data-cover-index', selected.getAttribute('data-cover-index'));
+          badge.setAttribute('data-cover-ratio', coverRatio);
+          badge.textContent = '封面已设置：第 ' + (Number(selected.getAttribute('data-cover-index')) + 1) + ' 张';
+        }
+      });
+
       const topicContainer = $('creator-editor-topic-container');
       const topicHost = topicContainer.parentElement;
       const appendSurface = $('appendSurface');
@@ -336,6 +504,7 @@
       function updatePublishState() {
         const ready = titleInput.value.trim() && bodyEditor.innerText.trim() && state.files.length > 0;
         publishButton.setAttribute('submit-disabled', ready ? 'false' : 'true');
+        if (scenario !== 'schedule-unknown') publishButton.setAttribute('submit-text', scheduleOn ? '定时发布' : '发布');
         const titleLength = titleInput.value.length;
         const titleOver = scenario === 'length-error' || titleLength > 20;
         $('titleHint').hidden = !titleOver;
@@ -450,10 +619,45 @@
         updatePublishState();
         updateTopicCandidates();
       });
-      bodyEditor.addEventListener('input', () => { updatePublishState(); updateTopicCandidates(); });
+      function updateMentionCandidates() {
+        const box = $('creator-editor-mention-container');
+        const match = bodyEditor.innerText.match(/@([^\s@#]+)$/u);
+        if (!match || scenario === 'plain-topics') { box.hidden = true; return; }
+        const nick = match[1];
+        box.replaceChildren();
+        [{ name: nick, note: '本地用户' }].forEach(c => {
+          const item = document.createElement('div');
+          item.className = 'item';
+          item.textContent = c.name + '\n' + c.note;
+          item.style.padding = '8px';
+          item.addEventListener('click', () => {
+            const idx = bodyEditor.innerText.lastIndexOf('@' + nick);
+            bodyEditor.textContent = bodyEditor.innerText.slice(0, idx) + '@' + c.name + ' ';
+            const a = document.createElement('a');
+            a.setAttribute('data-mention', JSON.stringify({ name: c.name }));
+            a.textContent = '@' + c.name;
+            bodyEditor.append(a, document.createTextNode(' '));
+            box.hidden = true;
+            updatePublishState();
+          });
+          box.append(item);
+        });
+        box.hidden = false;
+      }
+      bodyEditor.addEventListener('input', () => { updatePublishState(); updateTopicCandidates(); updateMentionCandidates(); });
       bodyEditor.addEventListener('paste', () => setTimeout(() => { updatePublishState(); updateTopicCandidates(); }, 0));
       publishButton.addEventListener('click', () => {
         if (publishButton.getAttribute('submit-disabled') === 'true') return;
+        if (scenario === 'save-draft') {
+          let toast = document.querySelector('.draft-saved-toast');
+          if (!toast) {
+            toast = document.createElement('div');
+            toast.className = 'draft-saved-toast';
+            toast.textContent = '草稿保存成功（本地 Mock，未发布）';
+            document.body.append(toast);
+          }
+          return;
+        }
         if (scenario === 'account-change') {
           localStorage.setItem('USER_INFO_FOR_BIZ', JSON.stringify({ userId: 'local-user-2', redId: 'changed-creator' }));
         }
@@ -462,12 +666,53 @@
           return;
         }
         if (scenario === 'no-success') return;
+        $('success').querySelector('h1').textContent = scheduleOn ? '定时发布设置成功' : '发布成功';
         $('editor').hidden = true;
         document.querySelector('.upload-rules').hidden = true;
         $('success').hidden = false;
         history.pushState({}, '', `${location.pathname}?scenario=success&next=/publish/success`);
       });
 
+      $('draftBoxTrigger').addEventListener('click', () => { $('draftBoxModal').hidden = !$('draftBoxModal').hidden; });
+      document.querySelector('#draftBoxModal .draft-item').addEventListener('click', () => {
+        $('uploadInitialSurface').hidden = true;
+        $('editor').hidden = false;
+        if (!$('preview .pr')) {
+          state.files.push({ name: 'draft-sample.png', url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' });
+          renderImages();
+        }
+        titleInput.value = titleInput.value || '本地示例草稿标题';
+        bodyEditor.textContent = bodyEditor.innerText.trim() || '本地示例草稿正文';
+        $('draftBoxModal').hidden = true;
+        updatePublishState();
+      });
+      if (scenario === 'video' || scenario === 'video-fail' || params.get('target') === 'video') {
+        const videoInput = document.createElement('input');
+        videoInput.type = 'file';
+        videoInput.id = 'videoFileInput';
+        videoInput.accept = 'video/mp4,video/quicktime,.mp4,.mov';
+        videoInput.hidden = true;
+        document.body.append(videoInput);
+        $('uploadInitialSurface').hidden = true;
+        $('editor').hidden = false;
+        videoInput.addEventListener('change', () => {
+          $('preview').innerHTML = '<div class="video-preview-item" style="padding:20px;border:1px solid #ddd;border-radius:8px">视频已上传</div>';
+          const loading = document.createElement('div');
+          loading.className = 'transcode-loading';
+          loading.textContent = '转码中';
+          if (scenario !== 'video-fail') document.body.append(loading);
+          setTimeout(() => {
+            loading.remove();
+            if (scenario === 'video-fail') {
+              const err = document.createElement('div');
+              err.className = 'transcode-error';
+              err.textContent = '视频转码失败（本地 Mock）';
+              document.body.append(err);
+            }
+            updatePublishState();
+          }, scenario === 'video-fail' ? 10 : 400);
+        });
+      }
       if (scenario === 'captcha') showDialog('captchaTemplate');
       if (scenario === 'existing') {
         $('uploadInitialSurface').hidden = true;

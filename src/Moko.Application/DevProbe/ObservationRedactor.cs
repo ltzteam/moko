@@ -14,11 +14,11 @@ public static class ObservationRedactor
 {
     private const int MaxTextLength = 1000;
     private const int MaxValueLength = 2000;
-    private const int MaxStorageLength = 200;
+    private const int MaxStorageLength = 2000;
     private const int MaxAttributeLength = 300;
 
     private static readonly Regex SensitiveKeyRegex = new(
-        "token|secret|cookie|password|passwd|ticket|sessionid|authorization",
+        "token|secret|cookie|password|passwd|ticket|sessionid|authorization|phone|mobile",
         RegexOptions.IgnoreCase | RegexOptions.Compiled,
         TimeSpan.FromMilliseconds(50));
 
@@ -131,7 +131,23 @@ public static class ObservationRedactor
             {
                 var cleaned = CleanObject(obj);
                 var compact = cleaned.ToJsonString();
-                return compact.Length <= MaxStorageLength ? compact : Truncate(compact, MaxStorageLength) ?? "";
+                if (compact.Length > MaxStorageLength)
+                {
+                    // 绝不按字符硬截断 JSON（会产生非法 JSON，导致 userId/redId 回读失败）：优先剔除超长非关键字符串字段。
+                    var keysByLength = cleaned
+                        .Select(kv => (kv.Key, Length: kv.Value is JsonValue jv && jv.TryGetValue<string>(out var s) ? s.Length : 0))
+                        .Where(x => x.Length > 0 && x.Key is not ("userId" or "redId"))
+                        .OrderByDescending(x => x.Length)
+                        .Select(x => x.Key)
+                        .ToList();
+                    foreach (var key in keysByLength)
+                    {
+                        if (compact.Length <= MaxStorageLength) break;
+                        cleaned.Remove(key);
+                        compact = cleaned.ToJsonString();
+                    }
+                }
+                return compact.Length <= MaxStorageLength ? compact : "{}";
             }
         }
         catch (JsonException) { }

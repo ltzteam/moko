@@ -41,6 +41,16 @@ public interface IMokoStore
     PublishTaskDetail? GetPublishTaskDetail(Guid taskId);
     void RecoverInterruptedPublishTasks();
     void CompletePublish(PublishCompletion completion);
+    void SaveActionTicket(string token, string kind, string payloadJson, DateTimeOffset expiresAt);
+    string? TryConsumeActionTicket(string token, string kind, DateTimeOffset now);
+    void SaveAccountProfile(PlatformAccountProfile profile);
+    PlatformAccountProfile? GetAccountProfile(string platformId, string accountId);
+    IReadOnlyList<PlatformAccountProfile> ListAccountProfiles(string platformId);
+    void DeleteAccountProfile(string platformId, string accountId);
+    void SaveNoteCommentSnapshot(string platformId, string noteId, string? accountId, DateTimeOffset capturedAt, IReadOnlyList<NoteCommentItem> comments);
+    IReadOnlyList<NoteCommentItem> GetLatestNoteComments(string platformId, string noteId);
+    void SaveNoteMetricsSnapshots(IReadOnlyList<NoteMetricsSnapshot> snapshots);
+    IReadOnlyList<NoteMetricsSnapshot> ListNoteMetricsSnapshots(string platformId, Guid? draftId = null, Guid? creationId = null, string? accountId = null, DateTimeOffset? since = null, int limit = 100);
     PublishTask? GetPublishTask(Guid taskId);
     void UpdateRunningPublishTask(Guid taskId, string? adapterStateJson, string? message, bool commitAttempted, IReadOnlyList<AuditEventRecord> events);
     PublishBatchResult PrepareBatch(Guid creationId, IReadOnlyList<Guid> draftIds);

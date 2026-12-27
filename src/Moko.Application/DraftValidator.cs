@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Moko.Domain;
 using Moko.Publishing;
 
@@ -12,9 +13,25 @@ public sealed class DraftValidator(IReadOnlyDictionary<string, IPlatformAdapter>
         {
             throw new InvalidOperationException($"不支持的平台：{platformId}");
         }
+        var config = PublishDraft.DefaultConfig();
+        if (content.Options is { } options)
+        {
+            config["platform_options"] = JsonSerializer.SerializeToNode(options, MokoJson.Options);
+            if (options.CoverAssetId is { } coverId)
+            {
+                var assetIds = content.AssetIds.ToArray();
+                var idx = Array.IndexOf(assetIds, coverId);
+                config["cover_asset_id"] = coverId.ToString();
+                if (idx >= 0 && idx < assetPaths.Count)
+                {
+                    config["cover_asset_index"] = idx;
+                    config["cover_asset_path"] = assetPaths[idx];
+                }
+            }
+        }
         var publishDraft = new PublishDraft(
             "validation", platformId, sourceRevision, revision,
-            content.Title, content.Body, assetPaths, content.Topics, PublishDraft.DefaultConfig());
+            content.Title, content.Body, assetPaths, content.Topics, config);
         return adapter.Validate(publishDraft);
     }
 }

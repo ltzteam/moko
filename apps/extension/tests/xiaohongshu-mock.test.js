@@ -36,6 +36,8 @@ test('Xiaohongshu mock preserves all adapter selector contracts', () => {
     'submit-text="发布"',
     'save-text="暂存离开"',
     '<button type="button" class="ce-btn bg-red" aria-busy="false" aria-disabled="false">发布</button>',
+    'class="setting-row post-time-switch" id="scheduleSetting"',
+    'id="scheduleSwitch" class="d-switch" role="switch" type="button"',
     'class="success-container"',
     '内容设置',
     '原创声明',
@@ -45,7 +47,7 @@ test('Xiaohongshu mock preserves all adapter selector contracts', () => {
 });
 
 test('Xiaohongshu mock includes normal and failure scenario drivers', () => {
-  for (const scenario of ['normal', 'guide', 'plain-topics', 'existing', 'captcha', 'upload-mismatch', 'account-change', 'no-success', 'error-dialog', 'length-error']) {
+  for (const scenario of ['normal', 'guide', 'plain-topics', 'existing', 'captcha', 'upload-mismatch', 'account-change', 'no-success', 'error-dialog', 'length-error', 'schedule-on', 'schedule-stuck', 'schedule-unknown', 'save-draft', 'video', 'video-fail']) {
     assert.ok(html.includes(scenario), `missing scenario ${scenario}`);
   }
   assert.ok(html.includes("userId: 'local-user-1'"));

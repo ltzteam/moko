@@ -1,0 +1,1830 @@
+{
+  "schema_version": 1,
+  "platform": "xiaohongshu",
+  "scenario": "live_compose_editor",
+  "note": "真实小红书图文笔记编辑页（/publish/update 已填标题正文话题与合集，已核对 expected）",
+  "captured_at": "2026-12-27T03:02:04.78751+00:00",
+  "source_origin": "https://creator.xiaohongshu.com",
+  "expected": {
+    "platform_id": "xiaohongshu",
+    "page_state": "compose_editor",
+    "features": {
+      "comments.read": "unavailable",
+      "analytics.note": "unavailable",
+      "notes.manage": "unavailable",
+      "account.read": "ready",
+      "compose.post": "ready",
+      "media.upload": "ready",
+      "compose.visibility": "ready",
+      "compose.declaration": "ready",
+      "compose.location": "ready",
+      "compose.cover": "unknown",
+      "compose.save_draft": "unknown",
+      "draftbox.list": "unknown",
+      "compose.schedule": "unknown",
+      "topics.insight": "unknown",
+      "inspiration.read": "unavailable",
+      "media.video_upload": "unavailable",
+      "compose.collection": "ready",
+      "compose.mention": "ready",
+      "topics.suggest": "ready"
+    },
+    "adapter_smoke": true,
+    "environment": "production",
+    "required_selector_keys": [
+      "xhs.title",
+      "xhs.body",
+      "xhs.publish_host"
+    ]
+  },
+  "observation": {
+    "url": "https://creator.xiaohongshu.com/publish/update?id=%3Credacted%3E&noteType=%3Credacted%3E",
+    "title": "小红书创作服务平台",
+    "captured_at": "2026-12-27T03:02:04.778+00:00",
+    "elements": [
+      {
+        "key": "xhs.title",
+        "role": "textbox",
+        "text": "填写标题会有更多赞哦",
+        "bounds": {
+          "x": 390.5,
+          "y": 306,
+          "width": 499.9375,
+          "height": 24
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "多显示器无缝切换！扩展屏也能井井有条",
+        "attributes": {},
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.body",
+        "role": "textbox",
+        "text": "外接显示器的 Mac 用户看过来！Auralign 的多显示器支持真的绝了。\n\n\n\n\n主屏和扩展屏可以分别设置不同的窗口布局，快捷键触发后窗口会自动定位到对应的屏幕上。跨显示器移动窗口也超级顺滑，不再出现窗口跑到屏幕外面或者分辨率错乱的尴尬情况。\n\n\n\n\n不管是办公室双屏工作站，还是家里外接大屏的场景，每个显示器的空间都能被合理规划。左边屏幕放参考资料，右边屏幕写内容，效率翻倍不是说说而已。\n\n\n",
+        "bounds": {
+          "x": 390.5,
+          "y": 350,
+          "width": 632,
+          "height": 260
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "外接显示器的 Mac 用户看过来！Auralign 的多显示器支持真的绝了。\n\n主屏和扩展屏可以分别设置不同的窗口布局，快捷键触发后窗口会自动定位到对应的屏幕上。跨显示器移动窗口也超级顺滑，不再出现窗口跑到屏幕外面或者分辨率错乱的尴尬情况。\n\n不管是办公室双屏工作站，还是家里外接大屏的场景，每个显示器的空间都能被合理规划。左边屏幕放参考资料，右边屏幕写内容，效率翻倍不是说说而已。\n\n多显示器用户一定要试试，这才是 macOS 多屏体验的正确打开方式！\n#macOS[话题]# #效率工具[话题]# #多显示器[话题]# #Auralign[话题]# #双屏[话题]# #Mac技巧[话题]#\n",
+        "attributes": {
+          "contenteditable": "true"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.file",
+        "role": "file",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "accept": ".jpg,.jpeg,.png,.webp",
+          "multiple": ""
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "multiple": true,
+        "safe": true
+      },
+      {
+        "key": "xhs.file",
+        "role": "file",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "accept": ".jpg,.jpeg,.png,.webp"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "multiple": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.file",
+        "role": "file",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "accept": ".pdf,.doc,.docx,.ppt,.pptx"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "multiple": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.upload_surface",
+        "text": "1\n编辑\n2\n编辑\n3\n编辑\n4\n编辑\n5\n编辑\n6\n编辑\n7\n编辑\n8\n编辑\n9\n编辑\n10\n编辑\n展开所有图片",
+        "bounds": {
+          "x": 390.5,
+          "y": 128,
+          "width": 632,
+          "height": 130
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "1\n编辑\n2\n编辑\n3\n编辑\n4\n编辑\n5\n编辑\n6\n编辑\n7\n编辑\n8\n编辑\n9\n编辑\n10\n编辑\n展开所有图片",
+        "attributes": {
+          "class": "img-preview-area"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.append_upload",
+        "bounds": {
+          "x": 390.5,
+          "y": 138,
+          "width": 82,
+          "height": 82
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "class": "entry"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview",
+        "text": "1\n编辑",
+        "bounds": {
+          "x": 480.5,
+          "y": 138,
+          "width": 90,
+          "height": 90
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "1\n编辑",
+        "attributes": {},
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview",
+        "text": "2\n编辑",
+        "bounds": {
+          "x": 570.5,
+          "y": 138,
+          "width": 90,
+          "height": 90
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "2\n编辑",
+        "attributes": {},
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview",
+        "text": "3\n编辑",
+        "bounds": {
+          "x": 660.5,
+          "y": 138,
+          "width": 90,
+          "height": 90
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "3\n编辑",
+        "attributes": {},
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview",
+        "text": "4\n编辑",
+        "bounds": {
+          "x": 750.5,
+          "y": 138,
+          "width": 90,
+          "height": 90
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "4\n编辑",
+        "attributes": {},
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview",
+        "text": "5\n编辑",
+        "bounds": {
+          "x": 840.5,
+          "y": 138,
+          "width": 90,
+          "height": 90
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "5\n编辑",
+        "attributes": {},
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview",
+        "text": "6\n编辑",
+        "bounds": {
+          "x": 930.5,
+          "y": 138,
+          "width": 90,
+          "height": 90
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "6\n编辑",
+        "attributes": {},
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview",
+        "text": "7\n编辑",
+        "bounds": {
+          "x": 390.5,
+          "y": 228,
+          "width": 90,
+          "height": 90
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "7\n编辑",
+        "attributes": {},
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview",
+        "text": "8\n编辑",
+        "bounds": {
+          "x": 480.5,
+          "y": 228,
+          "width": 90,
+          "height": 90
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "8\n编辑",
+        "attributes": {},
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview",
+        "text": "9\n编辑",
+        "bounds": {
+          "x": 570.5,
+          "y": 228,
+          "width": 90,
+          "height": 90
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "9\n编辑",
+        "attributes": {},
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview",
+        "text": "10\n编辑",
+        "bounds": {
+          "x": 660.5,
+          "y": 228,
+          "width": 90,
+          "height": 90
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "10\n编辑",
+        "attributes": {},
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview_image",
+        "bounds": {
+          "x": 481.5,
+          "y": 139,
+          "width": 80,
+          "height": 80
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "src": "https://sns-na-i2.xhscdn.com/spectrum/1040g0k0320ef2sovlc0049tk628i9jmkv7sajoo?imageView2%2F2%2Fh%2F1080%2Fformat%2Fjpg&sign=147288156defaf2454238693e317e77a&t=6b307f9f",
+          "alt": ""
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview_image",
+        "bounds": {
+          "x": 571.5,
+          "y": 139,
+          "width": 80,
+          "height": 80
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "src": "https://sns-na-i2.xhscdn.com/spectrum/1040g34o320ef2teolk0g49tk628i9jmkitcqrpg?imageView2%2F2%2Fh%2F1080%2Fformat%2Fjpg&sign=05f1c452d4c5f9ba6ee60c18222ec98b&t=6b307f9f",
+          "alt": ""
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview_image",
+        "bounds": {
+          "x": 661.5,
+          "y": 139,
+          "width": 80,
+          "height": 80
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "src": "https://sns-na-i2.xhscdn.com/spectrum/1040g34o320gsj5ecle1049tk628i9jmk42squto?imageView2%2F2%2Fh%2F1080%2Fformat%2Fjpg&sign=fcb22f864c5903e96dfae6239365a7b7&t=6b307f9f",
+          "alt": ""
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview_image",
+        "bounds": {
+          "x": 751.5,
+          "y": 139,
+          "width": 80,
+          "height": 80
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "src": "https://sns-na-i2.xhscdn.com/spectrum/1040g34o320gsj7oslc0g49tk628i9jmkbagboo0?imageView2%2F2%2Fh%2F1080%2Fformat%2Fjpg&sign=4fb8406ccc97ea55de66f96acce6c713&t=6b307f9f",
+          "alt": ""
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview_image",
+        "bounds": {
+          "x": 841.5,
+          "y": 139,
+          "width": 80,
+          "height": 80
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "src": "https://sns-na-i2.xhscdn.com/spectrum/1040g0k0320gsjahu5i0049tk628i9jmkd8beqv0?imageView2%2F2%2Fh%2F1080%2Fformat%2Fjpg&sign=c75090793b8a82114956c08236f31de3&t=6b307f9f",
+          "alt": ""
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview_image",
+        "bounds": {
+          "x": 931.5,
+          "y": 139,
+          "width": 80,
+          "height": 80
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "src": "https://sns-na-i2.xhscdn.com/spectrum/1040g0k0320gsjej05c0049tk628i9jmk42e5lb0?imageView2%2F2%2Fh%2F1080%2Fformat%2Fjpg&sign=fee190ca7553150f0e4ece7ab9b9f772&t=6b307f9f",
+          "alt": ""
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview_image",
+        "bounds": {
+          "x": 391.5,
+          "y": 229,
+          "width": 80,
+          "height": 80
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "src": "https://sns-na-i2.xhscdn.com/spectrum/1040g0k0320gsjn7o6o0049tk628i9jmkm2lpso8?imageView2%2F2%2Fh%2F1080%2Fformat%2Fjpg&sign=8fc3152f474fff684999e60c0c594fdd&t=6b307f9f",
+          "alt": ""
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview_image",
+        "bounds": {
+          "x": 481.5,
+          "y": 229,
+          "width": 80,
+          "height": 80
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "src": "https://sns-na-i2.xhscdn.com/spectrum/1040g0k0320gsjpfhlk0049tk628i9jmk3s05n68?imageView2%2F2%2Fh%2F1080%2Fformat%2Fjpg&sign=7d51656d7b4c88f51e8f5494d2dde66e&t=6b307f9f",
+          "alt": ""
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview_image",
+        "bounds": {
+          "x": 571.5,
+          "y": 229,
+          "width": 80,
+          "height": 80
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "src": "https://sns-na-i2.xhscdn.com/spectrum/1040g34o320gsjsj0le0049tk628i9jmk7f8uojg?imageView2%2F2%2Fh%2F1080%2Fformat%2Fjpg&sign=5d681ddbafa9c5d5b13b46a3ab2d92b9&t=6b307f9f",
+          "alt": ""
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.preview_image",
+        "bounds": {
+          "x": 661.5,
+          "y": 229,
+          "width": 80,
+          "height": 80
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "src": "https://sns-na-i2.xhscdn.com/spectrum/1040g34o320gsjudl6o1049tk628i9jmk9r1qcd8?imageView2%2F2%2Fh%2F1080%2Fformat%2Fjpg&sign=edad1d0dd1a32d093d240bfd06bec0d3&t=6b307f9f",
+          "alt": ""
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.location_add_trigger",
+        "text": "添加地点",
+        "bounds": {
+          "x": 390.5,
+          "y": 1060,
+          "width": 308,
+          "height": 44
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "添加地点",
+        "attributes": {
+          "class": "d-select-wrapper d-inline-block address-card-select custom-select-44"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.collection_trigger",
+        "text": "加入合集\n汇集系列视频，有利于连续性观看\nAuralign 窗口管理",
+        "bounds": {
+          "x": 390.5,
+          "y": 808,
+          "width": 632,
+          "height": 68
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "加入合集\n汇集系列视频，有利于连续性观看\nAuralign 窗口管理",
+        "attributes": {
+          "class": "collection-plugin-wrapper"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.collection_selected",
+        "text": "Auralign 窗口管理",
+        "bounds": {
+          "x": 844.8828125,
+          "y": 831,
+          "width": 161.6171875,
+          "height": 22
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "Auralign 窗口管理",
+        "attributes": {
+          "class": "collection-plugin-choose"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.location_search_input",
+        "role": "textbox",
+        "bounds": {
+          "x": 429.5,
+          "y": 1071,
+          "width": 4,
+          "height": 22
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "class": "d-text --color-text-title"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.location_candidate",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "class": "option-item"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.location_chip",
+        "bounds": {
+          "x": 431.5,
+          "y": 1082,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "class": "d-text d-text-nowrap  d-select-description --color-text-title"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.visibility_trigger",
+        "text": "公开可见",
+        "bounds": {
+          "x": 390.5,
+          "y": 1752,
+          "width": 308,
+          "height": 44
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "公开可见",
+        "attributes": {
+          "class": "d-select-wrapper d-inline-block permission-card-select custom-select-44"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.visibility_option",
+        "text": "公开可见",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "公开可见",
+        "attributes": {
+          "class": "custom-option --color-bg-fill-light --color-primary"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.visibility_option",
+        "text": "仅自己可见",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "仅自己可见",
+        "attributes": {
+          "class": "custom-option --color-bg-fill-light --color-text-title"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.visibility_option",
+        "text": "仅互关好友可见",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "仅互关好友可见",
+        "attributes": {
+          "class": "custom-option --color-bg-fill-light --color-text-title"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.visibility_option",
+        "text": "只给谁看",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "只给谁看",
+        "attributes": {
+          "class": "custom-option --color-bg-fill-light --color-text-title"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.visibility_option",
+        "text": "不给谁看",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "不给谁看",
+        "attributes": {
+          "class": "custom-option --color-bg-fill-light --color-text-title"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.original_switch",
+        "bounds": {
+          "x": 642.5,
+          "y": 902,
+          "width": 40,
+          "height": 24
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "class": "d-switch-simulator unchecked --color-bg-fill"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.declaration_control",
+        "text": "添加内容类型声明",
+        "bounds": {
+          "x": 390.5,
+          "y": 952,
+          "width": 632,
+          "height": 44
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "添加内容类型声明",
+        "attributes": {
+          "class": "declaration-control"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.ai_declaration_option",
+        "text": "虚构演绎，仅供娱乐",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "虚构演绎，仅供娱乐",
+        "attributes": {
+          "class": "d-grid d-option d-option-content --color-text-title"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.ai_declaration_option",
+        "text": "笔记含AI合成内容",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "笔记含AI合成内容",
+        "attributes": {
+          "class": "d-grid d-option d-option-content --color-text-title"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.ai_declaration_option",
+        "text": "内容包含营销广告",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "内容包含营销广告",
+        "attributes": {
+          "class": "d-grid d-option d-option-content --color-text-title"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.ai_declaration_option",
+        "text": "内容来源声明",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "内容来源声明",
+        "attributes": {
+          "class": "d-grid d-option d-option-content --color-text-title"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.ai_declaration_option",
+        "text": "自主拍摄",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "自主拍摄",
+        "attributes": {
+          "class": "d-grid d-option d-option-content --color-text-title"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.ai_declaration_option",
+        "text": "来源转载",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "来源转载",
+        "attributes": {
+          "class": "d-grid d-option d-option-content --color-text-title"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.declaration_add_trigger",
+        "text": "添加内容类型声明",
+        "bounds": {
+          "x": 390.5,
+          "y": 952,
+          "width": 308,
+          "height": 44
+        },
+        "visible": false,
+        "enabled": true,
+        "value": "添加内容类型声明",
+        "attributes": {
+          "class": "d-select --color-text-title --color-bg-fill"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.publish_host",
+        "bounds": {
+          "x": 366.5,
+          "y": 694,
+          "width": 680,
+          "height": 90
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "",
+        "attributes": {
+          "is-publish": "true",
+          "submit-text": "发布",
+          "submit-disabled": "false",
+          "submit-loading": "false"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.topic_node",
+        "text": "#macOS[话题]#",
+        "bounds": {
+          "x": 390.5,
+          "y": 586.5,
+          "width": 60.40625,
+          "height": 21
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "#macOS[话题]#",
+        "attributes": {
+          "data-topic": "{\"id\":\"5d9e03b10000000001038f52\",\"type\":\"topic\",\"record_emoji\":\"\",\"record_count\":0,\"current_score\":0,\"name\":\"macOS\",\"link\":\"\",\"record_unit\":\"\",\"biz_id\":\"\"}"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.topic_node",
+        "text": "#效率工具[话题]#",
+        "bounds": {
+          "x": 455.90625,
+          "y": 586.5,
+          "width": 70,
+          "height": 21
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "#效率工具[话题]#",
+        "attributes": {
+          "data-topic": "{\"current_score\":0,\"id\":\"61a997f20000000001008095\",\"biz_id\":\"\",\"name\":\"效率工具\",\"type\":\"topic\",\"link\":\"\",\"record_emoji\":\"\",\"record_count\":0,\"record_unit\":\"\"}"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.topic_node",
+        "text": "#多显示器[话题]#",
+        "bounds": {
+          "x": 530.90625,
+          "y": 586.5,
+          "width": 70,
+          "height": 21
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "#多显示器[话题]#",
+        "attributes": {
+          "data-topic": "{\"id\":\"61c94ab2000000000100501d\",\"name\":\"多显示器\",\"link\":\"\",\"record_emoji\":\"\",\"record_count\":0,\"record_unit\":\"\",\"type\":\"topic\",\"current_score\":0,\"biz_id\":\"\"}"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.topic_node",
+        "text": "#Auralign[话题]#",
+        "bounds": {
+          "x": 605.90625,
+          "y": 586.5,
+          "width": 66.734375,
+          "height": 21
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "#Auralign[话题]#",
+        "attributes": {
+          "data-topic": "{\"id\":\"6a0f2135000000000402be28\",\"name\":\"Auralign\",\"type\":\"topic\",\"link\":\"\",\"record_count\":0,\"record_emoji\":\"\",\"record_unit\":\"\",\"current_score\":0,\"biz_id\":\"\"}"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.topic_node",
+        "text": "#双屏[话题]#",
+        "bounds": {
+          "x": 677.640625,
+          "y": 586.5,
+          "width": 40,
+          "height": 21
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "#双屏[话题]#",
+        "attributes": {
+          "data-topic": "{\"record_unit\":\"\",\"current_score\":0,\"id\":\"5e0dba3a00000000010067f7\",\"name\":\"双屏\",\"type\":\"topic\",\"link\":\"\",\"record_emoji\":\"\",\"record_count\":0,\"biz_id\":\"\"}"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.topic_node",
+        "text": "#Mac技巧[话题]#",
+        "bounds": {
+          "x": 722.640625,
+          "y": 586.5,
+          "width": 69.8203125,
+          "height": 21
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "#Mac技巧[话题]#",
+        "attributes": {
+          "data-topic": "{\"name\":\"Mac技巧\",\"link\":\"\",\"record_emoji\":\"\",\"record_count\":0,\"record_unit\":\"\",\"current_score\":0,\"biz_id\":\"\",\"id\":\"5ddba892000000000100a532\",\"type\":\"topic\"}"
+        },
+        "focused": false,
+        "caret_at_end": false,
+        "safe": true
+      },
+      {
+        "key": "xhs.page",
+        "text": "创作服务平台\nLiveCreator\n发布笔记\n首页\n笔记管理\nBuilder hub\n小工具\nRed Skill\n数据看板\n活动中心\n笔记灵感\n创作学院\n创作百科\n收起侧边栏\n图片编辑\n10/18\n获取封面建议\n智能封面\n1\n编辑\n2\n编辑\n3\n编辑\n4\n编辑\n5\n编辑\n6\n编辑\n7\n编辑\n8\n编辑\n9\n编辑\n10\n编辑\n展开所有图片\n智能标题\n\n外接显示器的 Mac 用户看过来！Auralign 的",
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "width": 1512,
+          "height": 784
+        },
+        "visible": true,
+        "enabled": true,
+        "value": "创作服务平台\nLiveCreator\n发布笔记\n首页\n笔记管理\nBuilder hub\n小工具\nRed Skill\n数据看板\n活动中心\n笔记灵感\n创作学院\n创作百科\n收起侧边栏\n图片编辑\n10/18\n获取封面建议\n智能封面\n1\n编辑\n2\n编辑\n3\n编辑\n4\n编辑\n5\n编辑\n6\n编辑\n7\n编辑\n8\n编辑\n9\n编辑\n10\n编辑\n展开所有图片\n智能标题\n\n外接显示器的 Mac 用户看过来！Auralign 的多显示器支持真的绝了。\n\n\n\n\n主屏和扩展屏可以分别设置不同的窗口布局，快捷键触发后窗口会自动定位到对应的屏幕上。跨显示器移动窗口也超级顺滑，不再出现窗口跑到屏幕外面或者分辨率错乱的尴尬情况。\n\n\n\n\n不管是办公室双屏工作站，还是家里外接大屏的场景，每个显示器的空间都能被合理规划。左边屏幕放参考资料，右边屏幕写内容，效率翻倍不是说说而已。\n\n\n\n\n多显示器用户一定要试试，这才是 macOS 多屏体验的正确打开方式！\n\n#macOS[话题]# #效率工具[话题]# #多显示器[话题]# #Auralign[话题]# #双屏[话题]# #Mac技巧[话题]#\n\n\n#howto入门codex\n#榨干软件howto\n#howto手搓skill\n更多\n 话题\n 用户\n 表情\n260\n/1000\n内容设置\n收起\n加入合集\n汇集系列视频，有利于连续性观看\nAuralign 窗口管理\n原创声明\n添加内容类型声明\n添加组件\n添加地点\n选择群聊\n引用笔记\n添加投票\n关联直播预告\n标记地点或标记朋友\n添加路线\n选择文件\n关联活动\n更多\n此刻存档计划\n12-01 至 01-31\n关联\nPick你的每周时刻\n08-04 至 12-31\n关联\n店内商品\n选择我店铺内的商品\n添加商品\n更多设置\n收起\n允许正文复制\n公开可见\n笔记预览\n封面预览\nLiveCreator\n1/10\n多显示器无缝切换！扩展屏也能井井有条\n\n外接显示器的 Mac 用户看过来！Auralign 的多显示器支持真的绝了。\n\n主屏和扩展屏可以分别设置不同的窗口布局，快捷键触发后窗口会自动定位到对应的屏幕上。跨显示器移动窗口也超级顺滑，不再出现窗口跑到屏幕外面或者分辨率错乱的尴尬情况。\n\n不管是办公室双屏工作站，还是家里外接大屏的场景，每个显示器的空间都能被合理规划。左边屏幕放参考资料，右边屏幕写内容，效率翻倍不是说说而已。\n\n多显示器用户一定要试试，这才是 macOS 多屏体验的正确打开方式！\n\n#macOS #效率工具 #多显示器 #Auralign #双屏 #Mac技巧\n\n合集\nAuralign 窗...\n编辑于 \n刚刚",
+        "attributes": {},
+        "focused": true,
+        "caret_at_end": false,
+        "safe": true
+      }
+    ],
+    "page_state": {
+      "published": false,
+      "submission_succeeded": false,
+      "dialog_text": "",
+      "error": "",
+      "challenge": false
+    },
+    "viewport": {
+      "width": 1512,
+      "height": 784
+    },
+    "window": {
+      "screen_x": -472,
+      "screen_y": -1390,
+      "outer_width": 1512,
+      "outer_height": 871,
+      "inner_width": 1512,
+      "inner_height": 784,
+      "device_pixel_ratio": 2
+    },
+    "query": {
+      "tab_id": 140306800,
+      "selectors": [
+        {
+          "key": "xhs.title",
+          "selector": "div.d-input input",
+          "attributes": [
+            "maxlength"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "value"
+        },
+        {
+          "key": "xhs.body",
+          "selector": "div[role=\"textbox\"][contenteditable=\"true\"], div.tiptap[contenteditable=\"true\"], div.ql-editor",
+          "attributes": [
+            "contenteditable"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "paragraphs"
+        },
+        {
+          "key": "xhs.file",
+          "selector": "input[type=\"file\"]",
+          "attributes": [
+            "accept",
+            "multiple",
+            "id",
+            "disabled"
+          ],
+          "read": "value"
+        },
+        {
+          "key": "xhs.upload_surface",
+          "selector": ".upload-content, .upload-button, .img-preview-area, .upload-card",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.append_upload",
+          "selector": ".img-preview-area .flex-list > .entry, .img-preview-area .append-button",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.preview",
+          "selector": ".img-preview-area .pr",
+          "attributes": [],
+          "read": "text"
+        },
+        {
+          "key": "xhs.preview_image",
+          "selector": ".img-preview-area .pr img, .img-preview-area img.preview",
+          "attributes": [
+            "src",
+            "data-src",
+            "alt"
+          ],
+          "read": "text"
+        },
+        {
+          "key": "xhs.video_file",
+          "selector": "input[type=\"file\"][accept*=\"video\"], input[type=\"file\"][accept*=\".mp4\"], input[type=\"file\"][accept*=\".mov\"]",
+          "attributes": [
+            "accept",
+            "multiple",
+            "id",
+            "disabled"
+          ],
+          "read": "value"
+        },
+        {
+          "key": "xhs.video_preview",
+          "selector": ".video-preview-wrapper .video-preview, .video-preview-item",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.transcode_loading",
+          "selector": ".video-plugin-title ~ .transcoding, .transcode-loading",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.transcode_error",
+          "selector": ".video-plugin-title ~ .fail, .transcode-error",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.upload_error",
+          "selector": ".upload-error, .upload-fail, [class*=\"upload-error\"], [class*=\"upload-fail\"]",
+          "attributes": [],
+          "read": "text"
+        },
+        {
+          "key": "xhs.upload_loading",
+          "selector": ".video-plugin-title ~ .uploading, .upload-loading, .img-preview-area [aria-busy=\"true\"]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.creator_tab",
+          "selector": "div.creator-tab",
+          "attributes": [
+            "aria-selected",
+            "class"
+          ],
+          "read": "text"
+        },
+        {
+          "key": "xhs.schedule_switch",
+          "selector": ".post-time-switch-container .d-switch-simulator, .post-time-switch .d-switch",
+          "attributes": [
+            "class",
+            "aria-checked"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.schedule_input",
+          "selector": ".date-picker-container input, .post-time-picker input[type=\"text\"], .schedule-time-input",
+          "attributes": [
+            "class",
+            "placeholder"
+          ],
+          "exclude": "[type=\"checkbox\"], [aria-hidden=\"true\"], [inert]",
+          "read": "value"
+        },
+        {
+          "key": "xhs.save_draft",
+          "selector": "xhs-publish-btn[is-save-draft=\"true\"], xhs-publish-btn button.ce-btn.white[type=\"button\"]",
+          "attributes": [
+            "is-save-draft",
+            "save-text",
+            "save-disabled",
+            "type",
+            "class"
+          ],
+          "exclude": "[save-disabled=\"true\"], :disabled, [aria-disabled=\"true\"], [inert], [aria-hidden=\"true\"]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cover_edit_trigger",
+          "selector": ".cover-plugin-preview .cover-edit-entry, .cover-edit-trigger, [data-cover-edit]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.location_add_trigger",
+          "selector": ".address-card-select, .location-add-trigger, [data-location-add]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.collection_trigger",
+          "selector": ".collection-plugin-wrapper, .collection-trigger, [data-collection-trigger]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.collection_option",
+          "selector": ".collection-plugin-popover .item, .collection-list .collection-option, [data-collection-name]",
+          "attributes": [
+            "data-collection-name",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.collection_selected",
+          "selector": ".collection-plugin-choose, .collection-selected-tag, [data-collection-selected]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.collection_new_trigger",
+          "selector": ".collection-plugin-popover .popover-footer, .collection-new-trigger, [data-collection-new]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.collection_name_input",
+          "selector": ".create-collection-input input, input.create-collection-input, .collection-panel input.collection-name-input, input.collection-name-input",
+          "attributes": [
+            "class",
+            "placeholder"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "value"
+        },
+        {
+          "key": "xhs.collection_desc_input",
+          "selector": ".create-collection-textarea textarea, textarea.create-collection-textarea, .collection-panel .collection-desc-input, textarea.collection-desc-input",
+          "attributes": [
+            "class",
+            "placeholder"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "value"
+        },
+        {
+          "key": "xhs.collection_create_submit",
+          "selector": ".d-modal button.create-btn, .collection-panel button.collection-create-submit, button.collection-create-submit",
+          "attributes": [
+            "type",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.location_search_input",
+          "selector": ".address-card-select input, .location-panel input[type=\"text\"], .location-search-input",
+          "attributes": [
+            "placeholder",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "value"
+        },
+        {
+          "key": "xhs.location_candidate",
+          "selector": ".d-popover .option-item, .location-candidate-list .location-candidate, .poi-list .location-item",
+          "attributes": [
+            "class",
+            "data-poi-id"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.location_remove",
+          "selector": ".address-card-select .d-select-suffix-clear, .location-chip .location-remove, [data-location-remove]",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.location_chip",
+          "selector": ".address-card-select .d-select-description, .location-chip, [data-location-chip]",
+          "attributes": [
+            "data-poi-id",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cover_item",
+          "selector": ".cover-modal button.image-strip-item, .cover-select-list .cover-item, .cover-modal .cover-item, [data-cover-index]",
+          "attributes": [
+            "data-cover-index",
+            "src",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cover_ratio_option",
+          "selector": ".cover-modal button.ratio-option, .cover-ratio-option, [data-cover-ratio-option]",
+          "attributes": [
+            "data-cover-ratio",
+            "class",
+            "aria-checked"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cover_confirm",
+          "selector": ".cover-modal #mojito-btn-container button.mojito-button, .cover-modal button.cover-confirm, button.cover-confirm, [data-cover-confirm]",
+          "attributes": [
+            "type",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-disabled=\"true\"], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cover_current",
+          "selector": ".cover-plugin-preview .default, .cover-current-badge, .pr.is-cover, [data-is-cover=\"true\"]",
+          "attributes": [
+            "data-cover-index",
+            "data-cover-ratio",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cover_upload_input",
+          "selector": ".cover-modal input[type=\"file\"][aria-label=\"上传封面图片\"], .cover-modal input[type=\"file\"], .cover-modal input.cover-upload-input, input.cover-upload-input",
+          "attributes": [
+            "accept",
+            "type",
+            "class"
+          ],
+          "read": "value"
+        },
+        {
+          "key": "xhs.draft_saved",
+          "selector": ".d-toast, .draft-saved-toast, .draft-success-tip",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.draft_box_trigger",
+          "selector": ".header-draft, .editor-tabs .drafts, .drafts",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.draft_box_item",
+          "selector": ".draft-list .draft-item, .draft-box-list .draft-item, [data-draft-id]",
+          "attributes": [
+            "data-draft-id",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.draft_box_edit",
+          "selector": ".draft-item .btn",
+          "attributes": [
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.visibility_trigger",
+          "selector": ".permission-card-select, .visibility-trigger",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.visibility_option",
+          "selector": ".d-popover .custom-option, .visibility-option, [data-visibility]",
+          "attributes": [
+            "class",
+            "aria-checked",
+            "data-visibility"
+          ],
+          "exclude": ".disabled, [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.original_switch",
+          "selector": ".original-wrapper .d-switch-simulator, .original-declaration .d-switch, div[class*=\"original\"] [role=\"switch\"]",
+          "attributes": [
+            "class",
+            "aria-checked"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.declaration_control",
+          "selector": ".declaration-control",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.original_agree_checkbox",
+          "selector": "#originalCheckBox .d-checkbox-simulator",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.ai_declaration_option",
+          "selector": ".declaration-drop-down .d-option-content, .custom-dropdown-44 .d-option-content, .ai-declaration-option, [data-declaration-option=\"ai\"]",
+          "attributes": [
+            "class",
+            "aria-checked"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.declaration_confirm",
+          "selector": ".originalContainer button:not(.alink), .self-shooting-contain .dialog-footer button:not(.cancelBtn), .declaration-modal button.confirm, .declaration-popover button.confirm, [data-declaration-confirm]",
+          "attributes": [
+            "type",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-disabled=\"true\"], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.declaration_add_trigger",
+          "selector": ".declaration-control .d-select, .declaration-add-trigger",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.repost_input",
+          "selector": ".self-shooting-contain input, .repost-source-input input[type=\"text\"], input.repost-source-input",
+          "attributes": [
+            "class",
+            "placeholder"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "value"
+        },
+        {
+          "key": "xhs.guide",
+          "selector": ".feature-guide[role=\"dialog\"], .image-editor-ai-guide[role=\"dialog\"]",
+          "attributes": [
+            "class",
+            "role"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.guide_button",
+          "selector": ".feature-guide[role=\"dialog\"] button.feature-guide__btn, .image-editor-ai-guide button.feature-guide__btn",
+          "attributes": [
+            "type",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.publish",
+          "selector": "xhs-publish-btn button.ce-btn.bg-red[type=\"button\"], .publish-page-publish-btn button.bg-red, button.ce-btn.bg-red[type=\"button\"]",
+          "attributes": [
+            "type",
+            "is-publish",
+            "submit-disabled",
+            "submit-loading",
+            "submit-text",
+            "aria-disabled",
+            "aria-busy",
+            "disabled",
+            "class"
+          ],
+          "exclude": ":disabled, [aria-disabled=\"true\"], [aria-busy=\"true\"], [submit-disabled=\"true\"], [submit-loading=\"true\"], [is-publish=\"false\"], [inert], [aria-hidden=\"true\"]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.publish_host",
+          "selector": "xhs-publish-btn[submit-text]",
+          "attributes": [
+            "is-publish",
+            "submit-text",
+            "submit-disabled",
+            "submit-loading",
+            "aria-disabled",
+            "aria-busy"
+          ],
+          "exclude": "[aria-disabled=\"true\"], [aria-busy=\"true\"], [submit-disabled=\"true\"], [submit-loading=\"true\"], [is-publish=\"false\"], [inert], [aria-hidden=\"true\"]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.success",
+          "selector": ".publish-success, .success-container, .success-page",
+          "attributes": [],
+          "read": "text"
+        },
+        {
+          "key": "xhs.guard",
+          "selector": "[class*=\"captcha\"], [id*=\"captcha\"], .verify-container, .verify-modal, .login-container",
+          "attributes": [],
+          "read": "text"
+        },
+        {
+          "key": "xhs.topic_candidate",
+          "selector": "#creator-editor-topic-container .item",
+          "attributes": [
+            "class"
+          ],
+          "read": "text"
+        },
+        {
+          "key": "xhs.mention_candidate",
+          "selector": "#creator-editor-at-container .item, #creator-editor-mention-container .item, .mention-candidate-list .item",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.mention_node",
+          "selector": "div[role=\"textbox\"] span.tiptap-at, div.tiptap span.tiptap-at, div[role=\"textbox\"] a[data-mention]",
+          "attributes": [
+            "data-id",
+            "data-label",
+            "data-mention",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.topic_node",
+          "selector": "div[role=\"textbox\"][contenteditable=\"true\"] a[data-topic], div.tiptap[contenteditable=\"true\"] a[data-topic], div.ql-editor a[data-topic]",
+          "attributes": [
+            "data-topic"
+          ],
+          "read": "text"
+        },
+        {
+          "key": "xhs.title_hint",
+          "selector": "div.edit-container div.max_suffix",
+          "attributes": [],
+          "read": "text"
+        },
+        {
+          "key": "xhs.content_hint",
+          "selector": "div.edit-container div.length-error",
+          "attributes": [],
+          "read": "text"
+        },
+        {
+          "key": "xhs.note_row",
+          "selector": ".note-card, .note-list-item, .note-row, tr[data-note-id]",
+          "attributes": [
+            "href",
+            "data-note-id",
+            "data-impression",
+            "data-status",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.note_title",
+          "selector": ".note-card__title",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.cancel_schedule_button",
+          "selector": ".cancel-schedule-btn, [data-cancel-schedule]",
+          "attributes": [
+            "data-note-id",
+            "class"
+          ],
+          "read": "text"
+        },
+        {
+          "key": "xhs.confirm_dialog",
+          "selector": ".d-modal, .confirm-modal, .confirm-dialog",
+          "attributes": [
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.confirm_dialog_button",
+          "selector": ".d-modal .modal-footer .confirm-button, .confirm-modal button.confirm, .confirm-dialog button.confirm",
+          "attributes": [
+            "type",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.inspiration_item",
+          "selector": ".classic-topics-container .panel-container, .inspiration-item, .hot-topic-item, [data-inspiration-item]",
+          "attributes": [
+            "data-heat",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.analytics_row",
+          "selector": ".note-data-container tbody tr, .analytics-row, .note-data-row, [data-analytics-row]",
+          "attributes": [
+            "data-note-id",
+            "href",
+            "data-impressions",
+            "data-views",
+            "data-likes",
+            "data-collects",
+            "data-comments",
+            "data-shares",
+            "data-follows",
+            "data-completion",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.comment_row",
+          "selector": "article.comment-row[data-comment-id], .comment-list .comment-item, .comment-row[data-comment-id]",
+          "attributes": [
+            "data-comment-id",
+            "id",
+            "data-author",
+            "class"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.comment_reply_input",
+          "selector": ".comment-reply-input__field[contenteditable=\"true\"], textarea.comment-reply-input, .comment-reply-box textarea",
+          "attributes": [
+            "data-comment-id",
+            "placeholder",
+            "contenteditable",
+            "aria-label"
+          ],
+          "exclude": "[aria-hidden=\"true\"], [inert]",
+          "read": "auto"
+        },
+        {
+          "key": "xhs.comment_reply_submit",
+          "selector": ".comment-reply-input__footer button.d-button-primary, .comment-reply-submit, button.reply-submit-btn",
+          "attributes": [
+            "data-comment-id",
+            "type",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.comment_reply_trigger",
+          "selector": "button.comment-row__interactive[aria-label=\"回复评论\"], .comment-reply-trigger, [data-reply-trigger]",
+          "attributes": [
+            "data-comment-id",
+            "aria-label",
+            "class"
+          ],
+          "exclude": ":disabled, [disabled], [aria-hidden=\"true\"], [inert]",
+          "read": "text"
+        },
+        {
+          "key": "xhs.page",
+          "selector": "body",
+          "attributes": [],
+          "read": "text"
+        }
+      ],
+      "storage_keys": [
+        "USER_INFO_FOR_BIZ",
+        "USER_INFO",
+        "snsWebPublishCurrentUser"
+      ],
+      "max_attempts": 3
+    },
+    "tab_id": 140306800,
+    "storage": {
+      "USER_INFO_FOR_BIZ": "{\"userId\":\"11aa22bb33cc44dd55ee66ff\",\"userName\":\"LiveCreator\",\"userAvatar\":\"\",\"userDesc\":\"还没有简介\",\"redId\":\"live_redacted_01\",\"role\":\"creator\",\"permissions\":[\"creatorCollege\",\"creatorWiki\",\"noteInspiration\",\"skillHub\",\"redApp\",\"creatorHome\",\"creatorData\",\"PRODUCT_NODE\",\"BUYABLE_CONTRACT_NOTE\",\"USER_GROUP\",\"creatorActivityCenter\",\"LIVE_PREVIEW\",\"LIVE_RESERVATION\",\"ORIGINAL_STATEMENT\"],\"zone\":\"86\",\"phone\":\"<redacted>\",\"relatedUserId\":null,\"relatedUserName\":null,\"realNameVerified\":true,\"realNameVerifyLink\":\"xhsdiscover://account/realName/atomization?businessCode=capa_podcast\",\"skillhubInfo\":{\"realNameVerified\":true,\"realNameVerifyUrl\":\"xhsdiscover://account/realName/atomization?businessCode=sns_skillhub\"},\"redAppInfo\":{\"realNameVerified\":true,\"realNameVerifyUrl\":\"xhsdiscover://account/realName/atomization?businessCode=sns_vibe_app\"},\"longAudioConfig\":{\"audioMinSeconds\":600,\"audioFileMaxSize\":1024,\"audioMaxSeconds\":7200,\"hasAudio\":true,\"summaryMaxDurationSeconds\":10800,\"needRealName\":false},\"cocreate\":null,\"advertiseBlockConfig\":null,\"kolCoOrder\":false}",
+      "USER_INFO": "{\"user\":{\"type\":\"User\",\"value\":{\"userId\":\"11aa22bb33cc44dd55ee66ff\",\"loginUserType\":\"creator\"}}}",
+      "snsWebPublishCurrentUser": "11aa22bb33cc44dd55ee66ff"
+    }
+  }
+}
