@@ -45,7 +45,8 @@ public sealed class PublicNoteCollectService(
     IEffectExecutor executor,
     SemaphoreSlim? browserGate = null,
     Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
-    Func<DateTimeOffset>? clock = null)
+    Func<DateTimeOffset>? clock = null,
+    PublicNoteSearchMemory? searchMemory = null)
 {
     private readonly Func<DateTimeOffset> _clock = clock ?? (() => DateTimeOffset.UtcNow);
     private static readonly HashSet<string> FatalCodes = new(StringComparer.Ordinal)
@@ -75,7 +76,7 @@ public sealed class PublicNoteCollectService(
 
         if (!string.IsNullOrWhiteSpace(request.Keyword))
         {
-            var search = await new PublicNoteSearchService(registry, executor, browserGate, delayAsync).SearchAsync(
+            var search = await new PublicNoteSearchService(registry, executor, browserGate, delayAsync, searchMemory).SearchAsync(
                 new PublicSearchRequest { Keyword = request.Keyword, Type = request.Type, Sort = request.Sort, Limit = maxNotes, MaxScrolls = 2 }, ct).ConfigureAwait(false);
             if (!search.Ok || search.TabId is null)
                 return new PublicCollectResult { Ok = false, Error = search.Error ?? new SensingErrorInfo { Code = "search_failed", Message = "搜索未返回可用标签页。" } };
