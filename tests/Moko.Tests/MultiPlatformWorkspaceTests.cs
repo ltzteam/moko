@@ -12,14 +12,13 @@ namespace Moko.Tests;
 public sealed class MultiPlatformWorkspaceTests
 {
     [AvaloniaFact]
-    public async Task Multi_select_create_builds_one_creation_with_variant_tabs_and_isolated_editing()
+    public async Task Multi_variant_workspace_builds_variant_tabs_and_isolated_editing()
     {
         using var fixture = new TestStore();
         var workspace = CreateWorkspace(fixture, out _);
-        workspace.NewDraftIncludeXiaohongshu = true;
-        workspace.NewDraftIncludeTwitter = true;
-
-        await workspace.CreateSelectedPlatformsCommand.ExecuteAsync(null);
+        var session = fixture.Store.CreateSession("多平台创作");
+        fixture.Creations.CreateBlankVariants(session.Id, [PlatformIds.Xiaohongshu, PlatformIds.Twitter]);
+        await workspace.SelectSessionCommand.ExecuteAsync(session.Id);
         Dispatcher.UIThread.RunJobs();
 
         Assert.True(workspace.HasDraft);
