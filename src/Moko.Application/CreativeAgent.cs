@@ -6,7 +6,7 @@ using Moko.Publishing;
 
 namespace Moko.Application;
 
-public sealed class CreativeAgent(IMokoStore store, CreationService creations, IChatModel model, string creativeSkill, PlatformRegistry? platforms = null, IPlatformSensingService? sensing = null, IEffectExecutor? executor = null, SemaphoreSlim? publicBrowserGate = null)
+public sealed class CreativeAgent(IMokoStore store, CreationService creations, IChatModel model, string creativeSkill, PlatformRegistry? platforms = null, IPlatformSensingService? sensing = null, IEffectExecutor? executor = null, SemaphoreSlim? publicBrowserGate = null, Func<bool>? isPublicLikeCollectAutoConfirm = null, PublicInteractionRateLimiter? rateLimiter = null)
 {
     private const int MaxToolRounds = 8;
 
@@ -62,7 +62,8 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
         Func<AgentEvent, Task> onEvent,
         CancellationToken cancellationToken)
     {
-        var tools = new CreativeTools(store, creations, session.Id, toolAssetIds, platforms, sensing, executor, publicBrowserGate);
+        var tools = new CreativeTools(store, creations, session.Id, toolAssetIds, platforms, sensing, executor, publicBrowserGate,
+            isPublicLikeCollectAutoConfirm: isPublicLikeCollectAutoConfirm, rateLimiter: rateLimiter);
         var response = new StringBuilder();
         var pendingRound = new StringBuilder();
 
@@ -119,6 +120,11 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
                             await onEvent(new AgentEvent(AgentEventType.PublishPrepared, session.Id, Confirmation: confirmation)).ConfigureAwait(false);
                         }
                     }
+                    else if (call.Name is "set_note_like" or "set_note_collection" or "prepare_note_comment" or "prepare_public_comment_reply")
+                    {
+                        var card = PublicCardFromToolResult(result);
+                        if (card is not null) await onEvent(new AgentEvent(AgentEventType.PublicActionPrepared, session.Id, PublicCard: card)).ConfigureAwait(false);
+                    }
                 }
             }
             throw new InvalidOperationException("本轮工具调用次数过多，请缩小修改范围后重试");
@@ -162,6 +168,31 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
         .Where(message => message.Id != excludeMessageId && message.Role != ChatRole.Tool && message.Status == MessageStatus.Complete)
         .Select(message => new ModelMessage(message.Role == ChatRole.User ? "user" : "assistant", ModelText(message)))
         .ToList();
+
+    private static PublicActionCardInfo? PublicCardFromToolResult(string resultJson)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(resultJson);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("ok", out var ok) || !ok.GetBoolean()) return null;
+            if (!root.TryGetProperty("confirmation_token", out var tokenNode) || tokenNode.GetString() is not { Length: > 0 } token) return null;
+            if (!root.TryGetProperty("confirmation_kind", out var kindNode)) return null;
+            var kind = kindNode.GetString() ?? "";
+            var title = root.TryGetProperty("card_title", out var tNode) ? tNode.GetString() ?? "待确认互动" : "待确认互动";
+            var summary = root.TryGetProperty("target_summary", out var sNode) ? sNode.GetString() ?? "" : "";
+            var text = root.TryGetProperty("preview_text", out var pNode) ? pNode.GetString() ?? "" : "";
+            var editable = root.TryGetProperty("editable_text", out var eNode) && eNode.ValueKind == JsonValueKind.True;
+            string? accountId = root.TryGetProperty("account_id", out var aNode) && aNode.ValueKind == JsonValueKind.String ? aNode.GetString() : null;
+            var expires = root.TryGetProperty("expires_at", out var exNode) && DateTimeOffset.TryParse(exNode.GetString(), out var dt)
+                ? dt : DateTimeOffset.UtcNow.AddMinutes(10);
+            return new PublicActionCardInfo(token, kind, title, summary, text, editable, accountId, expires);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private static HashSet<Guid> ReadAssetIds(string contentJson)
     {

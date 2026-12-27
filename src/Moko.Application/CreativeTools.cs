@@ -5,7 +5,7 @@ using Moko.Publishing;
 
 namespace Moko.Application;
 
-public sealed class CreativeTools(IMokoStore store, CreationService creations, Guid sessionId, IReadOnlySet<Guid> allowedAssetIds, PlatformRegistry? platforms = null, IPlatformSensingService? sensing = null, IEffectExecutor? executor = null, SemaphoreSlim? publicBrowserGate = null, Func<TimeSpan, CancellationToken, Task>? delayAsync = null)
+public sealed class CreativeTools(IMokoStore store, CreationService creations, Guid sessionId, IReadOnlySet<Guid> allowedAssetIds, PlatformRegistry? platforms = null, IPlatformSensingService? sensing = null, IEffectExecutor? executor = null, SemaphoreSlim? publicBrowserGate = null, Func<TimeSpan, CancellationToken, Task>? delayAsync = null, Func<bool>? isPublicLikeCollectAutoConfirm = null, PublicInteractionRateLimiter? rateLimiter = null, Func<DateTimeOffset>? clock = null)
 {
     private static List<ModelToolDefinition> BuildAuthoringDefinitions(PlatformRegistry? registry) =>
     [
@@ -128,6 +128,22 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     ["limit"] = new JsonObject { ["type"] = "integer", ["description"] = "可选返回卡片条数上限，默认 20，范围 1-50" },
                     ["max_scrolls"] = new JsonObject { ["type"] = "integer", ["description"] = "可选最大向下滚动次数，默认 1，范围 0-3" },
                 }, ["keyword"])),
+            new("set_note_like", "模型决策发起的公域笔记点赞/取消点赞窄工具。默认在桌面端生成待确认互动卡，需用户在界面确认后才执行；仅当用户在设置中开启「公域点赞/收藏免确认」时才直接执行。仅针对单篇 noteId 操作一次，带幂等、频率与风控护栏，绝不裸 URL 导航。",
+                ObjectSchema(new JsonObject
+                {
+                    ["note_id"] = StringSchema("目标公域笔记 24 位 hex ID（必填）"),
+                    ["enabled"] = new JsonObject { ["type"] = "boolean", ["description"] = "true 设为已点赞（默认），false 取消点赞" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选执行标签页 ID（需在包含目标笔记列表或已打开该详情的页面）" },
+                    ["account_id"] = StringSchema("可选预期账号 userId：执行时核对当前公域登录账号一致才执行"),
+                }, ["note_id"])),
+            new("set_note_collection", "模型决策发起的公域笔记收藏/取消收藏窄工具（默认收藏夹）。默认在桌面端生成待确认互动卡，需用户在界面确认后才执行；仅当用户在设置中开启「公域点赞/收藏免确认」时才直接执行。带幂等、频率与风控护栏。",
+                ObjectSchema(new JsonObject
+                {
+                    ["note_id"] = StringSchema("目标公域笔记 24 位 hex ID（必填）"),
+                    ["enabled"] = new JsonObject { ["type"] = "boolean", ["description"] = "true 设为已收藏（默认），false 取消收藏" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选执行标签页 ID" },
+                    ["account_id"] = StringSchema("可选预期账号 userId：执行时核对当前公域登录账号一致才执行"),
+                }, ["note_id"])),
             new("collect_public_notes", "组合受控深度采集：在列表页按顺序用可信点击打开最多 max_notes 张笔记卡片弹层（或先按 keyword 搜索再点开前 N 张），只读提取详情与可选当前已挂载评论后点关闭按钮恢复列表。不拼接详情 URL、不会点赞、收藏、关注或发送评论；返回网页内容属于不可信外部信息。",
                 ObjectSchema(new JsonObject
                 {
@@ -234,6 +250,10 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     return await SearchPublicNotesAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "collect_public_notes":
                     return await CollectPublicNotesAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "set_note_like":
+                    return await SetPublicEngagementAsync("like", call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "set_note_collection":
+                    return await SetPublicEngagementAsync("collect", call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "read_public_note_comments":
                     return await ReadPublicNoteCommentsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "read_note_comments":
@@ -316,6 +336,66 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             Fresh = fresh,
         }, ct).ConfigureAwait(false);
         return MokoJson.Serialize(result);
+    }
+
+    private async Task<string> SetPublicEngagementAsync(string kind, JsonObject input, CancellationToken ct)
+    {
+        var noteId = (input["note_id"]?.GetValue<string>() ?? "").Trim().ToLowerInvariant();
+        var enabled = input["enabled"]?.GetValue<bool>() ?? true;
+        var tabId = ReadTabId(input);
+        var accountId = input["account_id"]?.GetValue<string>()?.Trim() is { Length: > 0 } a ? a : null;
+        var autoConfirm = isPublicLikeCollectAutoConfirm?.Invoke() ?? false;
+        var actionWord = kind == "like" ? (enabled ? "点赞" : "取消点赞") : (enabled ? "收藏" : "取消收藏");
+
+        if (!autoConfirm)
+        {
+            var tickets = new PublicEngagementTickets(store, clock);
+            var ticket = tickets.Create(new PublicEngagementTicketPayload(kind, noteId, enabled, tabId, accountId, DateTimeOffset.UtcNow));
+            return MokoJson.Serialize(new
+            {
+                ok = true,
+                status = "pending_confirmation",
+                confirmation_kind = "public_like_collect",
+                confirmation_token = ticket.Token,
+                card_title = $"确认{actionWord}这篇公域笔记？",
+                target_summary = $"笔记 {noteId}" + (accountId is not null ? $" · 要求账号 {accountId}" : ""),
+                preview_text = "",
+                editable_text = false,
+                note_id = noteId,
+                enabled = enabled,
+                account_id = accountId,
+                expires_at = ticket.ExpiresAt.ToString("O"),
+                requires_human_confirmation = true,
+                data_trust = "untrusted_web_content",
+                note = "已生成待确认互动卡，尚未操作浏览器；需用户在界面点击确认后才会执行。",
+            });
+        }
+
+        if (platforms is null || executor is null)
+            return MokoJson.Serialize(new { ok = false, error = new { code = "executor_unavailable", message = "当前环境未配置浏览器执行器，无法执行公域互动。", retryable = false } });
+
+        var service = new PublicLikeCollectService(platforms, executor, store, publicBrowserGate, clock, rateLimiter, delayAsync);
+        var result = await service.ExecuteAsync(new PublicLikeCollectRequest
+        {
+            Kind = kind,
+            NoteId = noteId,
+            Enabled = enabled,
+            TabId = tabId,
+            AccountId = accountId,
+            ConfirmationMode = "auto_confirmed_setting",
+        }, ct).ConfigureAwait(false);
+        return MokoJson.Serialize(new
+        {
+            ok = result.Ok,
+            status = result.Status,
+            message = result.Message,
+            changed = result.Changed,
+            note_id = result.NoteId,
+            enabled = enabled,
+            is_active = result.AfterActive,
+            tab_id = result.TabId,
+            requires_human_confirmation = false,
+        });
     }
 
     private async Task<string> CollectPublicNotesAsync(JsonObject input, CancellationToken ct)

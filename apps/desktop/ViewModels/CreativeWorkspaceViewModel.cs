@@ -48,7 +48,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         Moko.Desktop.Services.IBitmapFileSaver? bitmapSaver = null,
         PlatformRegistry? platforms = null,
         double initialSidebarWidth = 232,
-        Action<double>? saveSidebarWidth = null)
+        Action<double>? saveSidebarWidth = null,
+        Func<string, string?, CancellationToken, Task<CommentActionResult>>? executePublicActionTicket = null,
+        Action<string>? cancelPublicActionTicket = null)
     {
         _bitmapSaver = bitmapSaver ?? new Moko.Desktop.Services.SkiaBitmapFileSaver();
         _platforms = platforms ?? PlatformCatalog.Shared;
@@ -60,6 +62,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
         _publish = publish;
         _interactions = interactions;
         _saveSidebarWidth = saveSidebarWidth;
+        _executePublicActionTicket = executePublicActionTicket ?? ((_, _, _) => Task.FromResult(new CommentActionResult(false, "executor_unavailable", "当前未配置公域互动执行器。")));
+        _cancelPublicActionTicket = cancelPublicActionTicket ?? (_ => { });
+        PublicActionCards.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasPublicActionCards));
         _sidebarPixelWidth = Math.Clamp(initialSidebarWidth, 200, 420);
         _publish.PublishCompleted += OnPublishCompleted;
         Messages.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ShowEmptyDraftConversationHint));
@@ -1184,6 +1189,23 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
     partial void OnManualPublishOpenChanged(bool value) => OnPropertyChanged(nameof(HasInlinePublishNode));
     partial void OnHasPublishNodeChanged(bool value) => OnPropertyChanged(nameof(HasInlinePublishNode));
 
+    public ObservableCollection<PublicActionCardViewModel> PublicActionCards { get; } = new();
+    public bool HasPublicActionCards => PublicActionCards.Count > 0;
+
+    private Func<string, string?, CancellationToken, Task<CommentActionResult>> _executePublicActionTicket = null!;
+    private Action<string> _cancelPublicActionTicket = null!;
+
+    private void AddPublicActionCard(PublicActionCardInfo info)
+    {
+        if (PublicActionCards.Any(c => c.Token == info.Token)) return;
+        var vm = new PublicActionCardViewModel(info, _executePublicActionTicket, _cancelPublicActionTicket);
+        vm.Closed += (_, _) =>
+        {
+            PublicActionCards.Remove(vm);
+        };
+        PublicActionCards.Add(vm);
+    }
+
     private async Task OnAgentEventAsync(AgentEvent item)
     {
         await Dispatcher.UIThread.InvokeAsync(() =>
@@ -1203,6 +1225,9 @@ public sealed partial class CreativeWorkspaceViewModel : ViewModelBase, IDisposa
                     break;
                 case AgentEventType.PublishPrepared when item.Confirmation is not null && _draft is not null:
                     SetPublishNode(item.Confirmation, false);
+                    break;
+                case AgentEventType.PublicActionPrepared when item.PublicCard is not null:
+                    AddPublicActionCard(item.PublicCard);
                     break;
                 case AgentEventType.Completed:
                     if (item.Text is not null) UpsertStreamingMessage(item.Text);

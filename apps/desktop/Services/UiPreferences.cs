@@ -30,6 +30,15 @@ public static class UiPreferences
         Mutate(path, obj => obj["sidebarWidth"] = clamped);
     }
 
+    public static bool LoadPublicLikeCollectNoConfirm(string? path = null)
+    {
+        try { return ReadObject(ResolvePath(path))["publicLikeCollectNoConfirm"]?.GetValue<bool>() ?? false; }
+        catch { return false; }
+    }
+
+    public static void SavePublicLikeCollectNoConfirm(bool value, string? path = null) =>
+        Mutate(path, obj => obj["publicLikeCollectNoConfirm"] = value);
+
     private static string ResolvePath(string? path) => path ?? PreferencePath;
 
     private static JsonObject ReadObject(string path)

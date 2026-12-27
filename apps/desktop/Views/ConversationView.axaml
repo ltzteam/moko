@@ -3,7 +3,7 @@
              xmlns:views="clr-namespace:Moko.Desktop.Views"
              xmlns:controls="clr-namespace:Moko.Desktop.Controls"
              x:Class="Moko.Desktop.Views.ConversationView">
-  <Grid RowDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="24,24,0,24" MaxWidth="920" HorizontalAlignment="Center">
+  <Grid RowDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" Margin="24,24,0,24" MaxWidth="920" HorizontalAlignment="Center">
     <StackPanel IsVisible="{Binding IsStarting}" HorizontalAlignment="Center" Margin="0,56,24,24" Spacing="16">
       <Border Width="54" Height="54" CornerRadius="15" Background="{DynamicResource AccentTintBrush}" HorizontalAlignment="Center">
         <controls:IconView IconName="sparkle" Width="28" Height="28" IconBrush="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -66,7 +66,14 @@
       </Grid>
     </StackPanel>
 
-    <StackPanel Grid.Row="3" Spacing="6" Margin="0,6,24,0">
+    <ItemsControl Grid.Row="3" ItemsSource="{Binding PublicActionCards}" IsVisible="{Binding HasPublicActionCards}" Margin="0,4,0,2">
+      <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate><views:PublicActionCardView /></DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <StackPanel Grid.Row="4" Spacing="6" Margin="0,6,24,0">
       <TextBlock Text="助手正在思考…" Classes="caption" IsVisible="{Binding Busy}" />
       <Border Classes="status neutral error-status" Classes.error="{Binding IsStatusError}" Classes.warning="{Binding IsStatusWarning}" Padding="10,8" CornerRadius="8" IsVisible="{Binding IsStatusBannerVisible}">
         <TextBlock Text="{Binding StatusMessage}" Classes="status-text" FontSize="12" TextWrapping="Wrap" />
@@ -74,7 +81,7 @@
       <TextBlock Text="{Binding StatusMessage}" Classes="caption" IsVisible="{Binding IsStatusInfoVisible}" TextWrapping="Wrap" />
     </StackPanel>
 
-    <Border x:Name="ComposerDropBorder" Grid.Row="4" Classes="card composer" Padding="14,10" Margin="0,8,24,0" DragDrop.AllowDrop="True">
+    <Border x:Name="ComposerDropBorder" Grid.Row="5" Classes="card composer" Padding="14,10" Margin="0,8,24,0" DragDrop.AllowDrop="True">
       <StackPanel Spacing="8">
         <ItemsControl ItemsSource="{Binding PendingAttachments}" IsVisible="{Binding HasPendingAttachments}">
           <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -116,6 +123,6 @@
       </StackPanel>
     </Border>
 
-    <TextBlock Grid.Row="5" Text="Enter 发送 · Shift+Enter 换行 · ⌘L 聚焦 · ⌘N 新建对话 · Esc 停止" Classes="caption" Margin="2,6,0,0" TextWrapping="Wrap" />
+    <TextBlock Grid.Row="6" Text="Enter 发送 · Shift+Enter 换行 · ⌘L 聚焦 · ⌘N 新建对话 · Esc 停止" Classes="caption" Margin="2,6,0,0" TextWrapping="Wrap" />
   </Grid>
 </UserControl>

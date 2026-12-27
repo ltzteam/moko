@@ -36,11 +36,13 @@ public sealed partial class SettingsViewModel : ViewModelBase
     ];
 
     private readonly Action<string>? _applyAppearance;
+    private readonly Action<bool> _savePublicLikeCollectNoConfirm;
 
     public SettingsViewModel(IApiKeyStore secrets, IObservationTransport transport, IUserInteractions interactions,
         IBrowserSetupRunner? browserSetup = null, string appearanceMode = "System", Action<string>? applyAppearance = null,
         IClaudeEndpointStore? endpointStore = null, Func<string, string?>? environment = null,
-        DiagnosticSessionState? cdpSession = null)
+        DiagnosticSessionState? cdpSession = null,
+        Func<bool>? loadPublicLikeCollectNoConfirm = null, Action<bool>? savePublicLikeCollectNoConfirm = null)
     {
         _secrets = secrets;
         _endpointStore = endpointStore ?? new InMemoryEndpointStore();
@@ -53,6 +55,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _cdpSessionBanner = _isCdpSessionEnabled ? "CDP 诊断已开启 · 断开全部调试器" : "";
         if (_cdpSession is not null) _cdpSession.CdpEnabledChanged += OnCdpSessionChanged;
         _applyAppearance = applyAppearance;
+        _savePublicLikeCollectNoConfirm = savePublicLikeCollectNoConfirm ?? (v => UiPreferences.SavePublicLikeCollectNoConfirm(v));
+        _isPublicLikeCollectNoConfirm = (loadPublicLikeCollectNoConfirm ?? (() => UiPreferences.LoadPublicLikeCollectNoConfirm()))();
         _selectedAppearance = AppearanceOptions.FirstOrDefault(o => o.Key == appearanceMode) ?? AppearanceOptions[0];
         var resolved = ClaudeEndpointOptions.Resolve(_endpointStore.Load(), _environment);
         _baseUrl = resolved.BaseUrl;
@@ -93,6 +97,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _browserStatus = "正在检查浏览器组件…";
     [ObservableProperty] private string _extensionInfoText = "";
     [ObservableProperty] private bool _isCdpSessionEnabled;
+    [ObservableProperty] private bool _isPublicLikeCollectNoConfirm;
+
+    partial void OnIsPublicLikeCollectNoConfirmChanged(bool value) => _savePublicLikeCollectNoConfirm(value);
     [ObservableProperty] private string _cdpSessionBanner = "";
     [ObservableProperty] private bool _busy;
 
