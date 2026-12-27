@@ -178,6 +178,24 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID" },
                     ["note_id"] = StringSchema("可选：关联的笔记 ID，用于本地评论快照归档查询"),
                 }, [])),
+            new("prepare_note_comment", "为小红书公域笔记准备一条一级评论草稿与单次确认票据。强制人工确认，不支持关闭确认：本工具绝不操作浏览器、绝不预填或发出评论；需用户在桌面端确认卡核对/修改文案并点击确认后才会发送。account_id 必填用于执行时核对登录账号。",
+                ObjectSchema(new JsonObject
+                {
+                    ["note_id"] = StringSchema("目标公域笔记 24 位 hex ID（必填）"),
+                    ["comment_text"] = StringSchema("评论正文草稿（1–500 字，用户可在确认卡中修改）"),
+                    ["account_id"] = StringSchema("预期执行账号 userId（必填，执行前会核对当前公域登录账号）"),
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选执行标签页 ID（需能定位到该笔记卡片或已打开该详情）" },
+                }, ["note_id", "comment_text", "account_id"])),
+            new("prepare_public_comment_reply", "为小红书公域笔记详情下的一条已有评论准备楼中楼回评草稿与单次确认票据（区别于创作中心后台回评 prepare_comment_reply）。强制人工确认：本工具绝不操作浏览器，用户确认后才执行。目标评论需已在页面评论区挂载可见，否则安全拒绝而不盲评。",
+                ObjectSchema(new JsonObject
+                {
+                    ["note_id"] = StringSchema("目标公域笔记 24 位 hex ID（必填）"),
+                    ["comment_id"] = StringSchema("目标公域评论 ID（必填，对应评论元素 comment-<id> 的 id）"),
+                    ["comment_author"] = StringSchema("目标评论作者昵称（可选，用于执行前二次核对防误回他人）"),
+                    ["reply_text"] = StringSchema("回评正文草稿（1–500 字，用户可在确认卡中修改）"),
+                    ["account_id"] = StringSchema("预期执行账号 userId（必填，执行前会核对当前公域登录账号）"),
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选执行标签页 ID" },
+                }, ["note_id", "comment_id", "reply_text", "account_id"])),
             new("prepare_comment_reply", "根据评论与回复内容生成一份待人工确认的回复快照与单次凭证（只生成本地确认草稿，绝不操作浏览器，不会直接发出评论）。",
                 ObjectSchema(new JsonObject
                 {
@@ -260,6 +278,10 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     return await ReadNoteCommentsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "prepare_comment_reply":
                     return PrepareCommentReply(call.Arguments);
+                case "prepare_note_comment":
+                    return PreparePublicComment("top", call.Arguments);
+                case "prepare_public_comment_reply":
+                    return PreparePublicComment("reply", call.Arguments);
             }
 
             var result = call.Name switch
@@ -645,6 +667,39 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                 is_author = i.IsAuthor,
             }).ToArray(),
             data_trust = "untrusted_web_content",
+        });
+    }
+
+    private string PreparePublicComment(string mode, JsonObject input)
+    {
+        var noteId = input["note_id"]?.GetValue<string>() ?? "";
+        var text = (mode == "reply" ? input["reply_text"]?.GetValue<string>() : input["comment_text"]?.GetValue<string>()) ?? "";
+        var accountId = input["account_id"]?.GetValue<string>() ?? "";
+        var commentId = input["comment_id"]?.GetValue<string>();
+        var commentAuthor = input["comment_author"]?.GetValue<string>()?.Trim();
+        var tabId = ReadTabId(input);
+
+        var tickets = new PublicCommentTickets(store, clock);
+        var ticket = tickets.Create(new PublicCommentTicketPayload(mode, noteId, commentId, commentAuthor, text, accountId, tabId, DateTimeOffset.UtcNow));
+        var p = ticket.Payload;
+        var replyTo = !string.IsNullOrWhiteSpace(commentAuthor) ? $" · 回复 @{commentAuthor}" : (mode == "reply" ? $" · 目标评论 {commentId}" : "");
+        return MokoJson.Serialize(new
+        {
+            ok = true,
+            status = "pending_confirmation",
+            confirmation_kind = "public_comment",
+            confirmation_token = ticket.Token,
+            card_title = mode == "reply" ? "确认回复这条公域评论？" : "确认发布这条公域评论？",
+            target_summary = $"笔记 {p.NoteId}{replyTo} · 账号 {p.AccountId}",
+            preview_text = p.Text,
+            editable_text = true,
+            note_id = p.NoteId,
+            comment_id = mode == "reply" ? p.CommentId : null,
+            account_id = p.AccountId,
+            expires_at = ticket.ExpiresAt.ToString("O"),
+            requires_human_confirmation = true,
+            data_trust = "untrusted_web_content",
+            note = "本工具仅生成待确认草稿，未操作浏览器；需用户在确认卡核对或修改文案后点击确认发送。确认门槛不可关闭。",
         });
     }
 

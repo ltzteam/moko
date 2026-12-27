@@ -108,5 +108,7 @@
   {"key":"xhs.pub_search_type_active","selector":".search-layout__top .channel.active, .search-layout__top .channel .active","attributes":["class"],"read":"text","exclude":"[aria-hidden=\"true\"], [inert]"},
   {"key":"xhs.pub_profile_self_link","selector":".channel-list-content a.link-wrapper[href^=\"/user/profile/\"]","attributes":["href","class"],"read":"value","exclude":"[aria-hidden=\"true\"], [inert]"},
   {"key":"xhs.pub_login_modal","selector":".login-container","attributes":["class"],"read":"value","exclude":"[aria-hidden=\"true\"], [inert]"},
-  {"key":"xhs.guard_captcha","selector":"[class*=\"captcha\"], [id*=\"captcha\"], .verify-container, .verify-modal","attributes":["class"],"read":"value","exclude":"[aria-hidden=\"true\"], [inert]"}
+  {"key":"xhs.guard_captcha","selector":"[class*=\"captcha\"], [id*=\"captcha\"], .verify-container, .verify-modal","attributes":["class"],"read":"value","exclude":"[aria-hidden=\"true\"], [inert]"},
+  {"key":"xhs.pub_reply_cancel","selector":"#noteContainer .btn.cancel","attributes":["class"],"read":"text","exclude":"[aria-hidden=\"true\"], [inert]"},
+  {"key":"xhs.pub_toast","selector":"#noteContainer [class*=\"toast\"], .reds-toast, div[class*=\"toast-message\"]","attributes":["class"],"read":"text","exclude":"[aria-hidden=\"true\"], [inert]"}
 ]

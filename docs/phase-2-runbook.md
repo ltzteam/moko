@@ -99,6 +99,11 @@ make fixture
 
 > 公域 Explore 感知底座（PRD #64，Issue #65）：`selectors.json` 已新增 `xhs.pub_*` 公域只读选择器（均经 `moko-probe` 在真实登录态只读校准）。`SensingProfile` 新增 `explore_home`（`/explore` 无详情容器）、`explore_search`（`search_result` 无详情容器）、`explore_note_detail`（DOM 含 `#noteContainer`；因弹层背后常驻背景列表卡片且 URL 随弹层 pushState 变化，详情态一律以 `#noteContainer` 存在判定，详情选择器必须加 `#noteContainer` 作用域）。`BlockRules` 把可见 `.login-container` 登录弹窗判为 `login_required`、验证码容器判为 `captcha_or_challenge`、`/404/sec_` 安全跳转判为 `risk_redirect`；`ProtectedCommit` 已纳入公域关注按钮 `.follow-button` 与公域评论发送 `.btn.submit`。注意裸 `/explore/{noteId}`（无 `xsec_token`）实测会跳安全 404，公域读取与互动一律通过点击列表卡片打开详情或读取当前已打开弹层；www 域 localStorage 无 creator 的 `USER_INFO_FOR_BIZ`，当前账号 userId 由 `PublicAccountIdentity` 从左侧导航「我」链接 `/user/profile/{userId}` 解析。
 
+> 公域工具与受控互动（PRD #64 M1–M3，Issues #66–#71）：
+> - 纯只读（不导航/点击/滚动）：`read_public_note`（读当前 `#noteContainer` 详情，可选存 `public_note_snapshots` 快照）、`read_public_note_comments`（树形一级+已展开子评论，独立存 `public_note_comment_snapshots`，与 creator 评论管理快照完全隔离；creator `read_note_comments` 在公域页面返回 `wrong_page_context`）。
+> - 受控驱动型读取（工具描述明确会导航/点击/滚动，走 `sharedBrowserGate` 短步骤互斥并固定实际 `tab_id`）：`search_public_notes`（`/search_result?keyword=...` 导航、类型 Tab `.search-layout__top .channel` 可信点击回读激活、滚动硬上限 `[0,3]`、`limit` 上限 50，`sort` 本期仅开放 `general`）、`collect_public_notes`（按卡片可信点击开弹层→读详情/可选当前评论→`.close-circle` 关闭，弹层卡死立即停止剩余篇目，绝不裸 URL 无 token 导航、绝不碰赞藏/评论写控件）。模型工具箱不提供通用 click/fill/navigate/evaluate 工具。
+> - 互动（`set_note_like`、`set_note_collection`、`prepare_note_comment`、`prepare_public_comment_reply`）：模型只表达窄语义意图。赞/藏默认生成确认卡（单次票据 10 分钟过期，UI 确认后消费执行），「设置 → 公域点赞/收藏免确认」（`ui-preferences.json` 的 `publicLikeCollectNoConfirm`，默认 false）开启后直执；评论（一级与楼中楼）强制确认票据不可关闭。执行硬护栏：`<use href>` 激活态先读后点防反取消、≥3s 最小间隔、小时配额（赞 30 / 藏 20 / 评论 10，从 `public_interaction_audits` 持久化恢复）、同笔记 10 分钟防横跳冷却、侧栏 userId 账号核对、输入回读一致且 `.btn.submit` 无 `gray` 才提交、结果回读验证绝不自动重发、遇登录/验证码/404/明确失败 toast 立即熔断。公域 `.follow-button` 与 `.btn.submit` 均在 `ProtectedCommit` 中禁止诊断实验室直点；关注能力不开放。
+
 > 未完成项（保持 `fixture_status: synthetic_live_capture_pending`）：上述仅为**只读校准与离线回放**，尚未在真实账号上人工端到端跑通并验收一次真实图文/视频发布、视频上传转码态（`.transcoding` 等）实机样本与自定义封面上传/比例弹窗实机态。上线前仍需在 `make dev` 下按本规程人工完成真实发布验收后再决定是否更新 `fixture_status`。
 
 ### 开发期探针 CLI（仅 Debug，面向研发而非模型）

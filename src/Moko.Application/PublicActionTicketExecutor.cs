@@ -42,6 +42,33 @@ public sealed class PublicActionTicketExecutor(
             return new CommentActionResult(result.Ok, result.Status, result.Message);
         }
 
+        // 公域评论票据（强制人工确认；确认卡允许修改文案，超长或空文本拒绝且不消费票据）
+        if (token.StartsWith(PublicCommentTickets.TokenPrefix, StringComparison.Ordinal))
+        {
+            var tickets = new PublicCommentTickets(store, _clock);
+            var peeked = tickets.Peek(token);
+            if (peeked is null) return new CommentActionResult(false, "token_invalid", "确认票据无效、已被使用或已过期，请重新让 AI 准备。");
+
+            var finalText = editedText is not null ? editedText.Trim() : peeked.Text;
+            if (finalText.Length < 1 || finalText.Length > 500)
+                return new CommentActionResult(false, "invalid_text", "评论文本长度需在 1–500 字之间（本次未消费票据，请修改后重试）。");
+
+            var payload = tickets.Consume(token);
+            if (payload is null) return new CommentActionResult(false, "token_invalid", "确认票据无效、已被使用或已过期。");
+            var service = new PublicNoteCommentService(registry, executor, store, browserGate, _clock, rateLimiter, delayAsync);
+            return await service.ExecuteAsync(new PublicNoteCommentRequest
+            {
+                Mode = payload.Mode,
+                NoteId = payload.NoteId,
+                CommentId = payload.CommentId,
+                CommentAuthor = payload.CommentAuthor,
+                Text = finalText,
+                AccountId = payload.AccountId,
+                TabId = payload.TabId,
+                TicketId = token,
+            }, ct).ConfigureAwait(false);
+        }
+
         return new CommentActionResult(false, "token_invalid", "未知的确认票据类型。");
     }
 
@@ -50,5 +77,7 @@ public sealed class PublicActionTicketExecutor(
         if (string.IsNullOrWhiteSpace(token)) return;
         if (token.StartsWith(PublicEngagementTickets.TokenPrefix, StringComparison.Ordinal))
             new PublicEngagementTickets(store, _clock).Cancel(token);
+        else if (token.StartsWith(PublicCommentTickets.TokenPrefix, StringComparison.Ordinal))
+            new PublicCommentTickets(store, _clock).Cancel(token);
     }
 }

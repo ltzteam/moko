@@ -162,6 +162,32 @@ public sealed class PublicActionCardUiTests
         window.Close();
     }
 
+    [Fact]
+    public async Task Editable_comment_card_passes_user_edited_text_to_executor()
+    {
+        string? receivedText = null;
+        var info = new PublicActionCardInfo("pc_edit", "public_comment", "确认发布公域评论？", "笔记 abc", "模型初稿", true, "acc1", DateTimeOffset.UtcNow.AddMinutes(10));
+        var vm = new PublicActionCardViewModel(info,
+            (_, text, _) =>
+            {
+                receivedText = text;
+                return Task.FromResult(new CommentActionResult(true, "verified_sent", "已发送"));
+            }, _ => { });
+
+        Assert.True(vm.EditableText);
+        vm.InputText = "用户在确认卡改写的文案";
+        await vm.ConfirmCommand.ExecuteAsync(null);
+        Assert.Equal("用户在确认卡改写的文案", receivedText);
+        Assert.True(vm.IsTerminal);
+
+        // 空白文本在前端直接拦截，不进入执行器消费票据
+        var vmBlank = new PublicActionCardViewModel(info with { Token = "pc_blank" }, (_, _, _) => Task.FromResult(new CommentActionResult(true, "ok", "ok")), _ => { });
+        vmBlank.InputText = "   ";
+        await vmBlank.ConfirmCommand.ExecuteAsync(null);
+        Assert.False(vmBlank.IsTerminal);
+        Assert.True(vmBlank.CanConfirm);
+    }
+
     private sealed class NoopPublishRunner : IPublishTaskRunner
     {
         public Task<PublishTaskResult> ExecuteAsync(PublishTask task, CancellationToken cancellationToken) =>
