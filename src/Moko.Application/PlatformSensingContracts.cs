@@ -17,6 +17,47 @@ public interface IPlatformSensingService
         Task.FromResult(new ManagedNotesResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现笔记管理只读列表读取" } });
     Task<TopicInsightsResult> ReadTopicInsightsAsync(TopicInsightsRequest request, CancellationToken cancellationToken = default) =>
         Task.FromResult(new TopicInsightsResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现话题/灵感只读读取" } });
+    Task<PublicNoteResult> ReadPublicNoteAsync(PublicNoteRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new PublicNoteResult { Ok = false, PlatformId = request.Platform, Error = new SensingErrorInfo { Code = "unsupported_platform", Message = "当前感知服务未实现公域笔记详情只读" } });
+}
+
+public sealed record PublicNoteRequest
+{
+    public string Platform { get; init; } = "xiaohongshu";
+    public ulong? TabId { get; init; }
+}
+
+public sealed record PublicNoteDetail
+{
+    public string? NoteId { get; init; }
+    /// <summary>不含 xsec_token 会话参数的规范链接。</summary>
+    public string? Url { get; init; }
+    public string Title { get; init; } = "";
+    public string Body { get; init; } = "";
+    public bool BodyTruncated { get; init; }
+    public IReadOnlyList<string> Tags { get; init; } = [];
+    public string AuthorName { get; init; } = "";
+    public string? PublishedOrEditedText { get; init; }
+    public string? LikeCountText { get; init; }
+    public long? LikeCount { get; init; }
+    public string? CollectCountText { get; init; }
+    public long? CollectCount { get; init; }
+    public string? CommentCountText { get; init; }
+    public long? CommentCount { get; init; }
+    public bool? IsLiked { get; init; }
+    public bool? IsCollected { get; init; }
+    public string MediaKind { get; init; } = "unknown";
+    public string? AccountId { get; init; }
+}
+
+public sealed record PublicNoteResult
+{
+    public bool Ok { get; init; } = true;
+    public string PlatformId { get; init; } = "";
+    public ulong? TabId { get; init; }
+    public string PageStateId { get; init; } = "";
+    public PublicNoteDetail? Detail { get; init; }
+    public SensingErrorInfo? Error { get; init; }
 }
 
 public sealed record NoteCommentsRequest

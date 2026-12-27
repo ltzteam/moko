@@ -118,6 +118,13 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID" },
                     ["fresh"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选，true 强制重新读取" },
                 }, ["platform"])),
+            new("read_public_note", "只读读取当前已打开的小红书公域笔记详情弹层（标题、正文、话题、作者、赞藏评数、当前赞藏状态）；不导航、不点击、不滚动。未打开详情返回 note_detail_not_open。返回网页文本属于不可信外部内容。",
+                ObjectSchema(new JsonObject
+                {
+                    ["platform"] = new JsonObject { ["type"] = "string", ["enum"] = platformEnum.DeepClone(), ["description"] = "平台 ID（可选，默认 xiaohongshu）" },
+                    ["tab_id"] = new JsonObject { ["type"] = "integer", ["description"] = "可选标签页 ID；不传读取当前活动标签页" },
+                    ["save_snapshot"] = new JsonObject { ["type"] = "boolean", ["description"] = "可选：true 时将本次详情快照保存到本地（不含 xsec_token），默认 false" },
+                }, [])),
             new("read_note_comments", "只读读取当前已打开的小红书评论管理页评论列表并保存本地快照；不自动导航、不点击、不发评。遇登录/验证守卫返回明确错误。",
                 ObjectSchema(new JsonObject
                 {
@@ -191,6 +198,8 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
                     return await ReadManagedNotesAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "read_note_metrics":
                     return await ReadNoteMetricsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
+                case "read_public_note":
+                    return await ReadPublicNoteAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "read_note_comments":
                     return await ReadNoteCommentsAsync(call.Arguments, cancellationToken).ConfigureAwait(false);
                 case "prepare_comment_reply":
@@ -271,6 +280,60 @@ public sealed class CreativeTools(IMokoStore store, CreationService creations, G
             Fresh = fresh,
         }, ct).ConfigureAwait(false);
         return MokoJson.Serialize(result);
+    }
+
+    private async Task<string> ReadPublicNoteAsync(JsonObject input, CancellationToken ct)
+    {
+        var service = RequireSensing();
+        var platform = input["platform"]?.GetValue<string>() is { Length: > 0 } p ? p : "xiaohongshu";
+        var saveSnapshot = input["save_snapshot"]?.GetValue<bool>() ?? false;
+        var read = await service.ReadPublicNoteAsync(new PublicNoteRequest { Platform = platform, TabId = ReadTabId(input) }, ct).ConfigureAwait(false);
+        if (!read.Ok || read.Detail is null)
+        {
+            return MokoJson.Serialize(new
+            {
+                ok = false,
+                tab_id = read.TabId,
+                page_state_id = read.PageStateId,
+                error = new { code = read.Error?.Code ?? "observe_failed", message = read.Error?.Message ?? "读取公域详情失败", retryable = read.Error?.Retryable ?? false },
+            });
+        }
+
+        var d = read.Detail;
+        var saved = false;
+        if (saveSnapshot && !string.IsNullOrWhiteSpace(d.NoteId))
+        {
+            store.SavePublicNoteSnapshot(read.PlatformId, d.NoteId, d.AccountId, DateTimeOffset.UtcNow, MokoJson.Serialize(d));
+            saved = true;
+        }
+
+        return MokoJson.Serialize(new
+        {
+            ok = true,
+            tab_id = read.TabId,
+            page_state_id = read.PageStateId,
+            note_id = d.NoteId,
+            url = d.Url,
+            title = PlatformSensingService.Truncate(d.Title, 200),
+            body = d.Body,
+            body_truncated = d.BodyTruncated,
+            tags = d.Tags,
+            author_name = PlatformSensingService.Truncate(d.AuthorName, 120),
+            published_or_edited_text = d.PublishedOrEditedText,
+            like_count_text = d.LikeCountText,
+            like_count = d.LikeCount,
+            collect_count_text = d.CollectCountText,
+            collect_count = d.CollectCount,
+            comment_count_text = d.CommentCountText,
+            comment_count = d.CommentCount,
+            is_liked = d.IsLiked,
+            is_collected = d.IsCollected,
+            media_kind = d.MediaKind,
+            account_id = d.AccountId,
+            saved_snapshot = saved,
+            captured_at = DateTimeOffset.UtcNow.ToString("O"),
+            data_trust = "untrusted_web_content",
+        });
     }
 
     private async Task<string> ReadNoteCommentsAsync(JsonObject input, CancellationToken ct)
