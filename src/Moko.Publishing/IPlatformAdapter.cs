@@ -29,6 +29,8 @@ public sealed class ExecutorException(string message, bool requiresHuman = false
 public interface IEffectExecutor
 {
     Task BeforeTaskAsync(string? entryUrl, CancellationToken cancellationToken) => Task.CompletedTask;
+    /// <summary>公域互动/读取编排专用：在 macOS 可信鼠标键盘操作前主动激活 Chrome 与目标标签页（正式 standard 发布路径不调用）。</summary>
+    Task PrepareInteractiveTabAsync(ulong? tabId, CancellationToken cancellationToken) => Task.CompletedTask;
     Task<Observation> ObserveAsync(ObservationQuery query, CancellationToken cancellationToken);
     Task ExecuteAsync(BrowserAction action, Observation observation, CancellationToken cancellationToken);
     Task AfterActionAsync(CancellationToken cancellationToken) => Task.CompletedTask;

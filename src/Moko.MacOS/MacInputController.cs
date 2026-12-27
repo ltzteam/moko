@@ -32,8 +32,10 @@ public sealed class MacInputController : IInputController
 
     public void ActivateChromeTab(ulong tabId)
     {
+        ActivateChrome();
         var script = $$"""
             tell application "Google Chrome"
+              activate
               repeat with w in windows
                 set tabIndex to 0
                 repeat with t in tabs of w

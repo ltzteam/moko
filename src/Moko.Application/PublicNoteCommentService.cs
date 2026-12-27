@@ -192,6 +192,7 @@ public sealed partial class PublicNoteCommentService(
 
             var inputIdx = FindIndex(fresh, "xhs.pub_comment_input");
             if (inputIdx < 0) throw new CommentStepException("input_not_ready", "未找到可见的评论输入框，已中止。");
+            await executor.PrepareInteractiveTabAsync(tabId, ct).ConfigureAwait(false);
             await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.PasteText, Target = $"xhs.pub_comment_input#{inputIdx}", Text = text }, fresh with { TabId = fresh.TabId ?? tabId }, ct).ConfigureAwait(false);
             await executor.AfterActionAsync(ct).ConfigureAwait(false);
 
@@ -228,6 +229,7 @@ public sealed partial class PublicNoteCommentService(
             var normalizedTarget = Normalize(text);
             var beforeMatch = verify.Elements.Count(e => e.Key == "xhs.pub_comment_body" && e.Safe && ContainsNormalized(Text(e), normalizedTarget));
 
+            await executor.PrepareInteractiveTabAsync(tabId, ct).ConfigureAwait(false);
             await executor.ExecuteAsync(new BrowserAction { Kind = ActionType.Click, Target = $"xhs.pub_comment_submit#{submitIdx}" }, verify with { TabId = verify.TabId ?? tabId }, ct).ConfigureAwait(false);
             await executor.AfterActionAsync(ct).ConfigureAwait(false);
             _rateLimiter.RecordAttempt(_clock()); // 发送点击已发生即启动 3s 冷却（即使回读 unverified 或失败 toast）
@@ -289,6 +291,7 @@ public sealed partial class PublicNoteCommentService(
         if (!await _browserGate.WaitAsync(0, ct).ConfigureAwait(false)) throw new CommentStepException("browser_busy", "浏览器正忙，请稍后重试。");
         try
         {
+            await executor.PrepareInteractiveTabAsync(obs.TabId, ct).ConfigureAwait(false);
             await executor.ExecuteAsync(action, obs, ct).ConfigureAwait(false);
             await executor.AfterActionAsync(ct).ConfigureAwait(false);
         }
