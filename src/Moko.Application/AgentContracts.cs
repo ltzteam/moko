@@ -35,6 +35,7 @@ public sealed record AgentRequest(Guid? SessionId, string Text, IReadOnlyList<Re
 public enum AgentEventType
 {
     SessionCreated,
+    UserMessageAppended,
     AssistantUpdated,
     DraftChanged,
     PublishPrepared,
@@ -58,6 +59,7 @@ public sealed record AgentEvent(
     string? Text = null,
     CreationDraft? Draft = null,
     PublishConfirmation? Confirmation = null,
-    PublicActionCardInfo? PublicCard = null);
+    PublicActionCardInfo? PublicCard = null,
+    Guid? MessageId = null);
 
 public sealed record AgentTurnResult(Guid SessionId, ChatMessage AssistantMessage);

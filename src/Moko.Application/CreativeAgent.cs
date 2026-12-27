@@ -20,12 +20,13 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
         if (isNew) await onEvent(new AgentEvent(AgentEventType.SessionCreated, session.Id)).ConfigureAwait(false);
 
         var userText = BuildUserText(request, store.GetAssets(request.AllowedAssetIds));
-        store.AppendMessage(session.Id, ChatRole.User, request.Text, JsonSerializer.Serialize(new
+        var userMessage = store.AppendMessage(session.Id, ChatRole.User, request.Text, JsonSerializer.Serialize(new
         {
             references = request.References.Select(item => item.FileName).ToArray(),
             model_text = userText,
             asset_ids = request.AllowedAssetIds,
         }), MessageStatus.Complete);
+        await onEvent(new AgentEvent(AgentEventType.UserMessageAppended, session.Id, userMessage.Content, MessageId: userMessage.Id)).ConfigureAwait(false);
         var assistant = store.AppendMessage(session.Id, ChatRole.Assistant, "", "{}", MessageStatus.Streaming);
         var history = BuildModelMessages(session.Id, assistant.Id);
         var toolAssets = request.AllowedAssetIds.Concat(store.ListDraftsBySession(session.Id).SelectMany(d => d.Content.AssetIds)).ToHashSet();
@@ -49,7 +50,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
         foreach (var id in store.ListDraftsBySession(sessionId).SelectMany(d => d.Content.AssetIds)) toolAssets.Add(id);
 
         var assistant = store.UpdateMessage(failed.Id, "", "{}", MessageStatus.Streaming);
-        await onEvent(new AgentEvent(AgentEventType.AssistantUpdated, session.Id, "")).ConfigureAwait(false);
+        await onEvent(new AgentEvent(AgentEventType.AssistantUpdated, session.Id, "", MessageId: assistant.Id)).ConfigureAwait(false);
         var history = BuildModelMessages(sessionId, assistant.Id);
         return await RunLoopAsync(session, assistant, history, toolAssets, onEvent, cancellationToken).ConfigureAwait(false);
     }
@@ -81,7 +82,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
                     {
                         case TextDelta text:
                             roundText.Append(text.Text);
-                            await onEvent(new AgentEvent(AgentEventType.AssistantUpdated, session.Id, response.ToString() + roundText)).ConfigureAwait(false);
+                            await onEvent(new AgentEvent(AgentEventType.AssistantUpdated, session.Id, response.ToString() + roundText, MessageId: assistant.Id)).ConfigureAwait(false);
                             break;
                         case ToolCallDelta call:
                             calls.Add(call.Call);
@@ -97,7 +98,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
                 if (calls.Count == 0)
                 {
                     assistant = store.UpdateMessage(assistant.Id, response.ToString(), "{}", MessageStatus.Complete);
-                    await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content)).ConfigureAwait(false);
+                    await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content, MessageId: assistant.Id)).ConfigureAwait(false);
                     return new AgentTurnResult(session.Id, assistant);
                 }
 
@@ -132,7 +133,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
         catch (OperationCanceledException)
         {
             assistant = store.UpdateMessage(assistant.Id, JoinPartial(response, pendingRound), "{}", MessageStatus.Stopped);
-            await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content)).ConfigureAwait(false);
+            await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content, MessageId: assistant.Id)).ConfigureAwait(false);
             return new AgentTurnResult(session.Id, assistant);
         }
         catch (Exception error)
@@ -142,7 +143,7 @@ public sealed class CreativeAgent(IMokoStore store, CreationService creations, I
                 ? $"生成失败：{error.Message}"
                 : $"{partial}\n\n生成失败：{error.Message}";
             assistant = store.UpdateMessage(assistant.Id, failureText, "{}", MessageStatus.Failed);
-            await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content)).ConfigureAwait(false);
+            await onEvent(new AgentEvent(AgentEventType.Completed, session.Id, assistant.Content, MessageId: assistant.Id)).ConfigureAwait(false);
             throw;
         }
     }

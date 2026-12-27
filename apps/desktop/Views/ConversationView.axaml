@@ -30,7 +30,7 @@
                     <TextBlock Text="{Binding RoleLabel}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding Status}" Classes="caption" VerticalAlignment="Center" IsVisible="{Binding HasStatus}" />
                   </StackPanel>
-                  <views:MarkdownView Text="{Binding Content}" IsVisible="{Binding HasContent}" />
+                  <views:MarkdownView Text="{Binding Content}" IsStreaming="{Binding IsStreaming}" IsVisible="{Binding HasContent}" />
                   <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding CanRetry}">
                     <Button Content="重试这条回复" Classes="small" Command="{Binding RetryCommand}" />
                     <TextBlock Text="基于最近的输入重新生成" Classes="caption" VerticalAlignment="Center" />

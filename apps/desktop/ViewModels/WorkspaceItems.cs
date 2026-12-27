@@ -94,6 +94,7 @@ public sealed partial class MessageItemViewModel : ViewModelBase
 
     public bool HasStatus => !string.IsNullOrWhiteSpace(Status);
     public bool HasContent => Content.Length > 0;
+    public bool IsStreaming => Status == "生成中";
     public bool CanRetry => _retry is not null && Status is "失败" or "已停止";
     public IAsyncRelayCommand RetryCommand { get; }
 
@@ -101,6 +102,7 @@ public sealed partial class MessageItemViewModel : ViewModelBase
 
     partial void OnStatusChanged(string value)
     {
+        OnPropertyChanged(nameof(IsStreaming));
         OnPropertyChanged(nameof(HasStatus));
         OnPropertyChanged(nameof(CanRetry));
         RetryCommand.NotifyCanExecuteChanged();
