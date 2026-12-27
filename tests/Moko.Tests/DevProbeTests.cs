@@ -297,6 +297,45 @@ public sealed class DevProbeTests
     }
 
     [Fact]
+    public void Redact_redacts_xsec_token_in_element_href_attributes_while_preserving_path()
+    {
+        var obs = new Observation
+        {
+            Url = "https://www.xiaohongshu.com/search_result?keyword=%E8%A3%85%E4%BF%AE",
+            Elements =
+            [
+                new ElementSnapshot
+                {
+                    Key = "xhs.pub_card_cover", Safe = true,
+                    Attributes = new Dictionary<string, string>
+                    {
+                        ["href"] = "/search_result/6b0fd40b000000003201d55d?xsec_token=RAW_XSEC_SECRET_999&xsec_source=&type=51#section",
+                    },
+                },
+                new ElementSnapshot
+                {
+                    Key = "xhs.pub_note_tag", Safe = true,
+                    Attributes = new Dictionary<string, string>
+                    {
+                        ["href"] = "https://www.xiaohongshu.com/user/profile/6561add0000000000802c0cd?xsec_token=RAW_XSEC_SECRET_888&xsec_source=pc_feed",
+                    },
+                },
+            ],
+        };
+
+        var redacted = Moko.Application.DevProbe.ObservationRedactor.Redact(obs);
+        var h1 = redacted.Elements[0].Attributes["href"];
+        var h2 = redacted.Elements[1].Attributes["href"];
+        Assert.DoesNotContain("RAW_XSEC_SECRET", h1 + h2, StringComparison.Ordinal);
+        Assert.Contains("xsec_token=%3Credacted%3E", h1, StringComparison.Ordinal);
+        Assert.Contains("type=51", h1, StringComparison.Ordinal);
+        Assert.Contains("/search_result/6b0fd40b000000003201d55d", h1, StringComparison.Ordinal);
+        Assert.DoesNotContain("#section", h1, StringComparison.Ordinal);
+        Assert.Contains("/user/profile/6561add0000000000802c0cd", h2, StringComparison.Ordinal);
+        Assert.Contains("xsec_token=%3Credacted%3E", h2, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Redact_storage_keeps_long_account_json_valid_so_account_readback_survives()
     {
         // 真实线上 USER_INFO_FOR_BIZ 带长头像 URL 和字段，长度远超 200：硬截断会把 JSON 切断丢失 redId。
